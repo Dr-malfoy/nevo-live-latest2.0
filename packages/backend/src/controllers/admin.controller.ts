@@ -232,10 +232,11 @@ export const adminController = {
 
       if (search && search.trim()) {
         const q = search.trim();
+        const safeQ = q.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
         const orConditions: any[] = [];
 
         // 1. txId field match (case-insensitive regex)
-        orConditions.push({ txId: new RegExp(q, 'i') });
+        orConditions.push({ txId: new RegExp(safeQ, 'i') });
 
         // 2. Exact match on _id if valid MongoDB ObjectId
         if (mongoose.Types.ObjectId.isValid(q)) {
@@ -251,9 +252,9 @@ export const adminController = {
         // 4. Find matching users by UID, nickname, phone
         const matchingUsers = await User.find({
           $or: [
-            { uid: new RegExp(q, 'i') },
-            { nickname: new RegExp(q, 'i') },
-            { phone: new RegExp(q, 'i') },
+            { uid: new RegExp(safeQ, 'i') },
+            { nickname: new RegExp(safeQ, 'i') },
+            { phone: new RegExp(safeQ, 'i') },
           ],
         }).select('_id').limit(50);
 
@@ -266,8 +267,8 @@ export const adminController = {
         // 5. Match gateway transactionId or orderId on PurchaseOrder
         const matchingOrders = await PurchaseOrder.find({
           $or: [
-            { transactionId: new RegExp(q, 'i') },
-            { orderId: new RegExp(q, 'i') },
+            { transactionId: new RegExp(safeQ, 'i') },
+            { orderId: new RegExp(safeQ, 'i') },
           ],
         }).select('userId').limit(50);
 

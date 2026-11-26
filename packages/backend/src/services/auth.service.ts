@@ -142,11 +142,12 @@ export const authService = {
       user = await User.findOne({ email: raw.toLowerCase() }).select('+password');
     } else {
       const variants = getPhoneSearchVariants(raw);
+      const safeRaw = raw.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
       user = await User.findOne({
         $or: [
           { phone: { $in: variants } },
           { email: raw.toLowerCase() },
-          { username: new RegExp(`^${raw}$`, 'i') },
+          { username: new RegExp(`^${safeRaw}$`, 'i') },
           { uid: raw },
         ],
       }).select('+password');
@@ -582,10 +583,11 @@ export const authService = {
     let invitedById: any = undefined;
     const cleanInvite = (inviteCode || '').trim();
     if (cleanInvite) {
+      const safeInvite = cleanInvite.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
       const inviter = await User.findOne({
         $or: [
           { uid: cleanInvite },
-          { username: new RegExp(`^${cleanInvite}$`, 'i') },
+          { username: new RegExp(`^${safeInvite}$`, 'i') },
           { phone: cleanInvite },
           ...(isValidObjectId(cleanInvite) ? [{ _id: cleanInvite }] : []),
         ],
