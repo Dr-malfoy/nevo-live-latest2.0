@@ -393,7 +393,7 @@ export const PublicProfile = () => {
       <div className="bg-white mx-3 -mt-10 rounded-3xl p-4 shadow-sm border border-gray-100/80 relative z-10">
         <div className="flex items-start justify-between gap-3 -mt-12">
           {/* Avatar (Clickable with Lightbox Preview) */}
-          <div className="relative group">
+          <div className="relative group shrink-0">
             <button
               onClick={() => {
                 if (avatarMediaUrl) {
@@ -403,7 +403,7 @@ export const PublicProfile = () => {
                   });
                 }
               }}
-              className="ring-4 ring-white rounded-full bg-white shadow-lg shrink-0 active:scale-95 transition-transform block relative"
+              className="ring-4 ring-white rounded-full bg-white shadow-lg shrink-0 aspect-square active:scale-95 transition-transform block relative"
               title="Click to view full picture"
             >
               <Avatar
