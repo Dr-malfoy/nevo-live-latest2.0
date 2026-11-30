@@ -81,8 +81,8 @@ export const InviteFriends = () => {
   const [inputCode, setInputCode] = useState('');
   const [submittingCode, setSubmittingCode] = useState(false);
 
-  const APP_PORTFOLIO_URL = 'https://navolive.fly.dev';
-  const APP_DOWNLOAD_URL = 'https://navolive.fly.dev/uploads/1794259975559_Navo_Live.apk';
+  const APP_PORTFOLIO_URL = 'https://navoapp.shop';
+  const APP_DOWNLOAD_URL = 'https://navoapp.shop/uploads/1795903848_Navo_Live.apk';
 
   const fetchReferralData = async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshing(true);

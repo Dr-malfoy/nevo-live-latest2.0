@@ -38,7 +38,7 @@ const ageFrom = (birthday?: Date | null): number | null => {
 /** Attach the derived presentation fields every client needs. */
 const decorate = (plain: any) => {
   const isVip = Boolean(plain?.isVip || plain?.hasPurchasedDiamonds || (plain?.wealthExp && plain.wealthExp > 0) || (plain?.diamonds && plain?.diamonds > 0) || plain?.noble);
-  const wealthExp = Math.max(plain?.wealthExp || 0, plain?.diamonds || 0);
+  const wealthExp = Math.max(0, plain?.wealthExp || 0);
   const calculatedWealth = calculateWealthLevel(wealthExp, plain?.wealthLevel || plain?.level);
   const wealthLevel = Math.max(plain?.wealthLevel || 1, calculatedWealth.level);
   const liveStreamSeconds = plain?.liveStreamSeconds || 0;
@@ -109,17 +109,10 @@ export const userService = {
       }
     }
 
-    // Auto-heal / backfill wealthExp so wealth level never decreases below current diamond balance or past exp
-    const baselineExp = Math.max(obj.wealthExp || 0, obj.diamonds || 0);
-    if (baselineExp > (obj.wealthExp || 0)) {
-      obj.wealthExp = baselineExp;
-      const calculatedWealth = calculateWealthLevel(baselineExp, obj.wealthLevel);
-      obj.wealthLevel = Math.max(obj.wealthLevel || 1, calculatedWealth.level);
-      User.updateOne(
-        { _id: user._id },
-        { $set: { wealthExp: obj.wealthExp, wealthLevel: obj.wealthLevel } }
-      ).catch(() => {});
-    }
+    // Wealth level is strictly derived from diamond top-up wealthExp (never from reward diamonds or coins)
+    const currentWealthExp = Math.max(0, obj.wealthExp || 0);
+    const calculatedWealth = calculateWealthLevel(currentWealthExp, obj.wealthLevel);
+    obj.wealthLevel = Math.max(obj.wealthLevel || 1, calculatedWealth.level);
 
     // Backfill historical live streaming time if missing
     if (!obj.liveStreamSeconds) {

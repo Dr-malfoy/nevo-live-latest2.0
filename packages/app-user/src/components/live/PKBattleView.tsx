@@ -678,7 +678,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     let opponentPc: RTCPeerConnection | null = null;
     let agoraSubClient: any = null;
     let isAgoraJoined = false;
+    let isAgoraAudioActive = false;
     const sendingPcs = new Map<string, RTCPeerConnection>();
+
+    const stopWebRtcAudio = () => {
+      const audioEl = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement | null;
+      if (audioEl) {
+        try {
+          audioEl.pause();
+          audioEl.srcObject = null;
+          audioEl.remove();
+        } catch {}
+      }
+    };
 
     const leftContainer = document.getElementById('pk-video-left');
     const rightContainer = document.getElementById('pk-video-right');
@@ -731,7 +743,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       });
 
       // Handle unmuted audio via a separate hidden audio element to strictly prevent browser video autoplay blocking
-      if (!isMuted && stream.getAudioTracks().length > 0) {
+      // Never play WebRTC audio if Agora audio is already active (prevents double-audio echo!)
+      if (!isMuted && !isAgoraAudioActive && stream.getAudioTracks().length > 0) {
         let audioEl = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement;
         if (!audioEl) {
           audioEl = document.createElement('audio');
@@ -817,9 +830,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             await agoraSubClient.subscribe(user, mediaType);
             const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
             if (mediaType === 'video' && targetContainer) {
-              // Remove any non-Agora fallback videos to prevent overlapping play buttons or frozen layers
-              const nonAgoraVideos = targetContainer.querySelectorAll('video:not(.agora_video_player video)');
-              nonAgoraVideos.forEach((v) => v.remove());
+              // Remove any stale Agora or fallback videos to prevent black/frozen overlapping layers
+              targetContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
 
               user.videoTrack?.play(targetContainer, { fit: 'cover' });
               const videos = targetContainer.querySelectorAll('video');
@@ -838,8 +850,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 v.play().catch(() => {});
               });
             }
-            if (mediaType === 'audio') {
-              user.audioTrack?.play();
+            if (mediaType === 'audio' && user.audioTrack) {
+              isAgoraAudioActive = true;
+              stopWebRtcAudio();
+              user.audioTrack.play();
               try {
                 const bridge = (window as any).NevoNativeBridge;
                 if (typeof bridge?.routeAudioToSpeaker === 'function') {
@@ -849,6 +863,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }
           } catch (e) {
             console.warn('[PKBattleView] Agora subscribe error:', e);
+          }
+        });
+
+        client.on('user-unpublished', (_user: any, mediaType: string) => {
+          if (mediaType === 'audio') {
+            isAgoraAudioActive = false;
+          }
+          if (mediaType === 'video') {
+            const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+            targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
           }
         });
 
@@ -888,7 +912,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           }
           if (user.hasAudio) {
             await client.subscribe(user, 'audio');
-            user.audioTrack?.play();
+            if (user.audioTrack) {
+              isAgoraAudioActive = true;
+              stopWebRtcAudio();
+              user.audioTrack.play();
+            }
           }
         }
       } catch (err) {
@@ -937,6 +965,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
           if (!targetContainer) return;
 
+          // If Agora audio is already active, ignore WebRTC audio track to prevent echo
+          if (event.track.kind === 'audio' && isAgoraAudioActive) {
+            return;
+          }
+
           // Never overwrite an active Agora video player with WebRTC fallback
           const activeAgoraVideo = targetContainer.querySelector('.agora_video_player video') as HTMLVideoElement;
           if (activeAgoraVideo && activeAgoraVideo.readyState >= 2 && !activeAgoraVideo.paused) {
@@ -944,7 +977,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           }
 
           const stream = event.streams[0] || new MediaStream([event.track]);
-          renderStreamInContainer(targetContainer, stream, false);
+          renderStreamInContainer(targetContainer, stream, isAgoraAudioActive);
         };
 
         pc.onicecandidate = (event) => {
@@ -1117,10 +1150,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         battleId,
       });
 
-      // Retry if opponent video is not playing after 5 seconds
+      // Retry if opponent video is not playing or frozen after 3.5 seconds
       const retryTimer = setInterval(() => {
         const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-        const video = targetContainer?.querySelector('video');
+        const video = targetContainer?.querySelector('video') as HTMLVideoElement | null;
+        if (video && video.paused) {
+          video.muted = true;
+          video.play().catch(() => {});
+        }
         const isPlaying = video && !video.paused && video.readyState >= 2;
         if (!isPlaying) {
           socket.emit('pk:signal:request-stream', {
@@ -1129,11 +1166,52 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             battleId,
           });
         }
-      }, 5000);
+      }, 3500);
+
+      // Keep PK audio & mic alive when screen turns off or app goes to background
+      const resumePkAudio = () => {
+        if (agoraSubClient && agoraSubClient.remoteUsers) {
+          agoraSubClient.remoteUsers.forEach((u: any) => {
+            if (u.audioTrack && !u.audioTrack.isPlaying) {
+              try {
+                u.audioTrack.play();
+              } catch {}
+            }
+          });
+        }
+        const webrtcAudio = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement | null;
+        if (webrtcAudio && webrtcAudio.paused && !isAgoraAudioActive) {
+          webrtcAudio.play().catch(() => {});
+        }
+        try {
+          const bridge = (window as any).NevoNativeBridge;
+          if (typeof bridge?.routeAudioToSpeaker === 'function') {
+            bridge.routeAudioToSpeaker();
+          }
+        } catch {}
+      };
+
+      const onPkVisibilityOrScreen = () => {
+        resumePkAudio();
+        setTimeout(resumePkAudio, 300);
+        setTimeout(resumePkAudio, 800);
+      };
+
+      document.addEventListener('visibilitychange', onPkVisibilityOrScreen);
+      window.addEventListener('focus', onPkVisibilityOrScreen);
+      window.addEventListener('nativeScreenOff', onPkVisibilityOrScreen);
+      window.addEventListener('nativeScreenOn', onPkVisibilityOrScreen);
 
       return () => {
         clearInterval(intervalCheck);
         clearInterval(retryTimer);
+        document.removeEventListener('visibilitychange', onPkVisibilityOrScreen);
+        window.removeEventListener('focus', onPkVisibilityOrScreen);
+        window.removeEventListener('nativeScreenOff', onPkVisibilityOrScreen);
+        window.removeEventListener('nativeScreenOn', onPkVisibilityOrScreen);
+        stopWebRtcAudio();
+        leftContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+        rightContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
         if (agoraSubClient) {
           try {
             agoraSubClient.removeAllListeners();
@@ -1163,6 +1241,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
     return () => {
       clearInterval(intervalCheck);
+      stopWebRtcAudio();
       if (agoraSubClient) {
         try {
           agoraSubClient.removeAllListeners();

@@ -21,6 +21,9 @@ import { useAuthStore, useSocketStore, useUIStore, usePartyPlayerStore } from '.
 import { startNativeParty, stopNativeParty } from '../services/nativeParty';
 import { SeatBoard } from '../components/party/SeatBoard';
 import { SeatRequestBanner, type SeatRequester } from '../components/party/SeatRequestBanner';
+import { SeatedUserOptionsSheet, type SeatedUserTarget } from '../components/party/SeatedUserOptionsSheet';
+import { RoomViewersSheet, type RoomViewerItem } from '../components/party/RoomViewersSheet';
+import { SeatInviteBanner, type SeatInvitePayload } from '../components/party/SeatInviteBanner';
 import { PartyFloatingWidget } from '../components/party/PartyFloatingWidget';
 import { HostToolsSheet, PARTY_BOTTOM_ICONS } from '../components/party/HostToolsSheet';
 import { PkTypesSheet } from '../components/party/PkTypesSheet';
@@ -103,9 +106,16 @@ export const PartyRoom = ({
 
   const [noiseReduction, setNoiseReduction] = useState(true);
   const [roomAudioMuted, setRoomAudioMuted] = useState(false);
+  const [loveCount, setLoveCount] = useState(0);
+  const [lovedByMe, setLovedByMe] = useState(false);
 
   // Seat request state for locked seats
   const [pendingSeatRequest, setPendingSeatRequest] = useState<SeatRequester | null>(null);
+  const [selectedSeatedUser, setSelectedSeatedUser] = useState<SeatedUserTarget | null>(null);
+  const [viewersOpen, setViewersOpen] = useState(false);
+  const [viewersList, setViewersList] = useState<RoomViewerItem[]>([]);
+  const [viewersLoading, setViewersLoading] = useState(false);
+  const [pendingSeatInvite, setPendingSeatInvite] = useState<SeatInvitePayload | null>(null);
   const [pendingRequestedSeatIndex, setPendingRequestedSeatIndex] = useState<number | null>(null);
   const pendingRequestedSeatIndexRef = useRef<number | null>(null);
   const seatRequestTimerRef = useRef<any>(null);
@@ -468,12 +478,35 @@ export const PartyRoom = ({
     socket.on('room:seat:response', onSeatResponse);
     socket.on('room:user-kicked', onUserKicked);
     socket.on('room:user-stand', onUserStand);
+    const onLove = () => {
+      setLoveCount((c) => c + 1);
+    };
+
+    const onViewersList = (p: any) => {
+      if (p?.roomId && String(p.roomId) !== String(id)) return;
+      setViewersList(Array.isArray(p?.viewers) ? p.viewers : []);
+      setViewersLoading(false);
+    };
+
+    const onSeatInvited = (p: any) => {
+      if (p?.roomId && String(p.roomId) !== String(id)) return;
+      setPendingSeatInvite(p);
+    };
+
+    const onSeatInviteError = (p: any) => {
+      showToastRef.current(p?.message || 'Seat invite failed', 'error');
+    };
+
     socket.on('room:mic-changed', onMicChanged);
     socket.on('room:viewer-count', onViewerCount);
     socket.on('room:gift', onGift);
     socket.on('notification:new', onGiftNotif);
     socket.on('room:closed', onClosed);
     socket.on('room:ended', onClosed);
+    socket.on('room:love', onLove);
+    socket.on('room:viewers:list', onViewersList);
+    socket.on('room:seat:invited', onSeatInvited);
+    socket.on('room:seat:invite-error', onSeatInviteError);
 
     return () => {
       leaveRoom(`room:${id}`);
@@ -492,6 +525,10 @@ export const PartyRoom = ({
       socket.off('notification:new', onGiftNotif);
       socket.off('room:closed', onClosed);
       socket.off('room:ended', onClosed);
+      socket.off('room:love', onLove);
+      socket.off('room:viewers:list', onViewersList);
+      socket.off('room:seat:invited', onSeatInvited);
+      socket.off('room:seat:invite-error', onSeatInviteError);
       if (seatRequestTimerRef.current) clearTimeout(seatRequestTimerRef.current);
     };
   }, [socket, id, joinRoom, leaveRoom]);
@@ -558,29 +595,25 @@ export const PartyRoom = ({
         return;
       }
       
-      if (isHost) {
-        if (window.confirm(`Kick ${occupant.nickname} from seat?`)) {
-          const res = await optional(partyApi.kickSeat(id, seat.index)).catch(() => null);
-          if (res?.success) showToast(`${occupant.nickname} kicked`, 'success');
-          else showToast(res?.error || 'Failed to kick member', 'error');
-          return;
-        }
-      }
-
-      navigate(`/user/${occupant._id}`);
+      setSelectedSeatedUser({
+        user: {
+          _id: occupant._id,
+          nickname: occupant.nickname,
+          avatar: occupant.avatar,
+        },
+        seatIndex: seat.index,
+      });
       return;
     }
 
-    // Seat is empty. Check if locked:
+    // Seat is empty. Host always stays on the host seat.
+    if (isHost) {
+      showToast('Host stays on the host seat', 'info');
+      return;
+    }
+
+    // Check if locked:
     if (seat.isLocked) {
-      if (isHost) {
-        const currentPwd = sessionStorage.getItem(`party_pwd_${id}`) || undefined;
-        const res = await optional(partyApi.sit(id, seat.index, currentPwd)).catch(() => null);
-        if (!res?.success) {
-          showToast(res?.error || 'Failed to take seat', 'error');
-        }
-        return;
-      }
 
       // Guest clicked locked seat:
       if (!user?.gender || user.gender === 'unspecified') {
@@ -1043,16 +1076,46 @@ export const PartyRoom = ({
               <p className="text-white text-sm font-bold truncate hover:underline">
                 {room?.ownerId?.nickname ?? room?.name ?? 'Party'}
               </p>
-              <p className="text-[10px] text-white/60 flex items-center gap-1">
-                <Heart className="w-3 h-3" /> 0
-              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLoveCount((c) => c + 1);
+                  setLovedByMe(true);
+                  if (socket && id) {
+                    socket.emit('room:love', { roomId: id });
+                  }
+                }}
+                aria-label="Send Love React"
+                title="Tap to send Love"
+                className={`text-[10px] flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-all active:scale-125 ${
+                  lovedByMe
+                    ? 'text-pink-400 bg-pink-500/20 font-bold'
+                    : 'text-white/70 hover:text-pink-400 bg-white/5'
+                }`}
+              >
+                <Heart className={`w-3 h-3 ${lovedByMe ? 'text-pink-500' : ''}`} />
+                {compactNumber(loveCount)}
+              </button>
             </div>
           </div>
 
-          <span className="ml-auto h-8 px-2.5 rounded-full bg-white/10 text-white text-xs font-semibold flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setViewersOpen(true);
+              if (socket && id) {
+                setViewersLoading(true);
+                socket.emit('room:viewers', { roomId: id });
+              }
+            }}
+            aria-label="View party viewers"
+            title="View party viewers"
+            className="ml-auto h-8 px-2.5 rounded-full bg-white/10 text-white text-xs font-semibold flex items-center gap-1 shrink-0 hover:bg-white/20 active:scale-95 transition"
+          >
             <Users className="w-3.5 h-3.5" />
             {compactNumber(room?.viewerCount ?? 0)}
-          </span>
+          </button>
 
           <button
             onClick={handleMinimize}
@@ -1205,26 +1268,26 @@ export const PartyRoom = ({
       <div className="flex items-center gap-2 px-3 py-3 safe-bottom border-t border-white/10">
         <MessageInput onSend={handleSendMessage} />
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            onClick={handleToggleMic}
-            className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all ${
-              !isSeated
-                ? 'bg-white/5 text-white/30 border border-white/10 opacity-50'
-                : isMySeatMuted
+          {isSeated && (
+            <button
+              onClick={handleToggleMic}
+              className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all ${
+                isMySeatMuted
                   ? 'bg-red-500/20 text-red-400 border border-red-500/40 opacity-70'
                   : micOn
                     ? 'bg-white/10 text-white'
                     : 'bg-red-500/80 text-white'
-            }`}
-            aria-label={!isSeated ? 'Mic Disabled (Not Seated)' : isMySeatMuted ? 'Mic Muted (Host Muted)' : micOn ? 'Mute' : 'Unmute'}
-            title={!isSeated ? 'Take a seat on the board to speak' : isMySeatMuted ? 'Seat muted by host' : (micOn ? 'Mute Mic' : 'Unmute Mic')}
-          >
-            {(!isSeated || isMySeatMuted || !micOn) ? (
-              <PiMicrophoneSlashFill className={`w-[18px] h-[18px] ${!isSeated ? 'text-white/30' : 'text-white'}`} />
-            ) : (
-              <PiMicrophoneFill className="w-[18px] h-[18px] text-white" />
-            )}
-          </button>
+              }`}
+              aria-label={isMySeatMuted ? 'Mic Muted (Host Muted)' : micOn ? 'Mute' : 'Unmute'}
+              title={isMySeatMuted ? 'Seat muted by host' : (micOn ? 'Mute Mic' : 'Unmute Mic')}
+            >
+              {(isMySeatMuted || !micOn) ? (
+                <PiMicrophoneSlashFill className="w-[18px] h-[18px] text-white" />
+              ) : (
+                <PiMicrophoneFill className="w-[18px] h-[18px] text-white" />
+              )}
+            </button>
+          )}
           
           <button
             onClick={() => setToolsOpen(true)}
@@ -1314,6 +1377,77 @@ export const PartyRoom = ({
         }}
         title="Gender Required for Audio Seats"
         reason="Please select your gender before taking an audio seat in the party room. Gender selection is mandatory and cannot be changed for 60 days."
+      />
+
+      <SeatedUserOptionsSheet
+        target={selectedSeatedUser}
+        onClose={() => setSelectedSeatedUser(null)}
+        onViewProfile={(userId) => navigate(`/user/${userId}`)}
+        onSendMessage={(userId) => navigate(`/chat/${userId}`)}
+        onSendGift={() => setGiftPanelOpen(true)}
+        isHost={isHost}
+        onKick={async (seatIndex, nickname) => {
+          if (!id) return;
+          const res = await optional(partyApi.kickSeat(id, seatIndex)).catch(() => null);
+          if (res?.success) showToast(`${nickname} kicked`, 'success');
+          else showToast(res?.error || 'Failed to kick member', 'error');
+        }}
+      />
+
+      <SeatInviteBanner
+        invite={pendingSeatInvite}
+        onAccept={(invite) => {
+          if (socket && id) {
+            socket.emit('room:seat:invite-respond', {
+              roomId: id,
+              seatIndex: invite.seatIndex,
+              accepted: true,
+            });
+          }
+          setPendingSeatInvite(null);
+        }}
+        onDecline={(invite) => {
+          if (socket && id) {
+            socket.emit('room:seat:invite-respond', {
+              roomId: id,
+              seatIndex: invite.seatIndex,
+              accepted: false,
+            });
+          }
+          setPendingSeatInvite(null);
+        }}
+      />
+
+      <RoomViewersSheet
+        isOpen={viewersOpen}
+        onClose={() => setViewersOpen(false)}
+        viewers={viewersList}
+        loading={viewersLoading}
+        isHost={isHost}
+        hostId={room?.ownerId?._id ? String(room.ownerId._id) : undefined}
+        seatedUserIds={
+          new Set(
+            (room?.seats || [])
+              .map((s) =>
+                s.userId
+                  ? typeof s.userId === 'object'
+                    ? String((s.userId as any)._id || (s.userId as any).id || '')
+                    : String(s.userId)
+                  : ''
+              )
+              .filter(Boolean)
+          )
+        }
+        onSelectUser={(userId) => navigate(userId === user?._id ? '/profile' : `/user/${userId}`)}
+        onInviteToSeat={(viewer) => {
+          if (!socket || !id) return;
+          socket.emit('room:seat:invite', {
+            roomId: id,
+            targetUserId: viewer._id,
+          });
+          showToast(`Invited ${viewer.nickname} to take a seat`, 'success');
+          setViewersOpen(false);
+        }}
       />
     </div>
   );

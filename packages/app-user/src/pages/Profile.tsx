@@ -225,7 +225,7 @@ export const Profile = () => {
     return <Navigate to="/login" replace />;
   }
 
-  const wealthPoints = Math.max((user as any).wealthExp || 0, user.diamonds || 0);
+  const wealthPoints = Math.max(0, (user as any).wealthExp || 0);
   const liveTimeMinutes = (user as any).liveStreamMinutes || Math.floor(((user as any).liveStreamSeconds || 0) / 60);
   const wealthInfo = calculateWealthLevel(wealthPoints, (user as any).wealthLevel || user.level);
   const liveInfo = calculateLiveLevel(liveTimeMinutes, (user as any).liveLevel || user.level);

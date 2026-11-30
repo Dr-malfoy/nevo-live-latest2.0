@@ -60,6 +60,7 @@ const allowedOrigins = [
   "capacitor://localhost",
   "http://localhost",
   "https://localhost",
+  "https://navoapp.shop",
   "https://navolive.fly.dev",
   "https://nevo-live-latest.onrender.com",
   "https://nevo-live-latest-v98z.onrender.com",
@@ -93,7 +94,8 @@ app.use(cors({
       origin.startsWith('https://localhost') ||
       origin.endsWith('.onrender.com') ||
       origin.endsWith('.fly.dev') ||
-      origin.includes('navolive.fly.dev')
+      origin.includes('navolive.fly.dev') ||
+      origin.includes('navoapp.shop')
     ) {
       return callback(null, true);
     }

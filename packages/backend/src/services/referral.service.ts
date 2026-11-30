@@ -31,7 +31,7 @@ const DEFAULT_TEMPLATES = [
     badge: 'HOT',
     shareCount: 1420,
     downloadCount: 890,
-    shareUrl: 'https://navolive.fly.dev/?code={uid}',
+    shareUrl: 'https://navoapp.shop/?code={uid}',
     order: 1,
   },
   {
@@ -41,7 +41,7 @@ const DEFAULT_TEMPLATES = [
     badge: 'NEW',
     shareCount: 650,
     downloadCount: 310,
-    shareUrl: 'https://navolive.fly.dev/?ref={uid}',
+    shareUrl: 'https://navoapp.shop/?ref={uid}',
     order: 2,
   },
   {
@@ -51,7 +51,7 @@ const DEFAULT_TEMPLATES = [
     badge: null,
     shareCount: 310,
     downloadCount: 450,
-    shareUrl: 'https://navolive.fly.dev/uploads/1794259975559_Navo_Live.apk',
+    shareUrl: 'https://navoapp.shop/uploads/1795903848_Navo_Live.apk',
     order: 3,
   },
 ];

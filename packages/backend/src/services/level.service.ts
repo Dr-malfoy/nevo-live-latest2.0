@@ -52,8 +52,7 @@ export const levelService = {
       progress = Number((levelInfo.progress / 100).toFixed(3));
       badgeIcon = user?.equippedBadge?.image || '';
     } else {
-      const diamonds = Math.max(0, user?.diamonds || 0);
-      const wealthExp = Math.max(user?.wealthExp || 0, diamonds);
+      const wealthExp = Math.max(0, user?.wealthExp || 0);
       const levelInfo = calculateWealthLevel(wealthExp, user?.wealthLevel || user?.level || 1);
       points = levelInfo.currentPoints;
       level = levelInfo.level;

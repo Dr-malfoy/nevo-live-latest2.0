@@ -758,9 +758,17 @@ export const rankingService = {
       // the other periods' snapshots for the same board are never paid out.
       if (snapshot.period !== (def.prizePeriod ?? 'today')) continue;
 
+      if (def.key === 'rocket_host' || def.key === 'esports_host') continue;
+
       const config = await loadConfig(def.key);
 
       for (const row of snapshot.rows) {
+        if (def.key === 'alpha_host' || def.key === 'aurora_host') {
+          const requiredBadge = def.key === 'alpha_host' ? 'alpha' : 'aurora';
+          const recipient = await User.findById(row.userId).select('hostBadge').lean();
+          if (!recipient || recipient.hostBadge !== requiredBadge) continue;
+        }
+
         const isTitle = !!def.titlePrize;
         // A title board has no coin prize to test against, so cap it at the podium.
         if (isTitle && row.rank > 3) continue;

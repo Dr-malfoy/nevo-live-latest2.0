@@ -68,6 +68,15 @@ export const registerRoomHandlers = (socket: Socket): void => {
     await broadcastViewerCount(roomId);
   });
 
+  socket.on('room:love', ({ roomId }) => {
+    if (!roomId) return;
+    socket.to(`room:${roomId}`).emit('room:love', {
+      roomId,
+      userId: socket.data.user?.userId,
+      nickname: socket.data.user?.nickname,
+    });
+  });
+
   socket.on('room:mic-toggle', async ({ roomId, enabled }) => {
     if (!roomId) return;
     const userId = socket.data.user?.userId;
@@ -270,6 +279,108 @@ export const registerRoomHandlers = (socket: Socket): void => {
       }
     } catch (err) {
       console.error('[roomHandlers] room:seat:respond error:', err);
+    }
+  });
+
+  // Fetch all current viewers in a party room
+  socket.on('room:viewers', async ({ roomId }) => {
+    if (!roomId) return;
+    try {
+      const io = getIO();
+      const sockets = await io.in(`room:${roomId}`).fetchSockets();
+      const userIdSet = new Set<string>();
+      for (const s of sockets) {
+        const uid = s.data.user?.userId;
+        if (uid) userIdSet.add(String(uid));
+      }
+      const userIds = Array.from(userIdSet);
+      const users = userIds.length > 0
+        ? await User.find({ _id: { $in: userIds } }).select('uid nickname avatar level').lean()
+        : [];
+      socket.emit('room:viewers:list', { roomId, viewers: users });
+    } catch (err) {
+      console.error('[roomHandlers] room:viewers error:', err);
+    }
+  });
+
+  // Host invites a viewer to sit on a (locked) seat
+  socket.on('room:seat:invite', async ({ roomId, targetUserId, seatIndex }) => {
+    const hostUserId = socket.data.user?.userId;
+    if (!roomId || !targetUserId || !hostUserId) return;
+
+    try {
+      const room = await Room.findById(roomId).populate('ownerId', 'nickname avatar');
+      if (!room) return;
+
+      const ownerIdStr = typeof room.ownerId === 'object' && '_id' in (room.ownerId as any)
+        ? (room.ownerId as any)._id.toString()
+        : room.ownerId.toString();
+
+      if (ownerIdStr !== hostUserId) return;
+
+      // Pick requested seat or first empty locked guest seat (or any empty guest seat)
+      let targetSeat = seatIndex
+        ? room.seats.find((s) => s.index === Number(seatIndex) && !s.userId)
+        : room.seats.find((s) => s.index > 1 && !s.userId && s.isLocked);
+      if (!targetSeat && !seatIndex) {
+        targetSeat = room.seats.find((s) => s.index > 1 && !s.userId);
+      }
+
+      if (!targetSeat) {
+        socket.emit('room:seat:invite-error', { message: 'No empty guest seat available' });
+        return;
+      }
+
+      const hostProfile = await getUserProfile(hostUserId);
+      getIO().to(`user:${targetUserId}`).emit('room:seat:invited', {
+        roomId,
+        seatIndex: targetSeat.index,
+        hostUserId,
+        hostNickname: hostProfile.nickname,
+        hostAvatar: hostProfile.avatar,
+      });
+    } catch (err) {
+      console.error('[roomHandlers] room:seat:invite error:', err);
+    }
+  });
+
+  // Invited user accepts or declines the host's seat invitation
+  socket.on('room:seat:invite-respond', async ({ roomId, seatIndex, accepted }) => {
+    const userId = socket.data.user?.userId;
+    if (!roomId || !seatIndex || !userId) return;
+
+    try {
+      if (!accepted) {
+        return;
+      }
+
+      const room = await Room.findById(roomId);
+      if (!room) return;
+
+      const seat = room.seats.find((s) => s.index === Number(seatIndex));
+      if (!seat || seat.userId) {
+        socket.emit('room:seat:invite-error', { message: `Seat ${seatIndex} is no longer available` });
+        return;
+      }
+
+      // Remove user from any other seat in this room first
+      room.seats.forEach((s) => {
+        if (s.userId && s.userId.toString() === userId) {
+          s.userId = undefined;
+          (s as any).isMuted = false;
+        }
+      });
+
+      seat.userId = userId as any;
+      await room.save();
+
+      const populated = await room.populate('seats.userId', 'uid nickname avatar');
+      getIO().to(`room:${room._id}`).emit('room:seat:update', {
+        roomId: room._id,
+        seats: populated.seats,
+      });
+    } catch (err) {
+      console.error('[roomHandlers] room:seat:invite-respond error:', err);
     }
   });
 };

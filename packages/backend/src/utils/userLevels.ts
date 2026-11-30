@@ -85,7 +85,7 @@ function generateMilestones(baseExp: number, growthFactor: number): LevelMilesto
 // Wealth Level: 100-level ladder up to 100 Million Diamonds
 export const WEALTH_MILESTONES: LevelMilestone[] = generateWealthMilestones(100_000_000, 2.5);
 // Live Level milestones based on live stream broadcast duration (in minutes)
-export const LIVE_MILESTONES: LevelMilestone[] = generateMilestones(10, 1.35);
+export const LIVE_MILESTONES: LevelMilestone[] = generateMilestones(60, 1.45);
 
 export function formatLiveTime(minutes: number): string {
   if (minutes < 60) {

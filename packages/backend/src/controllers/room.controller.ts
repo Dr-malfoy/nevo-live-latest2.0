@@ -426,17 +426,16 @@ export const roomController = {
         return;
       }
 
-      const seatIndex = req.body.seatIndex ?? -1;
-      let seat = room.seats.find((s) => s.index === seatIndex);
+      // Do NOT auto-seat viewers when joining/viewing a room.
+      // Only seat if a specific valid seatIndex was explicitly requested.
+      const requestedSeatIndex = typeof req.body.seatIndex === 'number' ? req.body.seatIndex : null;
+      let seat = requestedSeatIndex !== null ? room.seats.find((s) => s.index === requestedSeatIndex) : undefined;
 
-      if (!seat || seat.userId || seat.isLocked) {
-        // Find first empty guest seat (index > 1)
-        seat = room.seats.find((s) => s.index > 1 && !s.userId && !s.isLocked);
-      }
-
-      if (seat) {
+      if (seat && !seat.userId && !seat.isLocked) {
         seat.userId = userId as any;
         await room.save();
+      } else {
+        seat = undefined;
       }
 
       const populated = await room.populate('seats.userId', 'uid nickname avatar');

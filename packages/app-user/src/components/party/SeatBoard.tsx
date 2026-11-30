@@ -116,9 +116,24 @@ export const SeatBoard = ({
 
   // Fill gaps so the board renders the exact seatCount requested.
   // Seat 1 is the host's centre circle, so there are (seatCount - 1) guest seats.
+  // Deduplicate so neither the host nor any user ever appears twice on the board.
+  const hostId = host?._id ? String(host._id) : '';
+  const seenUserIds = new Set<string>(hostId ? [hostId] : []);
   const filled: RoomSeat[] = Array.from({ length: Math.max(0, seatCount - 1) }, (_, i) => {
     const index = i + 2; // seat 1 is the host's centre circle
-    return seats.find((s) => s.index === index) ?? { index, isLocked: false };
+    const found = seats.find((s) => s.index === index) ?? { index, isLocked: false };
+    const occId = found.userId
+      ? typeof found.userId === 'object'
+        ? String((found.userId as any)._id || (found.userId as any).id || '')
+        : String(found.userId)
+      : '';
+    if (occId) {
+      if (seenUserIds.has(occId)) {
+        return { ...found, userId: undefined };
+      }
+      seenUserIds.add(occId);
+    }
+    return found;
   });
 
   // For 8 seats:

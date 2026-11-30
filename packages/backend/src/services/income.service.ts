@@ -151,6 +151,7 @@ export const incomeService = {
       ];
     } else if (key === 'platform_rewards') {
       filter.currency = 'coin';
+      filter.amount = { $gt: 0 };
       filter.$or = [
         {
           type: {

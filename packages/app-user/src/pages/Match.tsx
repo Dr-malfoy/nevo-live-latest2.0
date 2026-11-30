@@ -640,15 +640,15 @@ export const Match = () => {
               ))}
 
               {/* Center User Avatar & Holographic Beacon */}
-              <div className="relative z-10 w-24 h-24 rounded-full bg-neutral-950/90 border-2 border-purple-400/80 p-1.5 shadow-[0_0_35px_rgba(168,85,247,0.6)] flex items-center justify-center">
+              <div className="relative z-10 w-24 h-24 rounded-full bg-neutral-950/90 border-2 border-purple-400/80 shadow-[0_0_35px_rgba(168,85,247,0.6)] flex items-center justify-center">
                 <Avatar
                   src={currentUser?.avatar}
                   nickname={currentUser?.nickname || 'Me'}
-                  size="md"
-                  className="w-full h-full rounded-full"
+                  size="2xl"
+                  className="w-full h-full rounded-full flex items-center justify-center overflow-hidden"
                 />
-                <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-400 border-2 border-black animate-ping" />
-                <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-black" />
+                <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-emerald-400 border-2 border-black animate-ping" />
+                <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-emerald-500 border-2 border-black" />
               </div>
             </div>
 
