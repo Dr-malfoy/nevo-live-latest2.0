@@ -1019,26 +1019,28 @@ export const LiveStreamPage = ({
         triggerGifts('💎', `Host gift to ${receiverName}`, 6);
       }
 
-      // 3. Animated 3D colorful pop-up modal with glowing diamond & sound chime
-      setGiftBurst({
-        id: `burst-reward-${Date.now()}-${Math.random()}`,
-        nickname: senderName,
-        receiverName: receiverName,
-        receiverId: payload.receiverId,
-        userId: payload.senderId,
-        isFromHost: true,
-        count: amount,
-        currency: 'diamond',
-        gift: {
-          _id: 'diamond-reward',
-          name: `${amount.toLocaleString()} Diamonds Reward`,
-          icon: '💎',
-          priceDiamonds: amount,
-        } as any,
-      });
+      // 3. Animated 3D colorful pop-up modal with glowing diamond & sound chime (audience only, not host)
+      if (!isHostRef.current) {
+        setGiftBurst({
+          id: `burst-reward-${Date.now()}-${Math.random()}`,
+          nickname: senderName,
+          receiverName: receiverName,
+          receiverId: payload.receiverId,
+          userId: payload.senderId,
+          isFromHost: true,
+          count: amount,
+          currency: 'diamond',
+          gift: {
+            _id: 'diamond-reward',
+            name: `${amount.toLocaleString()} Diamonds Reward`,
+            icon: '💎',
+            priceDiamonds: amount,
+          } as any,
+        });
 
-      if (burstTimer.current) clearTimeout(burstTimer.current);
-      burstTimer.current = setTimeout(() => setGiftBurst(null), 5500);
+        if (burstTimer.current) clearTimeout(burstTimer.current);
+        burstTimer.current = setTimeout(() => setGiftBurst(null), 5500);
+      }
 
       // Append celebratory message to chat
       const rewardMsgId = `reward-${Date.now()}-${Math.random()}`;
@@ -1339,21 +1341,21 @@ export const LiveStreamPage = ({
         }, 5000);
       }
 
-      // Immediately trigger pop-up animation and floating gifts for the sender
-      setGiftBurst({
-        id: `${Date.now()}-${Math.random()}`,
-        gift,
-        count: quantity,
-        nickname: currentUser?.nickname || 'You',
-        receiverId,
-        userId: currentUser?._id,
-        isFromHost: isHostSender,
-      });
-      if (burstTimer.current) clearTimeout(burstTimer.current);
-      burstTimer.current = setTimeout(() => setGiftBurst(null), 5000);
+      // Trigger pop-up animation and floating gifts for the sender ONLY if NOT the Host:
+      // Host gift pop-up should only appear on the audience side, never on the host's own window
+      if (!isHostSender) {
+        setGiftBurst({
+          id: `${Date.now()}-${Math.random()}`,
+          gift,
+          count: quantity,
+          nickname: currentUser?.nickname || 'You',
+          receiverId,
+          userId: currentUser?._id,
+          isFromHost: isHostSender,
+        });
+        if (burstTimer.current) clearTimeout(burstTimer.current);
+        burstTimer.current = setTimeout(() => setGiftBurst(null), 5000);
 
-      // "host kono joind user k gift korle ta live a float hbe na just j user k dewa hbe tar oikhane float korbe"
-      if (!isHostSender || !receiverId) {
         triggerGifts(gift.icon || (gift as any).animation || '🎁', gift.name, Math.min(quantity, 6));
       }
 
@@ -1648,25 +1650,7 @@ export const LiveStreamPage = ({
               durationMs: 6000,
             },
           ]);
-          // "host kono joind user k gift korle ta live a float hbe na just j user k dewa hbe tar oikhane float korbe"
-          setGiftBurst({
-            id: `burst-reward-${Date.now()}-${Math.random()}`,
-            nickname: userRef.current?.nickname || 'Host',
-            receiverName: recName,
-            receiverId: targetUserId,
-            userId: userRef.current?._id,
-            isFromHost: true,
-            count: points,
-            currency: 'diamond',
-            gift: {
-              _id: 'diamond-reward',
-              name: `${points.toLocaleString()} Diamonds Reward`,
-              icon: '💎',
-              priceDiamonds: points,
-            } as any,
-          });
-          if (burstTimer.current) clearTimeout(burstTimer.current);
-          burstTimer.current = setTimeout(() => setGiftBurst(null), 5500);
+          // Host gift pop-up should only appear on the audience/recipient side, not on the host's own window
 
           if (socket && socket.connected && id) {
             socket.emit('stream:chat', {
