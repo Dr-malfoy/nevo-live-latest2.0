@@ -389,8 +389,26 @@ public class MainActivity extends BridgeActivity {
         super.onStop();
         if ((isCallActive || isLiveActive || isPartyActive) && getBridge() != null && getBridge().getWebView() != null) {
             try {
-                getBridge().getWebView().onResume();
-                getBridge().getWebView().resumeTimers();
+                android.webkit.WebView wv = getBridge().getWebView();
+                wv.onResume();
+                wv.resumeTimers();
+                wv.postDelayed(() -> {
+                    if (isCallActive || isLiveActive || isPartyActive) {
+                        try {
+                            wv.onResume();
+                            wv.resumeTimers();
+                        } catch (Throwable ignored) {}
+                    }
+                }, 250);
+                wv.postDelayed(() -> {
+                    if (isCallActive || isLiveActive || isPartyActive) {
+                        try {
+                            wv.onResume();
+                            wv.resumeTimers();
+                            AudioRouteManager.getInstance(MainActivity.this).applyAudioRouting(true);
+                        } catch (Throwable ignored) {}
+                    }
+                }, 800);
             } catch (Throwable ignored) {}
         }
     }

@@ -414,7 +414,11 @@ export const useAgora = () => {
               width: { ideal: 1280 },
               height: { ideal: 720 },
             } : false,
-            audio: shouldMicOn,
+            audio: shouldMicOn ? {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            } : false,
           });
           fallbackStreamRef.current = stream;
           cameraOnRef.current = (role === 'host' && videoEnabled);
@@ -539,14 +543,28 @@ export const useAgora = () => {
           } catch {}
         };
 
-        document.addEventListener('visibilitychange', handleScreenVisibility);
-        window.addEventListener('focus', handleScreenVisibility);
-        window.addEventListener('pageshow', handleScreenVisibility);
+        let visibilityTimers: ReturnType<typeof setTimeout>[] = [];
+        const onVisibilityOrFocus = () => {
+          handleScreenVisibility();
+          if (document.visibilityState === 'hidden') {
+            visibilityTimers.forEach(clearTimeout);
+            visibilityTimers = [
+              setTimeout(handleScreenVisibility, 250),
+              setTimeout(handleScreenVisibility, 800),
+              setTimeout(handleScreenVisibility, 2000),
+            ];
+          }
+        };
+
+        document.addEventListener('visibilitychange', onVisibilityOrFocus);
+        window.addEventListener('focus', onVisibilityOrFocus);
+        window.addEventListener('pageshow', onVisibilityOrFocus);
 
         cleanupVisibilityRef.current = () => {
-          document.removeEventListener('visibilitychange', handleScreenVisibility);
-          window.removeEventListener('focus', handleScreenVisibility);
-          window.removeEventListener('pageshow', handleScreenVisibility);
+          visibilityTimers.forEach(clearTimeout);
+          document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+          window.removeEventListener('focus', onVisibilityOrFocus);
+          window.removeEventListener('pageshow', onVisibilityOrFocus);
         };
       }
 
@@ -834,7 +852,13 @@ export const useAgora = () => {
           if (existingAudio) {
             existingAudio.enabled = true;
           } else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-            const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const micStream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              },
+            });
             const newAudioTrack = micStream.getAudioTracks()[0];
             if (newAudioTrack) {
               fallbackStreamRef.current.addTrack(newAudioTrack);
@@ -845,7 +869,13 @@ export const useAgora = () => {
           }
         } else if (!clientRef.current && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           try {
-            const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const micStream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              },
+            });
             fallbackStreamRef.current = micStream;
           } catch (e) {
             console.warn('[useAgora] Failed to get user media for mic:', e);
