@@ -371,7 +371,7 @@ export const IncomeHistory = () => {
       <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200">
         <div className="flex items-center gap-3 px-4 h-14 max-w-md mx-auto">
           <button
-            onClick={() => navigate('/income')}
+            onClick={() => navigate(-1)}
             aria-label="Back to Income"
             className="p-1.5 -ml-1.5 rounded-full text-slate-700 hover:bg-slate-100 active:scale-95 transition-transform"
           >
@@ -516,7 +516,7 @@ export const IncomeHistory = () => {
               </p>
             </div>
             <button
-              onClick={() => navigate('/income')}
+              onClick={() => navigate(-1)}
               className="px-5 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 active:scale-95 transition-all shadow-sm"
             >
               Back to Income Overview

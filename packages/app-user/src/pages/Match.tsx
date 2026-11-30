@@ -301,7 +301,7 @@ export const Match = () => {
               >
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(236,72,153,0.4),transparent_70%)]" />
                 <div className="w-full h-full rounded-[22px] flex items-center justify-center bg-black/30 backdrop-blur-sm relative">
-                  <Zap className="w-11 h-11 text-transparent bg-gradient-to-tr from-amber-300 via-pink-400 to-purple-300 bg-clip-text drop-shadow-[0_4px_12px_rgba(244,114,182,0.8)]" />
+                  <Zap className="w-11 h-11 text-pink-400 drop-shadow-[0_0_16px_rgba(244,114,182,0.9)]" />
                   <Sparkles className="absolute top-2 right-2 w-4 h-4 text-amber-300 animate-spin" style={{ animationDuration: '6s' }} />
                 </div>
               </motion.div>

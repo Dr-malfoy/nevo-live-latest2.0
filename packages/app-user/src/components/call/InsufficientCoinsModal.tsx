@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   PiXBold as X,
-  PiCoinFill as CoinIcon,
+  PiDiamondFill as DiamondIcon,
   PiWarningCircleFill as Warning,
   PiLightningFill as Lightning,
 } from 'react-icons/pi';
@@ -68,7 +68,7 @@ export const InsufficientCoinsModal = ({
                 <span className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center">
                   <Warning className="w-5 h-5 text-red-500" />
                 </span>
-                <h3 className="font-bold text-base text-ink">Insufficient Coins</h3>
+                <h3 className="font-bold text-base text-ink">Insufficient Diamonds</h3>
               </div>
               <button
                 onClick={onClose}
@@ -89,7 +89,7 @@ export const InsufficientCoinsModal = ({
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-ink-muted">Your Balance</span>
                   <div className="flex items-center gap-1.5">
-                    <CoinIcon className="w-4 h-4 text-coin" />
+                    <DiamondIcon className="w-4 h-4 text-cyan-500" />
                     <span className="font-bold text-ink tabular-nums">
                       {(balance ?? 0).toLocaleString()}
                     </span>
@@ -110,7 +110,7 @@ export const InsufficientCoinsModal = ({
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-ink-muted">Minimum Required</span>
                     <div className="flex items-center gap-1.5">
-                      <CoinIcon className="w-4 h-4 text-coin" />
+                      <DiamondIcon className="w-4 h-4 text-cyan-500" />
                       <span className="font-semibold text-rose-600 tabular-nums text-sm">
                         {minBalance.toLocaleString()}
                       </span>
@@ -125,7 +125,7 @@ export const InsufficientCoinsModal = ({
                 className="w-full h-12 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-white font-bold flex items-center justify-center gap-2 shadow-lg shadow-orange-200 active:opacity-90 transition-opacity"
               >
                 <Lightning className="w-5 h-5" />
-                Recharge Coins
+                Recharge Diamonds
               </button>
 
               <button
