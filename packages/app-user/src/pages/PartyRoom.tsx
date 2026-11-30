@@ -116,6 +116,8 @@ export const PartyRoom = ({
   const [viewersList, setViewersList] = useState<RoomViewerItem[]>([]);
   const [viewersLoading, setViewersLoading] = useState(false);
   const [pendingSeatInvite, setPendingSeatInvite] = useState<SeatInvitePayload | null>(null);
+  const [showHostCloseConfirm, setShowHostCloseConfirm] = useState(false);
+  const [roomClosedPopupMessage, setRoomClosedPopupMessage] = useState<string | null>(null);
   const [pendingRequestedSeatIndex, setPendingRequestedSeatIndex] = useState<number | null>(null);
   const pendingRequestedSeatIndexRef = useRef<number | null>(null);
   const seatRequestTimerRef = useRef<any>(null);
@@ -434,8 +436,11 @@ export const PartyRoom = ({
 
     const onClosed = (p: any) => {
       if (p?.roomId && String(p.roomId) === String(id)) {
-        showToast(p?.message || 'Party closed by host', 'info');
-        navigate('/party', { replace: true });
+        if (isHostRef.current) return;
+        leavingRoomRef.current = true;
+        leaveChannel();
+        stopNativeParty();
+        setRoomClosedPopupMessage(p?.message || 'The host has permanently closed this party room.');
       }
     };
 
@@ -741,26 +746,36 @@ export const PartyRoom = ({
     }
   }, [onMaximizeProp, setMinimized, navigate, id]);
 
-  const handleCloseParty = useCallback(async () => {
+  const confirmHostCloseParty = useCallback(async () => {
     if (!id) return;
+    setShowHostCloseConfirm(false);
     leavingRoomRef.current = true;
     stopNativeParty();
+    try {
+      await partyApi.closeRoom(id);
+    } catch {
+      await partyApi.leaveRoom(id).catch(() => {});
+    }
+    showToast('Party room closed permanently', 'success');
+    closeParty();
+    if (onCloseProp) {
+      onCloseProp();
+    } else {
+      navigate('/party', { replace: true });
+    }
+  }, [id, showToast, closeParty, onCloseProp, navigate]);
+
+  const handleCloseParty = useCallback(async () => {
+    if (!id) return;
     if (isHost) {
-      if (isMinimized || window.confirm('Are you sure you want to close this party permanently?')) {
-        try {
-          await partyApi.closeRoom(id);
-        } catch {
-          await partyApi.leaveRoom(id).catch(() => {});
-        }
-        showToast('Party room closed permanently', 'success');
-        closeParty();
-        if (onCloseProp) {
-          onCloseProp();
-        } else {
-          navigate('/party', { replace: true });
-        }
+      if (isMinimized) {
+        await confirmHostCloseParty();
+      } else {
+        setShowHostCloseConfirm(true);
       }
     } else {
+      leavingRoomRef.current = true;
+      stopNativeParty();
       await partyApi.leaveRoom(id).catch(() => {});
       closeParty();
       if (onCloseProp) {
@@ -769,7 +784,7 @@ export const PartyRoom = ({
         navigate('/party', { replace: true });
       }
     }
-  }, [id, isHost, isMinimized, showToast, closeParty, onCloseProp, navigate]);
+  }, [id, isHost, isMinimized, confirmHostCloseParty, closeParty, onCloseProp, navigate]);
 
   const handleTool = (key: string, label: string) => {
     if (key === 'pk') {
@@ -1449,6 +1464,67 @@ export const PartyRoom = ({
           setViewersOpen(false);
         }}
       />
+
+      {/* Host Permanent Close Confirmation Popup */}
+      {showHostCloseConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-fade-in"
+          onClick={() => setShowHostCloseConfirm(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-[#1F133D] border border-white/15 rounded-3xl p-6 shadow-2xl text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-extrabold text-white">Close Party Room?</h3>
+            <p className="text-xs text-white/70 mt-2 leading-relaxed">
+              Are you sure you want to permanently close this party room? All listeners and seated guests will be removed.
+            </p>
+            <div className="grid grid-cols-2 gap-3 mt-5">
+              <button
+                type="button"
+                onClick={() => setShowHostCloseConfirm(false)}
+                className="h-11 rounded-xl bg-white/10 text-white font-bold text-sm hover:bg-white/15 active:scale-95 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmHostCloseParty}
+                className="h-11 rounded-xl bg-gradient-to-r from-rose-500 to-red-600 text-white font-bold text-sm shadow-lg active:scale-95 transition"
+              >
+                Close Permanently
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Audience Party Closed Popup */}
+      {roomClosedPopupMessage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="w-full max-w-sm bg-[#1F133D] border border-white/15 rounded-3xl p-6 shadow-2xl text-center">
+            <h3 className="text-lg font-extrabold text-white">Party Room Closed</h3>
+            <p className="text-xs text-white/75 mt-2 leading-relaxed">
+              {roomClosedPopupMessage}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setRoomClosedPopupMessage(null);
+                closeParty();
+                if (onCloseProp) {
+                  onCloseProp();
+                } else {
+                  navigate('/party', { replace: true });
+                }
+              }}
+              className="mt-5 w-full h-11 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold text-sm shadow-lg active:scale-95 transition"
+            >
+              OK, Exit
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
