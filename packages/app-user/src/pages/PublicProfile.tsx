@@ -403,7 +403,7 @@ export const PublicProfile = () => {
                   });
                 }
               }}
-              className="ring-4 ring-white rounded-full bg-white shadow-lg shrink-0 aspect-square active:scale-95 transition-transform block relative"
+              className="w-24 h-24 ring-4 ring-white rounded-full bg-white shadow-lg shrink-0 aspect-square active:scale-95 transition-transform flex items-center justify-center relative"
               title="Click to view full picture"
             >
               <Avatar
