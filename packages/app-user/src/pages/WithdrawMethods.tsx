@@ -64,6 +64,7 @@ const FIELD_LABELS: Record<string, string> = {
   phone: 'Phone number',
   bankName: 'Bank name',
   accountName: 'Account holder name',
+  accountHolder: 'Account holder name',
   accountNumber: 'Account number',
   branch: 'Branch',
 };
@@ -87,28 +88,50 @@ export const WithdrawMethods = () => {
 
     Promise.all([
       optional(paymentApi.getWithdrawMethods(country)),
-      paymentApi.getCustomMethods()
-    ]).then(([res, cm]) => {
-      if (cancelled) return;
-      let combined = [...DEFAULT_METHODS];
-      if (cm?.data?.success) {
-         const customs = cm.data.data.filter((m: any) => m.enabled).map((m: any) => ({
-           key: m.key, name: m.name, feeType: m.feeType || 'percent', fee: m.fee || 0,
-           arrival: m.arrival || '24 hours', bound: false, preferred: false, fields: m.fields || ['phone'],
-           iconUrl: m.iconUrl, color: m.color
-         }));
-         combined = [...combined, ...customs];
-      }
-      
-      if (res?.success && res.data) {
-        // Ideally merge real bound state here
-        setMethods(combined);
-        setLive(true);
-      } else {
-        setMethods(combined);
-        setLive(false);
-      }
-    })
+      paymentApi.getCustomMethods().catch(() => null),
+    ])
+      .then(([res, cm]) => {
+        if (cancelled) return;
+        const customs: WithdrawMethod[] = cm?.data?.success
+          ? cm.data.data
+              .filter((m: any) => m.enabled)
+              .map((m: any) => ({
+                key: m.key,
+                name: m.name,
+                feeType: m.feeType || 'percent',
+                fee: m.fee || 0,
+                feeTiers: m.feeTiers || [],
+                arrival: m.arrival || '24 hours',
+                bound: false,
+                preferred: false,
+                fields: m.fields?.length ? m.fields : ['phone'],
+                iconUrl: m.iconUrl,
+                color: m.color,
+              }))
+          : [];
+
+        if (res?.success && Array.isArray(res.data)) {
+          const liveMap = new Map(res.data.map((m) => [m.key, m]));
+          const customMap = new Map(customs.map((c) => [c.key, c]));
+
+          const merged = res.data.map((m) => {
+            const customMeta = customMap.get(m.key) as any;
+            return customMeta ? { ...customMeta, ...m } : m;
+          });
+
+          for (const custom of customs) {
+            if (!liveMap.has(custom.key)) {
+              merged.push(custom);
+            }
+          }
+
+          setMethods(merged);
+          setLive(true);
+        } else {
+          setMethods([...DEFAULT_METHODS, ...customs]);
+          setLive(false);
+        }
+      })
     .catch(() => {
       if (!cancelled) {
         setMethods(DEFAULT_METHODS);
@@ -149,7 +172,9 @@ export const WithdrawMethods = () => {
         return;
       }
       if (res.success) {
-        setMethods((rows) => rows.map((m) => (m.key === binding.key ? { ...m, bound: true } : m)));
+        setMethods((rows) =>
+          rows.map((m) => (m.key === binding.key ? { ...m, ...(res.data || {}), bound: true } : m))
+        );
         showToast(`${binding.name} linked`, 'success');
         setBinding(null);
       } else {
@@ -172,7 +197,12 @@ export const WithdrawMethods = () => {
       showToast('Setting a preferred method is not available yet', 'info');
       return;
     }
-    setMethods((rows) => rows.map((m) => ({ ...m, preferred: m.key === method.key })));
+    if (res.success) {
+      setMethods((rows) => rows.map((m) => ({ ...m, preferred: m.key === method.key })));
+      showToast(`${method.name} set as preferred`, 'success');
+    } else {
+      showToast(res.error || 'Could not update preferred method', 'error');
+    }
   };
 
   return (

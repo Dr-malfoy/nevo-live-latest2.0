@@ -225,9 +225,19 @@ export const Income = () => {
               <p className="text-xs font-semibold text-amber-900/80 uppercase tracking-wider">Available Coins</p>
               <CoinIcon className="w-7 h-7 text-amber-500" />
             </div>
-            <p className="text-[36px] leading-tight font-extrabold text-ink tabular-nums mt-1">
-              {(user?.coins ?? summary?.available ?? 0).toLocaleString()}
-            </p>
+            <div className="flex items-center justify-between gap-3 mt-1">
+              <p className="text-[36px] leading-tight font-extrabold text-ink tabular-nums">
+                {(user?.coins ?? summary?.available ?? 0).toLocaleString()}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/withdraw')}
+                className="h-9 px-4 rounded-full bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition-all shrink-0"
+              >
+                <span>Withdraw</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
             <div className="flex items-stretch gap-4 mt-3 pt-3 border-t border-amber-900/10">
               <div className="flex-1">

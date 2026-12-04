@@ -1075,4 +1075,23 @@ export const registerStreamHandlers = (socket: Socket): void => {
       console.warn('[streamHandlers] pk end error:', e);
     }
   });
+
+  // PK-only subscriber token renewal for long PK battles (backward-compatible optional event)
+  socket.on('pk:live:renew-token', async (data: any, ack?: (res: any) => void) => {
+    try {
+      const channel = typeof data?.channel === 'string' ? data.channel.trim() : '';
+      if (!channel) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Missing channel' });
+        return;
+      }
+      const { generateAgoraToken } = await import('../config/agora');
+      const token = generateAgoraToken(channel, 0, 'subscriber');
+      if (typeof ack === 'function') {
+        ack({ ok: true, token, channel, battleId: data?.battleId });
+      }
+      socket.emit('pk:live:token-renewed', { battleId: data?.battleId, channel, token });
+    } catch (e: any) {
+      if (typeof ack === 'function') ack({ ok: false, error: e?.message || 'Token renew failed' });
+    }
+  });
 };

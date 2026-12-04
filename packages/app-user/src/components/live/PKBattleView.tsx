@@ -159,6 +159,14 @@ function renderGiftIcon(iconStr?: string) {
   return <span className="text-sm shrink-0">{iconStr}</span>;
 }
 
+/** Stable memoized mount container so score/timer/viewer updates never remount or re-reconcile video DOM nodes */
+const PKVideoMount = React.memo(({ id }: { id: string }) => (
+  <div
+    id={id}
+    className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_div]:!w-full [&_div]:!h-full z-[1]"
+  />
+));
+
 export interface PKHostData {
   userId: string;
   streamId?: string;
@@ -673,13 +681,32 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     }
   };
 
-  // PK Dual-Video Streaming & Dedicated WebRTC Connection Effect
+  const opponentChannel = isSideA
+    ? agoraChannelB || pkBattle?.agoraChannelB || pkBattle?.hostB?.agoraChannel || (streamIdBStr ? `stream_${streamIdBStr}` : '')
+    : agoraChannelA || pkBattle?.agoraChannelA || pkBattle?.hostA?.agoraChannel || (streamIdAStr ? `stream_${streamIdAStr}` : '');
+
+  const opponentToken = isSideA
+    ? agoraTokenB || pkBattle?.agoraTokenB || pkBattle?.hostB?.agoraToken || ''
+    : agoraTokenA || pkBattle?.agoraTokenA || pkBattle?.hostA?.agoraToken || '';
+
+  const opponentTokenRef = useRef(opponentToken);
+  opponentTokenRef.current = opponentToken;
+
+  // PK Dual-Video Streaming (Agora Subscribe-Only Primary + WebRTC Fallback Only If Agora Fails)
   useEffect(() => {
+    let isCancelled = false;
     let opponentPc: RTCPeerConnection | null = null;
     let agoraSubClient: any = null;
     let isAgoraJoined = false;
     let isAgoraAudioActive = false;
+    let isAgoraVideoActive = false;
+    let fallbackStarted = false;
+    let agoraRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+    let webrtcRetryTimer: ReturnType<typeof setInterval> | null = null;
     const sendingPcs = new Map<string, RTCPeerConnection>();
+    const subscribingKeys = new Set<string>();
+    const activeVideoTracks = new Map<string, any>();
 
     const stopWebRtcAudio = () => {
       const audioEl = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement | null;
@@ -757,12 +784,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       }
     };
 
-    // Helper to resolve the live local media stream across localMediaStream, Agora DOM video, and tracks
+    // Helper to resolve the live local/room media stream (reusing existing tracks, never re-creating camera)
     const getActiveLocalStream = (): MediaStream | null => {
-      if (localMediaStream && localMediaStream.getTracks().length > 0) {
-        const vTrack = localMediaStream.getVideoTracks()[0];
+      const currentLocalStream = localMediaStreamRef.current;
+      if (currentLocalStream && currentLocalStream.getTracks().length > 0) {
+        const vTrack = currentLocalStream.getVideoTracks()[0];
         if (vTrack && vTrack.readyState === 'live') {
-          return localMediaStream;
+          return currentLocalStream;
         }
       }
       if (typeof document !== 'undefined') {
@@ -785,9 +813,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       return null;
     };
 
-    // 1. Render Current Stream (Host's own stream or viewer's primary room stream)
+    // 1. Render Current Side Stream (Host's own camera or Audience's current room host stream)
     let streamRendered = false;
     const renderMyStream = () => {
+      if (isCancelled) return;
       const mySide = mySideRef.current;
       const myContainer = mySide === 'left' ? leftContainer : rightContainer;
       const activeStream = getActiveLocalStream();
@@ -808,125 +837,51 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     renderMyStream();
     const intervalCheck = setInterval(renderMyStream, 1500);
 
-    // 2. Connect to OPPONENT stream via Agora Multi-Channel (Primary - High Performance Edge CDN)
-    const opponentChannel = isSideA
-      ? agoraChannelB || pkBattle?.agoraChannelB || pkBattle?.hostB?.agoraChannel || (streamIdB ? `stream_${streamIdB}` : '')
-      : agoraChannelA || pkBattle?.agoraChannelA || pkBattle?.hostA?.agoraChannel || (streamIdA ? `stream_${streamIdA}` : '');
-
-    const opponentToken = isSideA
-      ? agoraTokenB || pkBattle?.agoraTokenB || pkBattle?.hostB?.agoraToken || ''
-      : agoraTokenA || pkBattle?.agoraTokenA || pkBattle?.hostA?.agoraToken || '';
-
-    const setupAgoraSub = async () => {
-      if (!opponentChannel || !AGORA_APP_ID) return;
+    // Helper to tear down PK Agora subscriber client safely (does NOT touch host's main Agora client)
+    const cleanupAgoraSub = async () => {
+      const client = agoraSubClient;
+      agoraSubClient = null;
+      const wasJoined = isAgoraJoined;
+      isAgoraJoined = false;
+      isAgoraAudioActive = false;
+      isAgoraVideoActive = false;
+      subscribingKeys.clear();
+      activeVideoTracks.clear();
+      if (!client) return;
       try {
-        const client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
-        agoraSubClient = client;
-        await client.setClientRole('audience');
-
-        client.on('user-published', async (user, mediaType) => {
-          try {
-            if (!agoraSubClient) return;
-            await agoraSubClient.subscribe(user, mediaType);
-            const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-            if (mediaType === 'video' && targetContainer) {
-              // Remove any stale Agora or fallback videos to prevent black/frozen overlapping layers
-              targetContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
-
-              user.videoTrack?.play(targetContainer, { fit: 'cover' });
-              const videos = targetContainer.querySelectorAll('video');
-              videos.forEach((v) => {
-                v.muted = true;
-                v.defaultMuted = true;
-                v.playsInline = true;
-                v.controls = false;
-                v.removeAttribute('controls');
-                v.setAttribute('playsinline', 'true');
-                v.setAttribute('webkit-playsinline', 'true');
-                v.setAttribute('autoplay', 'true');
-                v.style.width = '100%';
-                v.style.height = '100%';
-                v.style.objectFit = 'cover';
-                v.play().catch(() => {});
-              });
-            }
-            if (mediaType === 'audio' && user.audioTrack) {
-              isAgoraAudioActive = true;
-              stopWebRtcAudio();
-              user.audioTrack.play();
-              try {
-                const bridge = (window as any).NevoNativeBridge;
-                if (typeof bridge?.routeAudioToSpeaker === 'function') {
-                  bridge.routeAudioToSpeaker();
-                }
-              } catch {}
-            }
-          } catch (e) {
-            console.warn('[PKBattleView] Agora subscribe error:', e);
-          }
-        });
-
-        client.on('user-unpublished', (_user: any, mediaType: string) => {
-          if (mediaType === 'audio') {
-            isAgoraAudioActive = false;
-          }
-          if (mediaType === 'video') {
-            const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-            targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
-          }
-        });
-
-        // Use a random positive integer UID for the audience subscriber to avoid conflict with UID 0
-        const subUid = Math.floor(Math.random() * 800000) + 100000;
-        await client.join(
-          AGORA_APP_ID,
-          opponentChannel,
-          opponentToken || null,
-          subUid
-        );
-        isAgoraJoined = true;
-
-        for (const user of client.remoteUsers) {
-          const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-          if (user.hasVideo && targetContainer) {
-            const nonAgoraVideos = targetContainer.querySelectorAll('video:not(.agora_video_player video)');
-            nonAgoraVideos.forEach((v) => v.remove());
-
-            await client.subscribe(user, 'video');
-            user.videoTrack?.play(targetContainer, { fit: 'cover' });
-            const videos = targetContainer.querySelectorAll('video');
-            videos.forEach((v) => {
-              v.muted = true;
-              v.defaultMuted = true;
-              v.playsInline = true;
-              v.controls = false;
-              v.removeAttribute('controls');
-              v.setAttribute('playsinline', 'true');
-              v.setAttribute('webkit-playsinline', 'true');
-              v.setAttribute('autoplay', 'true');
-              v.style.width = '100%';
-              v.style.height = '100%';
-              v.style.objectFit = 'cover';
-              v.play().catch(() => {});
-            });
-          }
-          if (user.hasAudio) {
-            await client.subscribe(user, 'audio');
-            if (user.audioTrack) {
-              isAgoraAudioActive = true;
-              stopWebRtcAudio();
-              user.audioTrack.play();
-            }
+        // Best-effort unsubscribe all remote users before leaving
+        if (Array.isArray(client.remoteUsers)) {
+          for (const u of client.remoteUsers) {
+            try {
+              u.videoTrack?.stop?.();
+              u.audioTrack?.stop?.();
+              await client.unsubscribe(u).catch(() => {});
+            } catch {}
           }
         }
-      } catch (err) {
-        console.warn('[PKBattleView] Agora subClient connection failed, relying on WebRTC fallback:', err);
+        client.removeAllListeners();
+        if (wasJoined) {
+          await client.leave().catch(() => {});
+        }
+      } catch {}
+    };
+
+    // Helper to stop WebRTC opponent fallback receiver (when Agora takes over or on cleanup)
+    const stopWebRtcReceiver = () => {
+      if (webrtcRetryTimer) {
+        clearInterval(webrtcRetryTimer);
+        webrtcRetryTimer = null;
+      }
+      stopWebRtcAudio();
+      if (opponentPc) {
+        try {
+          opponentPc.close();
+        } catch {}
+        opponentPc = null;
       }
     };
 
-    setupAgoraSub();
-
-    // 3. Connect to the OPPONENT stream via Dedicated PK WebRTC Signaling (Fallback with TURN)
+    // 3. Connect to the OPPONENT stream via Dedicated PK WebRTC Signaling (True fallback ONLY when Agora fails)
     const RTC_CONFIG: RTCConfiguration = {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
@@ -939,64 +894,338 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       ],
     };
 
-    if (socket && opponentStreamId) {
-      const pendingRemoteCandidates: RTCIceCandidateInit[] = [];
-      const senderCandidateQueues = new Map<string, RTCIceCandidateInit[]>();
-      let remoteHostSocketId: string | null = null;
+    const pendingRemoteCandidates: RTCIceCandidateInit[] = [];
+    const senderCandidateQueues = new Map<string, RTCIceCandidateInit[]>();
+    let remoteHostSocketId: string | null = null;
 
-      const setupReceiverPc = (fromSocketId: string): RTCPeerConnection => {
-        if (opponentPc) {
-          try {
-            opponentPc.close();
-          } catch {}
-          opponentPc = null;
+    const setupReceiverPc = (fromSocketId: string): RTCPeerConnection => {
+      if (opponentPc) {
+        try {
+          opponentPc.close();
+        } catch {}
+        opponentPc = null;
+      }
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      opponentPc = pc;
+      remoteHostSocketId = fromSocketId;
+
+      try {
+        pc.addTransceiver('video', { direction: 'recvonly' });
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      } catch {}
+
+      pc.ontrack = (event) => {
+        if (isCancelled) return;
+        const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+        if (!targetContainer) return;
+
+        // If Agora audio is already active, ignore WebRTC audio track to prevent echo
+        if (event.track.kind === 'audio' && isAgoraAudioActive) {
+          return;
         }
 
-        const pc = new RTCPeerConnection(RTC_CONFIG);
-        opponentPc = pc;
-        remoteHostSocketId = fromSocketId;
+        // Never overwrite an active Agora video player with WebRTC fallback
+        const activeAgoraVideo = targetContainer.querySelector('.agora_video_player video') as HTMLVideoElement;
+        if (activeAgoraVideo && activeAgoraVideo.readyState >= 2 && !activeAgoraVideo.paused) {
+          return;
+        }
 
-        try {
-          pc.addTransceiver('video', { direction: 'recvonly' });
-          pc.addTransceiver('audio', { direction: 'recvonly' });
-        } catch {}
-
-        pc.ontrack = (event) => {
-          const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-          if (!targetContainer) return;
-
-          // If Agora audio is already active, ignore WebRTC audio track to prevent echo
-          if (event.track.kind === 'audio' && isAgoraAudioActive) {
-            return;
-          }
-
-          // Never overwrite an active Agora video player with WebRTC fallback
-          const activeAgoraVideo = targetContainer.querySelector('.agora_video_player video') as HTMLVideoElement;
-          if (activeAgoraVideo && activeAgoraVideo.readyState >= 2 && !activeAgoraVideo.paused) {
-            return;
-          }
-
-          const stream = event.streams[0] || new MediaStream([event.track]);
-          renderStreamInContainer(targetContainer, stream, isAgoraAudioActive);
-        };
-
-        pc.onicecandidate = (event) => {
-          if (event.candidate && remoteHostSocketId) {
-            socket.emit('pk:signal:candidate', {
-              toSocketId: remoteHostSocketId,
-              candidate: event.candidate,
-              battleId,
-              streamId: opponentStreamId,
-            });
-          }
-        };
-
-        return pc;
+        const stream = event.streams[0] || new MediaStream([event.track]);
+        renderStreamInContainer(targetContainer, stream, isAgoraAudioActive);
       };
 
+      pc.onicecandidate = (event) => {
+        if (event.candidate && remoteHostSocketId && socket) {
+          socket.emit('pk:signal:candidate', {
+            toSocketId: remoteHostSocketId,
+            candidate: event.candidate,
+            battleId,
+            streamId: opponentStreamId,
+          });
+        }
+      };
+
+      return pc;
+    };
+
+    const startWebRtcFallback = (reason: string) => {
+      if (isCancelled || fallbackStarted || !socket || !opponentStreamId) return;
+      fallbackStarted = true;
+      console.warn('[PK-DEBUG] fallback-start:', { reason, battleId, opponentChannel, opponentStreamId });
+
+      // Ensure Agora opponent client is stopped before starting WebRTC fallback so they never compete
+      cleanupAgoraSub();
+
+      socket.emit('pk:signal:request-stream', {
+        streamId: opponentStreamId,
+        targetHostId: opponentHostIdRef.current,
+        battleId,
+      });
+
+      webrtcRetryTimer = setInterval(() => {
+        if (isCancelled) return;
+        const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+        const video = targetContainer?.querySelector('video') as HTMLVideoElement | null;
+        if (video && video.paused) {
+          video.muted = true;
+          video.play().catch(() => {});
+        }
+        const isPlaying = video && !video.paused && video.readyState >= 2;
+        if (!isPlaying) {
+          socket.emit('pk:signal:request-stream', {
+            streamId: opponentStreamId,
+            targetHostId: opponentHostIdRef.current,
+            battleId,
+          });
+        }
+      }, 3500);
+    };
+
+    // 2. Connect to OPPONENT stream via Agora Multi-Channel (Primary - Subscribe-Only Client)
+    const subscribeAndPlayRemoteUser = async (
+      client: any,
+      user: any,
+      mediaType: 'video' | 'audio',
+      source: 'user-published' | 'remoteUsers'
+    ) => {
+      if (isCancelled || agoraSubClient !== client || fallbackStarted) return;
+      const uidStr = String(user.uid);
+      const lockKey = `${uidStr}:${mediaType}`;
+      if (subscribingKeys.has(lockKey)) return;
+
+      const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+      if (mediaType === 'video' && user.videoTrack?.isPlaying && targetContainer) {
+        const existingAgoraVid = targetContainer.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+        if (existingAgoraVid && !existingAgoraVid.paused && existingAgoraVid.readyState >= 2) {
+          return;
+        }
+      }
+      if (mediaType === 'audio' && user.audioTrack?.isPlaying) {
+        return;
+      }
+
+      subscribingKeys.add(lockKey);
+      try {
+        await client.subscribe(user, mediaType);
+        if (isCancelled || agoraSubClient !== client || fallbackStarted) return;
+
+        if (mediaType === 'video' && targetContainer && user.videoTrack) {
+          // Stop any WebRTC fallback so it can never stack on top of Agora
+          stopWebRtcReceiver();
+          if (fallbackWatchdogTimer) {
+            clearTimeout(fallbackWatchdogTimer);
+            fallbackWatchdogTimer = null;
+          }
+
+          // Remove stale players before calling play() once for this track
+          targetContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+
+          try {
+            user.videoTrack.play(targetContainer, { fit: 'cover' });
+            activeVideoTracks.set(uidStr, user.videoTrack);
+            isAgoraVideoActive = true;
+            console.log('[PK-DEBUG] track-play success:', { uid: uidStr, mediaType: 'video', source, channel: opponentChannel });
+          } catch (playErr) {
+            console.error('[PK-DEBUG] track-play failure:', { uid: uidStr, mediaType: 'video', source, err: playErr });
+          }
+
+          // Ensure WebView attributes prevent native play icon overlays without interrupting Agora's internal play()
+          const videos = targetContainer.querySelectorAll('video');
+          videos.forEach((v) => {
+            v.muted = true;
+            v.defaultMuted = true;
+            v.playsInline = true;
+            v.controls = false;
+            v.removeAttribute('controls');
+            v.setAttribute('playsinline', 'true');
+            v.setAttribute('webkit-playsinline', 'true');
+            v.setAttribute('autoplay', 'true');
+            v.style.width = '100%';
+            v.style.height = '100%';
+            v.style.objectFit = 'cover';
+            setTimeout(() => {
+              if (!isCancelled && v.isConnected && v.paused) {
+                v.play().catch(() => {});
+              }
+            }, 150);
+          });
+        }
+
+        if (mediaType === 'audio' && user.audioTrack) {
+          isAgoraAudioActive = true;
+          stopWebRtcAudio();
+          try {
+            user.audioTrack.play();
+            console.log('[PK-DEBUG] track-play success:', { uid: uidStr, mediaType: 'audio', source, channel: opponentChannel });
+          } catch (playErr) {
+            console.error('[PK-DEBUG] track-play failure:', { uid: uidStr, mediaType: 'audio', source, err: playErr });
+          }
+          try {
+            const bridge = (window as any).NevoNativeBridge;
+            if (typeof bridge?.routeAudioToSpeaker === 'function') {
+              bridge.routeAudioToSpeaker();
+            }
+          } catch {}
+        }
+      } catch (e) {
+        console.warn('[PK-DEBUG] Agora subscribe error:', { uid: uidStr, mediaType, source, err: e });
+      } finally {
+        subscribingKeys.delete(lockKey);
+      }
+    };
+
+    const renewPkSubscriberToken = async (client: any, reason: string) => {
+      if (isCancelled || agoraSubClient !== client || !socket || !opponentChannel) return;
+      try {
+        socket.emit(
+          'pk:live:renew-token',
+          { battleId, channel: opponentChannel },
+          async (res: any) => {
+            if (isCancelled || agoraSubClient !== client) return;
+            if (res?.ok && res?.token) {
+              try {
+                await client.renewToken(res.token);
+                opponentTokenRef.current = res.token;
+                console.log('[PK-DEBUG] renewToken succeeded:', { reason, channel: opponentChannel });
+              } catch (renewErr) {
+                console.warn('[PK-DEBUG] renewToken failed:', { reason, err: renewErr });
+              }
+            } else {
+              console.warn('[PK-DEBUG] renewToken server response error:', res);
+            }
+          }
+        );
+      } catch (err) {
+        console.warn('[PK-DEBUG] renewToken emit error:', err);
+      }
+    };
+
+    const setupAgoraSub = async (attempt: number = 1) => {
+      if (isCancelled || fallbackStarted) return;
+      if (!opponentChannel || !AGORA_APP_ID) {
+        startWebRtcFallback('missing-agora-channel-or-appid');
+        return;
+      }
+
+      // Clean any previous subClient before creating a new one
+      await cleanupAgoraSub();
+      if (isCancelled || fallbackStarted) return;
+
+      try {
+        const client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
+        agoraSubClient = client;
+        await client.setClientRole('audience');
+
+        client.on('connection-state-change', (curState: string, prevState: string, reason?: string) => {
+          console.log('[PK-DEBUG] connection-state-change:', { prevState, curState, reason, channel: opponentChannel });
+        });
+
+        client.on('exception', (evt: any) => {
+          console.warn('[PK-DEBUG] exception:', evt);
+        });
+
+        client.on('token-privilege-will-expire', () => {
+          console.warn('[PK-DEBUG] token-privilege-will-expire:', { channel: opponentChannel });
+          renewPkSubscriberToken(client, 'will-expire');
+        });
+
+        client.on('token-privilege-did-expire', () => {
+          console.warn('[PK-DEBUG] token-privilege-did-expire:', { channel: opponentChannel });
+          renewPkSubscriberToken(client, 'did-expire');
+        });
+
+        client.on('user-joined', (user: any) => {
+          console.log('[PK-DEBUG] user-joined:', { uid: user.uid, channel: opponentChannel });
+        });
+
+        client.on('user-left', (user: any, reason?: string) => {
+          console.log('[PK-DEBUG] user-left:', { uid: user.uid, reason, channel: opponentChannel });
+          const uidStr = String(user.uid);
+          if (activeVideoTracks.has(uidStr)) {
+            activeVideoTracks.delete(uidStr);
+            isAgoraVideoActive = activeVideoTracks.size > 0;
+            const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+            targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
+          }
+        });
+
+        client.on('user-published', async (user: any, mediaType: 'video' | 'audio') => {
+          console.log('[PK-DEBUG] user-published:', { uid: user.uid, mediaType, channel: opponentChannel });
+          await subscribeAndPlayRemoteUser(client, user, mediaType, 'user-published');
+        });
+
+        client.on('user-unpublished', (user: any, mediaType: string) => {
+          console.log('[PK-DEBUG] user-unpublished:', { uid: user.uid, mediaType, channel: opponentChannel });
+          if (mediaType === 'audio') {
+            isAgoraAudioActive = false;
+          }
+          if (mediaType === 'video') {
+            activeVideoTracks.delete(String(user.uid));
+            isAgoraVideoActive = activeVideoTracks.size > 0;
+            const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+            targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
+          }
+        });
+
+        // Full 32-bit random positive UID (10M..2B) to avoid colliding with host or viewer UIDs
+        const subUid = Math.floor(Math.random() * 2000000000) + 10000000;
+        await client.join(
+          AGORA_APP_ID,
+          opponentChannel,
+          opponentTokenRef.current || null,
+          subUid
+        );
+        if (isCancelled) {
+          await client.leave().catch(() => {});
+          return;
+        }
+        isAgoraJoined = true;
+
+        // Subscribe to any opponent users already publishing before join completed
+        for (const user of client.remoteUsers) {
+          if (isCancelled) break;
+          if (user.hasVideo) {
+            await subscribeAndPlayRemoteUser(client, user, 'video', 'remoteUsers');
+          }
+          if (user.hasAudio) {
+            await subscribeAndPlayRemoteUser(client, user, 'audio', 'remoteUsers');
+          }
+        }
+      } catch (err) {
+        console.warn(`[PK-DEBUG] Agora subClient attempt ${attempt}/3 failed:`, err);
+        await cleanupAgoraSub();
+        if (isCancelled || fallbackStarted) return;
+        if (attempt < 3) {
+          agoraRetryTimer = setTimeout(() => {
+            setupAgoraSub(attempt + 1);
+          }, attempt * 1500);
+        } else {
+          startWebRtcFallback('agora-join-failed-after-3-attempts');
+        }
+      }
+    };
+
+    setupAgoraSub(1);
+
+    // Watchdog: only trigger WebRTC fallback if Agora fails to deliver video within 6 seconds
+    fallbackWatchdogTimer = setTimeout(() => {
+      if (isCancelled || fallbackStarted || isAgoraVideoActive) return;
+      const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+      const agoraVid = targetContainer?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+      if (!agoraVid || agoraVid.readyState < 2) {
+        startWebRtcFallback('agora-video-timeout-6s');
+      }
+    }, 6000);
+
+    // Register WebRTC signaling listeners (used ONLY if Agora fails/falls back or if peer requests fallback stream)
+    let cleanupSocketSignaling: (() => void) | null = null;
+    if (socket && opponentStreamId) {
       // Handler when opponent host sends an offer for their stream
       const onOpponentOffer = async ({ fromSocketId, offer }: any) => {
         if (!offer || fromSocketId === socket.id) return;
+        // Ignore WebRTC offer if Agora video is already actively playing
+        if (isAgoraVideoActive) return;
         try {
           const pc = setupReceiverPc(fromSocketId);
           await pc.setRemoteDescription(new RTCSessionDescription(offer));
@@ -1010,7 +1239,6 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             streamId: opponentStreamId,
           });
 
-          // Drain any ICE candidates received before remoteDescription was set
           while (pendingRemoteCandidates.length > 0) {
             const cand = pendingRemoteCandidates.shift();
             if (cand) {
@@ -1022,7 +1250,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
       };
 
-      // Handler when a peer (opponent host or audience) requests our stream
+      // Handler when a peer (opponent host or audience) explicitly falls back to WebRTC and requests our stream
       const onPeerJoinedForMe = async ({ peerSocketId, streamId }: any) => {
         if (!isCurrentHostRef.current || !peerSocketId || peerSocketId === socket.id) return;
         const myStreamId = isSideARef.current ? streamIdARef.current : streamIdBRef.current;
@@ -1085,7 +1313,6 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
       };
 
-      // Handler when peer returns answer
       const onPkAnswer = async ({ fromSocketId, answer }: any) => {
         const sPc = sendingPcs.get(fromSocketId);
         if (sPc && answer && sPc.signalingState === 'have-local-offer') {
@@ -1108,7 +1335,6 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
       };
 
-      // Bidirectional ICE candidate routing with queueing
       const onPkCandidate = async ({ fromSocketId, candidate }: any) => {
         if (!candidate) return;
 
@@ -1143,118 +1369,78 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       socket.on('pk:signal:candidate', onPkCandidate);
       socket.on('pk:signal:peer-joined', onPeerJoinedForMe);
 
-      // Initial request for opponent's stream
-      socket.emit('pk:signal:request-stream', {
-        streamId: opponentStreamId,
-        targetHostId: opponentHostIdRef.current,
-        battleId,
-      });
-
-      // Retry if opponent video is not playing or frozen after 3.5 seconds
-      const retryTimer = setInterval(() => {
-        const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-        const video = targetContainer?.querySelector('video') as HTMLVideoElement | null;
-        if (video && video.paused) {
-          video.muted = true;
-          video.play().catch(() => {});
-        }
-        const isPlaying = video && !video.paused && video.readyState >= 2;
-        if (!isPlaying) {
-          socket.emit('pk:signal:request-stream', {
-            streamId: opponentStreamId,
-            targetHostId: opponentHostIdRef.current,
-            battleId,
-          });
-        }
-      }, 3500);
-
-      // Keep PK audio & mic alive when screen turns off or app goes to background
-      const resumePkAudio = () => {
-        if (agoraSubClient && agoraSubClient.remoteUsers) {
-          agoraSubClient.remoteUsers.forEach((u: any) => {
-            if (u.audioTrack && !u.audioTrack.isPlaying) {
-              try {
-                u.audioTrack.play();
-              } catch {}
-            }
-          });
-        }
-        const webrtcAudio = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement | null;
-        if (webrtcAudio && webrtcAudio.paused && !isAgoraAudioActive) {
-          webrtcAudio.play().catch(() => {});
-        }
-        try {
-          const bridge = (window as any).NevoNativeBridge;
-          if (typeof bridge?.routeAudioToSpeaker === 'function') {
-            bridge.routeAudioToSpeaker();
-          }
-        } catch {}
-      };
-
-      const onPkVisibilityOrScreen = () => {
-        resumePkAudio();
-        setTimeout(resumePkAudio, 300);
-        setTimeout(resumePkAudio, 800);
-      };
-
-      document.addEventListener('visibilitychange', onPkVisibilityOrScreen);
-      window.addEventListener('focus', onPkVisibilityOrScreen);
-      window.addEventListener('nativeScreenOff', onPkVisibilityOrScreen);
-      window.addEventListener('nativeScreenOn', onPkVisibilityOrScreen);
-
-      return () => {
-        clearInterval(intervalCheck);
-        clearInterval(retryTimer);
-        document.removeEventListener('visibilitychange', onPkVisibilityOrScreen);
-        window.removeEventListener('focus', onPkVisibilityOrScreen);
-        window.removeEventListener('nativeScreenOff', onPkVisibilityOrScreen);
-        window.removeEventListener('nativeScreenOn', onPkVisibilityOrScreen);
-        stopWebRtcAudio();
-        leftContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
-        rightContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
-        if (agoraSubClient) {
-          try {
-            agoraSubClient.removeAllListeners();
-            if (isAgoraJoined) {
-              agoraSubClient.leave().catch(() => {});
-            }
-          } catch {}
-          agoraSubClient = null;
-        }
+      cleanupSocketSignaling = () => {
         socket.off('pk:signal:offer', onOpponentOffer);
         socket.off('pk:signal:answer', onPkAnswer);
         socket.off('pk:signal:candidate', onPkCandidate);
         socket.off('pk:signal:peer-joined', onPeerJoinedForMe);
-        if (opponentPc) {
-          try {
-            opponentPc.close();
-          } catch {}
-        }
-        sendingPcs.forEach((pc) => {
-          try {
-            pc.close();
-          } catch {}
-        });
-        sendingPcs.clear();
       };
     }
 
-    return () => {
-      clearInterval(intervalCheck);
-      stopWebRtcAudio();
-      if (agoraSubClient) {
-        try {
-          agoraSubClient.removeAllListeners();
-          if (isAgoraJoined) {
-            agoraSubClient.leave().catch(() => {});
+    // Keep PK audio & mic alive when screen turns off or app goes to background
+    const resumePkAudio = () => {
+      if (isCancelled) return;
+      if (agoraSubClient && agoraSubClient.remoteUsers) {
+        agoraSubClient.remoteUsers.forEach((u: any) => {
+          if (u.audioTrack && !u.audioTrack.isPlaying) {
+            try {
+              u.audioTrack.play();
+            } catch {}
           }
-        } catch {}
-        agoraSubClient = null;
+        });
       }
-      sendingPcs.forEach((pc) => pc.close());
-      sendingPcs.clear();
+      const webrtcAudio = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement | null;
+      if (webrtcAudio && webrtcAudio.paused && !isAgoraAudioActive) {
+        webrtcAudio.play().catch(() => {});
+      }
+      try {
+        const bridge = (window as any).NevoNativeBridge;
+        if (typeof bridge?.routeAudioToSpeaker === 'function') {
+          bridge.routeAudioToSpeaker();
+        }
+      } catch {}
     };
-  }, [socket, battleId, opponentStreamId, agoraChannelA, agoraTokenA, agoraChannelB, agoraTokenB]);
+
+    const onPkVisibilityOrScreen = () => {
+      resumePkAudio();
+      setTimeout(resumePkAudio, 300);
+      setTimeout(resumePkAudio, 800);
+    };
+
+    document.addEventListener('visibilitychange', onPkVisibilityOrScreen);
+    window.addEventListener('focus', onPkVisibilityOrScreen);
+    window.addEventListener('nativeScreenOff', onPkVisibilityOrScreen);
+    window.addEventListener('nativeScreenOn', onPkVisibilityOrScreen);
+
+    return () => {
+      isCancelled = true;
+      clearInterval(intervalCheck);
+      if (agoraRetryTimer) clearTimeout(agoraRetryTimer);
+      if (fallbackWatchdogTimer) clearTimeout(fallbackWatchdogTimer);
+      stopWebRtcReceiver();
+      document.removeEventListener('visibilitychange', onPkVisibilityOrScreen);
+      window.removeEventListener('focus', onPkVisibilityOrScreen);
+      window.removeEventListener('nativeScreenOff', onPkVisibilityOrScreen);
+      window.removeEventListener('nativeScreenOn', onPkVisibilityOrScreen);
+      cleanupSocketSignaling?.();
+      cleanupAgoraSub();
+      leftContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+      rightContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+      sendingPcs.forEach((pc) => {
+        try {
+          pc.close();
+        } catch {}
+      });
+      sendingPcs.clear();
+      if (syntheticStreamRef.current) {
+        try {
+          (syntheticStreamRef.current as any)._stopCanvas?.();
+          syntheticStreamRef.current.getTracks().forEach((t) => t.stop());
+        } catch {}
+        syntheticStreamRef.current = null;
+      }
+    };
+  }, [socket, battleId, opponentStreamId, opponentChannel]);
 
   // Process and separate received gifts for Host A (Left) and Host B (Right)
   const { leftGifts, rightGifts, leftGiftTotal, rightGiftTotal } = useMemo(() => {
@@ -1470,10 +1656,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }`}
           >
             {/* Live Video Mount Point (Agora/WebRTC video streams attach here) */}
-            <div
-              id="pk-video-left"
-              className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_div]:!w-full [&_div]:!h-full z-[1]"
-            />
+            <PKVideoMount id="pk-video-left" />
 
             {/* Ambient Background & Animated Poster Fallback */}
             <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden">
@@ -1581,10 +1764,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }`}
           >
             {/* Live Video Mount Point */}
-            <div
-              id="pk-video-right"
-              className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_div]:!w-full [&_div]:!h-full z-[1]"
-            />
+            <PKVideoMount id="pk-video-right" />
 
             {/* Ambient Background & Animated Poster Fallback */}
             <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden">

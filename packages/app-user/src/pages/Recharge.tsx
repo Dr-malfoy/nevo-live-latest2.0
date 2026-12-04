@@ -22,6 +22,7 @@ import { agencyApi } from '../api/agency.api';
 import { useAuthStore } from '../stores';
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import { VerificationGateModal } from '../components/ui';
+import { Avatar } from '../components/user/Avatar';
 import { canUseLiveFeatures } from '../services/verification';
 import {
   BkashLogo,
@@ -828,19 +829,17 @@ export const Recharge = () => {
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <div
-                    className={`w-9 h-9 rounded-full text-white font-bold text-xs flex items-center justify-center shadow-sm ${
-                      selectedAgentInfo?.isOfficial || selectedAgent === 'official'
-                        ? 'bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600'
-                        : 'bg-gradient-to-tr from-indigo-500 to-purple-500'
-                    }`}
-                  >
-                    {selectedAgentInfo?.isOfficial || selectedAgent === 'official' ? (
+                  {selectedAgentInfo?.isOfficial || selectedAgent === 'official' ? (
+                    <div className="w-9 h-9 rounded-full text-white font-bold text-xs flex items-center justify-center shadow-sm bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 shrink-0">
                       <ShieldCheck className="w-5 h-5" />
-                    ) : (
-                      selectedAgentInfo?.nickname?.charAt(0)?.toUpperCase() || 'A'
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <Avatar
+                      src={selectedAgentInfo?.avatar}
+                      nickname={selectedAgentInfo?.nickname || 'Agent'}
+                      size="sm"
+                    />
+                  )}
                   <div className="text-left">
                     <div className="flex items-center gap-2">
                       <p className="font-bold text-slate-900 text-xs">
@@ -922,19 +921,18 @@ export const Recharge = () => {
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <div
-                                className={`w-8 h-8 rounded-full text-white font-bold text-xs flex items-center justify-center shadow-sm ${
-                                  isOfficial
-                                    ? 'bg-gradient-to-tr from-cyan-500 to-blue-600'
-                                    : 'bg-slate-700'
-                                }`}
-                              >
-                                {isOfficial ? (
+                              {isOfficial ? (
+                                <div className="w-8 h-8 rounded-full text-white font-bold text-xs flex items-center justify-center shadow-sm bg-gradient-to-tr from-cyan-500 to-blue-600 shrink-0">
                                   <ShieldCheck className="w-4 h-4" />
-                                ) : (
-                                  a.nickname?.charAt(0)?.toUpperCase() || 'A'
-                                )}
-                              </div>
+                                </div>
+                              ) : (
+                                <Avatar
+                                  src={a.avatar}
+                                  nickname={a.nickname || 'Agent'}
+                                  size="sm"
+                                  className="[&>*]:!w-8 [&>*]:!h-8"
+                                />
+                              )}
                               <div>
                                 <div className="flex items-center gap-1.5">
                                   <p className="text-xs font-bold text-slate-900">{a.nickname}</p>
@@ -979,13 +977,31 @@ export const Recharge = () => {
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <PiQrCodeFill className="w-4 h-4 text-slate-600" />
+                  {selectedAgentInfo.isOfficial || selectedAgent === 'official' ? (
+                    <PiQrCodeFill className="w-4 h-4 text-slate-600" />
+                  ) : (
+                    <Avatar
+                      src={selectedAgentInfo.avatar}
+                      nickname={selectedAgentInfo.nickname || 'Agent'}
+                      size="xs"
+                      userId={selectedAgentInfo._id}
+                    />
+                  )}
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                     Pay To:{' '}
                     <span className="text-slate-900">{selectedAgentInfo.nickname}</span>
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {!(selectedAgentInfo.isOfficial || selectedAgent === 'official') && selectedAgentInfo._id && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/user/${selectedAgentInfo._id}`)}
+                      className="text-[10px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2 py-0.5 rounded-full border border-indigo-200 transition-colors"
+                    >
+                      View Profile
+                    </button>
+                  )}
                   {(selectedAgentInfo.isOfficial || selectedAgent === 'official') && (
                     <span className="text-[10px] font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded-full border border-cyan-200">
                       Direct to Admin

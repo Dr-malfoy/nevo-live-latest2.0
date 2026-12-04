@@ -14,6 +14,17 @@ import { getIO } from '../socket';
 const PAYMENT_METHODS = ['bybit', 'binance', 'bkash', 'nagad', 'rocket'] as const;
 const MOBILE_BANKING = ['bkash', 'nagad', 'rocket'] as const;
 
+function isEligibleRechargeAgent(agent: any): boolean {
+  if (!agent || agent.isBanned) return false;
+  return (
+    agent.role === 'agent' ||
+    agent.role === 'diamond_seller' ||
+    agent.isAgent === true ||
+    agent.sellerType === 'diamond_seller' ||
+    agent.isDiamondSeller === true
+  );
+}
+
 export const paymentService = {
   // ─── Public / Shared ──────────────────────────────────────────────
 
@@ -179,11 +190,11 @@ export const paymentService = {
     const unitCount = order.diamonds > 0 ? order.diamonds : (order.coins || 0);
     const currency = order.diamonds > 0 ? 'diamond' : 'coin';
 
-    // Verify inventory only for real agency agents (not platform official agent)
+    // Verify inventory only for real agents / diamond sellers (not platform official agent)
     let agent: any = null;
     if (order.agentId && !order.isOfficial) {
       agent = await User.findById(order.agentId);
-      if (agent && agent.role === 'agent') {
+      if (isEligibleRechargeAgent(agent)) {
         if (currency === 'diamond' && agent.diamonds < unitCount) {
           throw new AppError('Agent has insufficient diamonds to fulfill this recharge', 400);
         }
@@ -325,9 +336,14 @@ export const paymentService = {
         const adminUser = await User.findOne({ $or: [{ role: 'admin' }, { isAdmin: true }] });
         targetAgentId = adminUser?._id || null;
       } else {
+        if (!mongoose.Types.ObjectId.isValid(agentId)) {
+          throw new AppError('Invalid agent selected', 400);
+        }
         const agent = await User.findById(agentId);
-        if (!agent || agent.role !== 'agent') throw new AppError('Invalid agent selected', 400);
-        targetAgentId = agent._id;
+        if (!isEligibleRechargeAgent(agent)) {
+          throw new AppError('Invalid agent selected', 400);
+        }
+        targetAgentId = agent!._id;
       }
     }
 
@@ -1355,7 +1371,7 @@ export const paymentService = {
 
     const filtered = methodCatalogue.filter((m) => !m.isBDOnly || isBD);
 
-    return filtered.map((m) => {
+    const standardMethods = filtered.map((m) => {
       const bound = boundMap.get(m.key);
       return {
         key: m.key,
@@ -1370,6 +1386,30 @@ export const paymentService = {
         fields: m.fields,
       };
     });
+
+    const standardKeys = new Set(methodCatalogue.map((m) => m.key));
+    const customDocs = await PaymentMethodModel.find({ enabled: true }).sort({ createdAt: -1 });
+    const customMethods = customDocs
+      .filter((cm) => !standardKeys.has(cm.key) && (!cm.isBD || isBD))
+      .map((cm) => {
+        const bound = boundMap.get(cm.key);
+        return {
+          key: cm.key,
+          name: cm.name,
+          logo: cm.iconUrl || '',
+          iconUrl: cm.iconUrl || '',
+          color: cm.color || '',
+          feeType: cm.feeType || 'percent',
+          fee: cm.fee ?? 0,
+          feeTiers: cm.feeTiers || [],
+          arrival: cm.arrival || '24 hours',
+          bound: !!bound,
+          preferred: !!bound?.isPreferred,
+          fields: cm.fields?.length ? cm.fields : ['phone'],
+        };
+      });
+
+    return [...standardMethods, ...customMethods];
   },
 
   async bindWithdrawMethod(userId: string, methodKey: string, payload: Record<string, string>) {
