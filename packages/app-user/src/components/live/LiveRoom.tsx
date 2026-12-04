@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useMotionValue } from 'framer-motion';
 import { PiCameraSlashFill as CameraOff, PiCheckBold as Check, PiArrowsOutBold, PiXBold as X, PiSwordBold as Swords } from 'react-icons/pi';
 import { TopToolbar } from './TopToolbar';
@@ -27,6 +27,15 @@ import { ShareModal } from './ShareModal';
 import { useUIStore, useLivePlayerStore } from '../../stores';
 import { useNavigate } from 'react-router-dom';
 import type { LiveRoomProps } from './types';
+
+/** Isolated memoized video container so 1s timers, chat, gifts, and PK scores never re-reconcile #agora-video-area */
+const LocalVideoArea = React.memo(({ filter }: { filter?: string }) => (
+  <div
+    id="agora-video-area"
+    className="absolute inset-0 w-full h-full z-0 overflow-hidden flex items-center justify-center bg-black/40"
+    style={filter ? { filter } : undefined}
+  />
+));
 
 export const LiveRoom = ({
   stream,
@@ -227,6 +236,13 @@ export const LiveRoom = ({
     onSetMirror?.(mirrorOn);
     applyVideoMirror(shouldMirror);
   }, [mirrorOn, isHost, isSideA, onSetMirror, applyVideoMirror]);
+
+  useEffect(() => {
+    console.log('[CAM-DEBUG] LiveRoom mounted:', { ts: Date.now(), isHost, streamId: stream?._id });
+    return () => {
+      console.log('[CAM-DEBUG] LiveRoom unmounted:', { ts: Date.now(), isHost, streamId: stream?._id });
+    };
+  }, []);
 
   // Observer to ensure newly attached video elements (e.g. after camera switch) inherit mirror state immediately
   useEffect(() => {
@@ -535,12 +551,8 @@ export const LiveRoom = ({
         )}
       </div>
 
-      {/* Agora / WebRTC video renders here — SINGLE DOM NODE, NEVER UNMOUNTS */}
-      <div
-        id="agora-video-area"
-        className="absolute inset-0 w-full h-full z-0 overflow-hidden flex items-center justify-center bg-black/40"
-        style={{ filter: combinedFilterCss || filterCss || undefined }}
-      />
+      {/* Agora / WebRTC video renders here — SINGLE MEMOIZED DOM NODE, NEVER UNMOUNTS */}
+      <LocalVideoArea filter={combinedFilterCss || filterCss || undefined} />
 
       {/* Ambient gradient wash over the video (full screen only) */}
       {!isMinimized && (

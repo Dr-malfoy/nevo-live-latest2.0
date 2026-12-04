@@ -220,6 +220,8 @@ export const useAgora = () => {
   const isLeavingRef = useRef(false);
   const networkLostRef = useRef(false);
   const joinedRoleRef = useRef<'host' | 'audience'>('audience');
+  const videoTrackRestartCountRef = useRef(0);
+  const playedLocalContainerRef = useRef<string | null>(null);
 
   const [cameraOn, setCameraOn] = useState(false);
   const [micOn, setMicOn] = useState(false);
@@ -544,7 +546,13 @@ export const useAgora = () => {
         };
 
         let visibilityTimers: ReturnType<typeof setTimeout>[] = [];
-        const onVisibilityOrFocus = () => {
+        const onVisibilityOrFocus = (evt?: Event) => {
+          console.log('[CAM-DEBUG] visibility/app event:', {
+            ts: Date.now(),
+            type: evt?.type || 'unknown',
+            visibilityState: document.visibilityState,
+            cameraOn: cameraOnRef.current,
+          });
           handleScreenVisibility();
           if (document.visibilityState === 'hidden') {
             visibilityTimers.forEach(clearTimeout);
@@ -640,8 +648,10 @@ export const useAgora = () => {
         if (role === 'host' && videoEnabled) {
           facingModeRef.current = 'user';
           setFacingMode('user');
+          videoTrackRestartCountRef.current = 0;
 
           const targetDeviceId = await getOptimalCameraId('user');
+          console.log('[CAM-DEBUG] createCameraVideoTrack starting:', { ts: Date.now(), channel, targetDeviceId });
           const videoTrack = await AgoraRTC.createCameraVideoTrack({
             facingMode: 'user',
             cameraId: targetDeviceId,
@@ -651,6 +661,54 @@ export const useAgora = () => {
           localVideoRef.current = videoTrack;
           cameraOnRef.current = true;
           setCameraOn(true);
+          console.log('[CAM-DEBUG] createCameraVideoTrack created:', { ts: Date.now(), trackId: videoTrack.getTrackId?.() });
+
+          // Handle unexpected hardware track termination cleanly with a strict max of 3 retries
+          videoTrack.on('track-ended', async () => {
+            console.warn('[CAM-DEBUG] local video track-ended:', {
+              ts: Date.now(),
+              isLeaving: isLeavingRef.current,
+              cameraOn: cameraOnRef.current,
+              restartCount: videoTrackRestartCountRef.current,
+            });
+            if (isLeavingRef.current || !cameraOnRef.current || !clientRef.current) return;
+            if (videoTrackRestartCountRef.current >= 3) {
+              console.error('[CAM-DEBUG] track-ended max retries (3) reached — stopping recovery');
+              return;
+            }
+            videoTrackRestartCountRef.current += 1;
+            try {
+              const oldTrack = localVideoRef.current;
+              if (oldTrack && clientRef.current.localTracks.includes(oldTrack)) {
+                await clientRef.current.unpublish([oldTrack]).catch(() => {});
+              }
+              try {
+                oldTrack?.stop();
+                oldTrack?.close();
+              } catch {}
+              const camId = await getOptimalCameraId(facingModeRef.current);
+              const recoveredTrack = await AgoraRTC.createCameraVideoTrack({
+                facingMode: facingModeRef.current,
+                cameraId: camId,
+                encoderConfig: { width: 640, height: 480, frameRate: 30 },
+                optimizationMode: 'motion',
+              });
+              if (isLeavingRef.current || !clientRef.current) {
+                recoveredTrack.stop();
+                recoveredTrack.close();
+                return;
+              }
+              localVideoRef.current = recoveredTrack;
+              await clientRef.current.publish([recoveredTrack]);
+              const containerId = playedLocalContainerRef.current || 'agora-video-area';
+              if (document.getElementById(containerId)) {
+                recoveredTrack.play(containerId);
+              }
+              console.log('[CAM-DEBUG] local video track recovered:', { ts: Date.now(), attempt: videoTrackRestartCountRef.current });
+            } catch (recErr) {
+              console.warn('[CAM-DEBUG] local video track recovery failed:', recErr);
+            }
+          });
         } else {
           localVideoRef.current = null;
           cameraOnRef.current = false;
@@ -672,6 +730,7 @@ export const useAgora = () => {
           if (localVideoRef.current) tracksToPublish.push(localVideoRef.current);
           if (audioTrack) tracksToPublish.push(audioTrack);
           if (tracksToPublish.length > 0) {
+            console.log('[CAM-DEBUG] client.publish initial tracks:', { ts: Date.now(), count: tracksToPublish.length });
             await client.publish(tracksToPublish);
           }
         } else {
@@ -681,6 +740,7 @@ export const useAgora = () => {
           setMicOn(false);
 
           if (localVideoRef.current) {
+            console.log('[CAM-DEBUG] client.publish video track:', { ts: Date.now() });
             await client.publish([localVideoRef.current]);
           }
         }
@@ -713,16 +773,29 @@ export const useAgora = () => {
     []
   );
 
-  // Play local video into the container
+  // Play local video into the container ONCE per track/container (skip if already actively playing there)
   const playLocalVideo = useCallback((containerId: string) => {
     const tryPlay = (attempt: number) => {
       // 1. If Agora native track is available
       if (localVideoRef.current) {
+        const container = document.getElementById(containerId);
+        const existingVid = container?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+        if (
+          localVideoRef.current.isPlaying &&
+          playedLocalContainerRef.current === containerId &&
+          existingVid &&
+          existingVid.isConnected &&
+          !existingVid.paused
+        ) {
+          return;
+        }
         try {
+          console.log('[CAM-DEBUG] playLocalVideo calling track.play():', { ts: Date.now(), containerId, attempt });
           localVideoRef.current.play(containerId);
+          playedLocalContainerRef.current = containerId;
           return;
         } catch (e) {
-          console.warn(`[useAgora] playLocalVideo attempt ${attempt + 1} failed:`, e);
+          console.warn(`[CAM-DEBUG] playLocalVideo attempt ${attempt + 1} failed:`, e);
         }
       }
 
@@ -757,6 +830,7 @@ export const useAgora = () => {
 
   const toggleCamera = useCallback(async () => {
     const next = !cameraOnRef.current;
+    console.log('[CAM-DEBUG] toggleCamera called:', { ts: Date.now(), prev: cameraOnRef.current, next });
     cameraOnRef.current = next;
     setCameraOn(next);
 
@@ -764,8 +838,9 @@ export const useAgora = () => {
     if (localVideoRef.current) {
       try {
         await localVideoRef.current.setEnabled(next);
+        console.log('[CAM-DEBUG] localVideo.setEnabled completed:', { ts: Date.now(), next });
       } catch (e) {
-        console.warn('live camera toggle error:', e);
+        console.warn('[CAM-DEBUG] live camera toggle error:', e);
       }
     }
 
@@ -1120,9 +1195,11 @@ export const useAgora = () => {
       }
 
       if (localVideoRef.current) {
+        console.log('[CAM-DEBUG] leaveChannel stopping/closing localVideo:', { ts: Date.now() });
         localVideoRef.current.stop();
         localVideoRef.current.close();
         localVideoRef.current = null;
+        playedLocalContainerRef.current = null;
       }
       if (localAudioRef.current) {
         localAudioRef.current.stop();
@@ -1185,8 +1262,10 @@ export const useAgora = () => {
       peerConnectionsRef.current.clear();
       if (viewerPeerRef.current) viewerPeerRef.current.close();
       if (localVideoRef.current) {
+        console.log('[CAM-DEBUG] unmount cleanup stopping/closing localVideo:', { ts: Date.now() });
         localVideoRef.current.stop();
         localVideoRef.current.close();
+        playedLocalContainerRef.current = null;
       }
       if (localAudioRef.current) {
         localAudioRef.current.stop();
@@ -1283,6 +1362,79 @@ export const useAgora = () => {
     };
   }, []);
 
+  // Stable callbacks so host/room effects never re-run on score, chat, or 1s elapsed updates
+  const refreshVideoTracks = useCallback((containerId: string = 'agora-video-area') => {
+    if (localVideoRef.current && cameraOnRef.current) {
+      const container = document.getElementById(containerId);
+      const existingVid = container?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+      const needsPlay =
+        !localVideoRef.current.isPlaying ||
+        playedLocalContainerRef.current !== containerId ||
+        !existingVid ||
+        !existingVid.isConnected;
+      if (needsPlay) {
+        try {
+          console.log('[CAM-DEBUG] refreshVideoTracks re-playing localVideo:', { ts: Date.now(), containerId, isPlaying: localVideoRef.current.isPlaying });
+          localVideoRef.current.play(containerId);
+          playedLocalContainerRef.current = containerId;
+        } catch {}
+      }
+    }
+    if (clientRef.current) {
+      const videoArea = document.getElementById(containerId);
+      clientRef.current.remoteUsers.forEach((remoteUser) => {
+        if (remoteUser.videoTrack && videoArea) {
+          try {
+            let container = document.getElementById(`remote-container-${remoteUser.uid}`);
+            if (!container) {
+              container = document.createElement('div');
+              container.id = `remote-container-${remoteUser.uid}`;
+              container.className = 'absolute inset-0 w-full h-full';
+              videoArea.appendChild(container);
+            }
+            if (!remoteUser.videoTrack.isPlaying) {
+              remoteUser.videoTrack.play(container);
+            }
+          } catch {}
+        }
+      });
+    }
+  }, []);
+
+  const setMirror = useCallback((_mirror: boolean) => {}, []);
+
+  const getLocalStream = useCallback(() => {
+    if (fallbackStreamRef.current && fallbackStreamRef.current.getTracks().length > 0) {
+      return fallbackStreamRef.current;
+    }
+    const tracks: MediaStreamTrack[] = [];
+    try {
+      const vTrack = (localVideoRef.current as any)?.getMediaStreamTrack?.();
+      if (vTrack && vTrack.readyState === 'live') tracks.push(vTrack);
+    } catch {}
+    try {
+      const aTrack = (localAudioRef.current as any)?.getMediaStreamTrack?.();
+      if (aTrack && aTrack.readyState === 'live') tracks.push(aTrack);
+    } catch {}
+    if (tracks.length > 0) {
+      if (!cachedLocalStreamRef.current) {
+        cachedLocalStreamRef.current = new MediaStream(tracks);
+      } else {
+        const currentTracks = cachedLocalStreamRef.current.getTracks();
+        const isSame =
+          currentTracks.length === tracks.length &&
+          currentTracks.every((t, i) => t.id === tracks[i]?.id && t.readyState === 'live');
+        if (!isSame) {
+          cachedLocalStreamRef.current = new MediaStream(tracks);
+        }
+      }
+      return cachedLocalStreamRef.current;
+    }
+    return null;
+  }, []);
+
+  const applyBeautyOptions = useCallback(async (_smoothness: number, _whitening: number) => {}, []);
+
   return {
     clientRef,
     localVideoRef,
@@ -1298,64 +1450,11 @@ export const useAgora = () => {
     toggleCamera,
     toggleMic,
     switchCamera,
-    refreshVideoTracks: (containerId: string = 'agora-video-area') => {
-      if (localVideoRef.current) {
-        try {
-          localVideoRef.current.play(containerId);
-        } catch {}
-      }
-      if (clientRef.current) {
-        const videoArea = document.getElementById(containerId);
-        clientRef.current.remoteUsers.forEach((remoteUser) => {
-          if (remoteUser.videoTrack && videoArea) {
-            try {
-              let container = document.getElementById(`remote-container-${remoteUser.uid}`);
-              if (!container) {
-                container = document.createElement('div');
-                container.id = `remote-container-${remoteUser.uid}`;
-                container.className = 'absolute inset-0 w-full h-full';
-                videoArea.appendChild(container);
-              }
-              if (!remoteUser.videoTrack.isPlaying) {
-                remoteUser.videoTrack.play(container);
-              }
-            } catch {}
-          }
-        });
-      }
-    },
+    refreshVideoTracks,
     facingMode,
-    setMirror: (_mirror: boolean) => {},
-    getLocalStream: () => {
-      if (fallbackStreamRef.current && fallbackStreamRef.current.getTracks().length > 0) {
-        return fallbackStreamRef.current;
-      }
-      const tracks: MediaStreamTrack[] = [];
-      try {
-        const vTrack = (localVideoRef.current as any)?.getMediaStreamTrack?.();
-        if (vTrack && vTrack.readyState === 'live') tracks.push(vTrack);
-      } catch {}
-      try {
-        const aTrack = (localAudioRef.current as any)?.getMediaStreamTrack?.();
-        if (aTrack && aTrack.readyState === 'live') tracks.push(aTrack);
-      } catch {}
-      if (tracks.length > 0) {
-        if (!cachedLocalStreamRef.current) {
-          cachedLocalStreamRef.current = new MediaStream(tracks);
-        } else {
-          const currentTracks = cachedLocalStreamRef.current.getTracks();
-          const isSame =
-            currentTracks.length === tracks.length &&
-            currentTracks.every((t, i) => t.id === tracks[i]?.id && t.readyState === 'live');
-          if (!isSame) {
-            cachedLocalStreamRef.current = new MediaStream(tracks);
-          }
-        }
-        return cachedLocalStreamRef.current;
-      }
-      return null;
-    },
-    applyBeautyOptions: async (_smoothness: number, _whitening: number) => {},
+    setMirror,
+    getLocalStream,
+    applyBeautyOptions,
     leaveChannel,
   };
 };

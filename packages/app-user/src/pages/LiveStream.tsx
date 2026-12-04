@@ -553,15 +553,22 @@ export const LiveStreamPage = ({
   // Play local video once joined as host (video rooms only)
   useEffect(() => {
     if (joined && isHost && stream?.type !== 'voice') {
-      // Small delay ensures the DOM container is ready
+      console.log('[CAM-DEBUG] LiveStream scheduling initial playLocalVideo:', { ts: Date.now() });
       const t = setTimeout(() => playLocalVideo('agora-video-area'), 200);
-      return () => clearTimeout(t);
+      return () => {
+        console.log('[CAM-DEBUG] LiveStream playLocalVideo effect cleanup:', { ts: Date.now() });
+        clearTimeout(t);
+      };
     }
-  }, [joined, isHost, stream?.type]);
+  }, [joined, isHost, stream?.type, playLocalVideo]);
 
-  // When window is minimized or maximized, refresh video tracks so playback never drops
+  // Only refresh video tracks when window actually transitions between minimized and full-screen
+  const prevMinimizedRef = useRef(isMinimized);
   useEffect(() => {
+    if (prevMinimizedRef.current === isMinimized) return;
+    prevMinimizedRef.current = isMinimized;
     if (joined) {
+      console.log('[CAM-DEBUG] LiveStream minimize transition refreshVideoTracks:', { ts: Date.now(), isMinimized });
       const t1 = setTimeout(() => refreshVideoTracks('agora-video-area'), 50);
       const t2 = setTimeout(() => refreshVideoTracks('agora-video-area'), 300);
       return () => {

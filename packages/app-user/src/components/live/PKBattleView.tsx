@@ -761,13 +761,22 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         videoEl.setAttribute('webkit-playsinline', 'true');
       }
 
-      if (videoEl.srcObject !== stream) {
+      const srcChanged = videoEl.srcObject !== stream;
+      if (srcChanged) {
+        console.log('[CAM-DEBUG] PKBattleView attaching stream to container:', {
+          ts: Date.now(),
+          containerId: container.id,
+          isMuted,
+          trackId: stream.getVideoTracks()[0]?.id,
+        });
         videoEl.srcObject = stream;
       }
-      videoEl.play().catch(() => {
-        videoEl.muted = true;
-        videoEl.play().catch(() => {});
-      });
+      if (srcChanged || videoEl.paused) {
+        videoEl.play().catch(() => {
+          videoEl.muted = true;
+          videoEl.play().catch(() => {});
+        });
+      }
 
       // Handle unmuted audio via a separate hidden audio element to strictly prevent browser video autoplay blocking
       // Never play WebRTC audio if Agora audio is already active (prevents double-audio echo!)
