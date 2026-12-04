@@ -103,35 +103,56 @@ public class OngoingCallService extends Service {
 
         Notification notification = builder.build();
 
+        boolean hasMicPermission = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            hasMicPermission = androidx.core.content.ContextCompat.checkSelfPermission(
+                    this, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) { // Android 14+ (API 34+)
-                int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                int serviceType = 0;
                 if (isLive || isParty) {
-                    try {
-                        serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
-                    } catch (Throwable ignored) {}
+                    serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+                    if (hasMicPermission) {
+                        serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                    }
                 } else {
+                    if (hasMicPermission) {
+                        serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                    }
                     try {
                         serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL;
                     } catch (Throwable ignored) {}
+                    if (serviceType == 0) {
+                        serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+                    }
                 }
                 startForeground(NOTIFICATION_ID, notification, serviceType);
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { // Android 10+ (API 29+)
-                int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                int serviceType = hasMicPermission ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (isLive || isParty)) {
                     try {
                         serviceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
                     } catch (Throwable ignored) {}
                 }
-                startForeground(NOTIFICATION_ID, notification, serviceType);
+                if (serviceType != 0) {
+                    startForeground(NOTIFICATION_ID, notification, serviceType);
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }
             Log.d(TAG, "startForeground succeeded");
         } catch (Throwable e) {
-            Log.w(TAG, "startForeground fallback without types: " + e.getMessage());
+            Log.w(TAG, "startForeground fallback: " + e.getMessage());
             try {
-                startForeground(NOTIFICATION_ID, notification);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
             } catch (Throwable ex) {
                 Log.e(TAG, "startForeground completely failed: " + ex.getMessage());
             }

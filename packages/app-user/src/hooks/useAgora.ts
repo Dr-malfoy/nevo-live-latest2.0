@@ -1304,6 +1304,25 @@ export const useAgora = () => {
           localVideoRef.current.play(containerId);
         } catch {}
       }
+      if (clientRef.current) {
+        const videoArea = document.getElementById(containerId);
+        clientRef.current.remoteUsers.forEach((remoteUser) => {
+          if (remoteUser.videoTrack && videoArea) {
+            try {
+              let container = document.getElementById(`remote-container-${remoteUser.uid}`);
+              if (!container) {
+                container = document.createElement('div');
+                container.id = `remote-container-${remoteUser.uid}`;
+                container.className = 'absolute inset-0 w-full h-full';
+                videoArea.appendChild(container);
+              }
+              if (!remoteUser.videoTrack.isPlaying) {
+                remoteUser.videoTrack.play(container);
+              }
+            } catch {}
+          }
+        });
+      }
     },
     facingMode,
     setMirror: (_mirror: boolean) => {},
