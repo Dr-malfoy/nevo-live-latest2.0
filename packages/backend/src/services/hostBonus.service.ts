@@ -109,32 +109,20 @@ export const hostBonusService = {
     const totalRawHours = Number((totalRawSeconds / 3600).toFixed(1));
     const validDaysCount = dailyStats.filter((d) => d.passedDailyRule).length;
 
-    // 2. Fetch Gift Coins received during this cycle
+    // 2. Fetch Gift Coins received during this cycle (use gift_send only to avoid double-counting with gift_receive)
     const earningsTx = await Transaction.aggregate([
       {
         $match: {
-          $or: [
-            { targetId: userIdObj, type: 'gift_send', status: 'completed' },
-            { userId: userIdObj, type: 'gift_receive', status: 'completed' },
-          ],
+          targetId: userIdObj,
+          type: 'gift_send',
+          status: 'completed',
           createdAt: { $gte: cycle.startDate, $lt: new Date(effectiveEnd) },
-        },
-      },
-      {
-        $project: {
-          coins: {
-            $cond: [
-              { $eq: ['$type', 'gift_send'] },
-              '$amount',
-              { $divide: ['$amount', 0.7] },
-            ],
-          },
         },
       },
       {
         $group: {
           _id: null,
-          totalCoins: { $sum: '$coins' },
+          totalCoins: { $sum: '$amount' },
         },
       },
     ]);

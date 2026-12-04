@@ -81,13 +81,12 @@ export const hostBadgeService = {
     const weeklyLiveHours = Number((weeklyLiveSeconds / 3600).toFixed(1));
 
     // 2. Calculate Weekly Earnings (Coins)
-    // From gifts sent to host (gift_send targetId = hostId) or received gifts
+    // Use gift_send (targetId = hostId) rather than both gift_send and gift_receive to avoid double-counting
     const earningsTx = await Transaction.aggregate([
       {
         $match: {
           $or: [
             { targetId: hostObjectId, type: 'gift_send', status: 'completed' },
-            { userId: hostObjectId, type: 'gift_receive', status: 'completed' },
             { userId: hostObjectId, type: 'call_earning', status: 'completed' },
             { userId: hostObjectId, type: 'fanclub_join', status: 'completed' },
           ],
@@ -95,27 +94,9 @@ export const hostBadgeService = {
         },
       },
       {
-        $project: {
-          // If gift_send, amount is in coins; if gift_receive diamonds, convert to coin equiv (/ 0.70)
-          coinValue: {
-            $cond: [
-              { $eq: ['$type', 'gift_send'] },
-              '$amount',
-              {
-                $cond: [
-                  { $eq: ['$type', 'gift_receive'] },
-                  { $divide: ['$amount', 0.7] },
-                  '$amount',
-                ],
-              },
-            ],
-          },
-        },
-      },
-      {
         $group: {
           _id: null,
-          totalCoins: { $sum: '$coinValue' },
+          totalCoins: { $sum: '$amount' },
         },
       },
     ]);

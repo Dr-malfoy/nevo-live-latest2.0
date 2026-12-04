@@ -119,32 +119,20 @@ export const hostApplicationService = {
     const targetDays = 5;
     const meetsDailyRules = validDaysCount >= targetDays;
 
-    // 2. Gift Coins received in last 7 days
+    // 2. Gift Coins received in last 7 days (use gift_send only to avoid double-counting with gift_receive)
     const earningsTx = await Transaction.aggregate([
       {
         $match: {
-          $or: [
-            { targetId: userObjId, type: 'gift_send', status: 'completed' },
-            { userId: userObjId, type: 'gift_receive', status: 'completed' },
-          ],
+          targetId: userObjId,
+          type: 'gift_send',
+          status: 'completed',
           createdAt: { $gte: sevenDaysAgo },
-        },
-      },
-      {
-        $project: {
-          coins: {
-            $cond: [
-              { $eq: ['$type', 'gift_send'] },
-              '$amount',
-              { $divide: ['$amount', 0.7] },
-            ],
-          },
         },
       },
       {
         $group: {
           _id: null,
-          totalCoins: { $sum: '$coins' },
+          totalCoins: { $sum: '$amount' },
         },
       },
     ]);
