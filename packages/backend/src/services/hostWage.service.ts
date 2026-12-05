@@ -31,8 +31,14 @@ export const hostWageService = {
   /**
    * Eligibility: ONLY hosts with a Female ID verified via face verification.
    */
-  isEligible(user: { gender?: string; verification?: { faceVerified?: boolean } } | null | undefined): boolean {
-    return Boolean(user && user.gender === 'female' && user.verification?.faceVerified === true);
+  isEligible(
+    user: { gender?: string; verification?: { faceVerified?: boolean; verified?: boolean } } | null | undefined
+  ): boolean {
+    return Boolean(
+      user &&
+        user.gender === 'female' &&
+        (user.verification?.faceVerified === true || user.verification?.verified === true)
+    );
   },
 
   /**
@@ -127,7 +133,7 @@ export const hostWageService = {
   },
 
   async getStatus(userId: string) {
-    const user = await User.findById(userId).select('gender verification.faceVerified').lean();
+    const user = await User.findById(userId).select('gender verification.faceVerified verification.verified').lean();
     if (!user) throw new AppError('User not found', 404);
 
     if (!this.isEligible(user)) {
@@ -180,7 +186,7 @@ export const hostWageService = {
   },
 
   async claimHour(userId: string) {
-    const user = await User.findById(userId).select('gender verification.faceVerified coins diamonds');
+    const user = await User.findById(userId).select('gender verification.faceVerified verification.verified coins diamonds');
     if (!user) throw new AppError('User not found', 404);
 
     if (!this.isEligible(user)) {

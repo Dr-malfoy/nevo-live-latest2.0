@@ -5,29 +5,40 @@ import { notificationService } from './notification.service';
 import { auditService } from './audit.service';
 import { calculateWealthLevel } from '../utils/userLevels';
 
+async function resolveTargetUser(identifier: string, selectFields?: string) {
+  const cleanId = identifier ? String(identifier).trim() : '';
+  if (!cleanId) {
+    throw new AppError('User ID / UID is required', 400);
+  }
+
+  const applySelect = (q: any) => (selectFields ? q.select(selectFields) : q);
+
+  let user: any = await applySelect(User.findOne({ uid: cleanId }));
+  if (!user && mongoose.isValidObjectId(cleanId)) {
+    user = await applySelect(User.findById(cleanId));
+  }
+  if (!user) {
+    user = await applySelect(User.findOne({ phone: cleanId }));
+  }
+  if (!user) {
+    user = await applySelect(User.findOne({ username: cleanId.toLowerCase() }));
+  }
+  if (!user) {
+    user = await applySelect(User.findOne({ email: cleanId.toLowerCase() }));
+  }
+  return user;
+}
+
 export const walletService = {
   async getWallet() {
     return PlatformWallet.getWallet();
   },
 
   async lookupRecipient(identifier: string) {
-    if (!identifier || !identifier.trim()) {
-      throw new AppError('User ID / UID is required', 400);
-    }
-    const cleanId = identifier.trim();
-    let user: any = await User.findOne({ uid: cleanId }).select('uid nickname avatar phone role level diamonds coins isAgent');
-    if (!user && mongoose.isValidObjectId(cleanId)) {
-      user = await User.findById(cleanId).select('uid nickname avatar phone role level diamonds coins isAgent');
-    }
-    if (!user) {
-      user = await User.findOne({ phone: cleanId }).select('uid nickname avatar phone role level diamonds coins isAgent');
-    }
-    if (!user) {
-      user = await User.findOne({ username: cleanId.toLowerCase() }).select('uid nickname avatar phone role level diamonds coins isAgent');
-    }
-    if (!user) {
-      user = await User.findOne({ email: cleanId.toLowerCase() }).select('uid nickname avatar phone role level diamonds coins isAgent');
-    }
+    const user = await resolveTargetUser(
+      identifier,
+      'uid nickname avatar phone role level diamonds coins isAgent'
+    );
     if (!user) {
       throw new AppError('User/Agent not found with given ID/UID/Phone', 404);
     }
@@ -49,25 +60,7 @@ export const walletService = {
       throw new AppError('Currency must be diamond or coin', 400);
     }
 
-    const cleanId = targetIdentifier ? String(targetIdentifier).trim() : '';
-    if (!cleanId) {
-      throw new AppError('Target User ID / Agent ID is required', 400);
-    }
-
-    // Find target user by UID, ObjectId, Phone, Username, or Email
-    let target: any = await User.findOne({ uid: cleanId });
-    if (!target && mongoose.isValidObjectId(cleanId)) {
-      target = await User.findById(cleanId);
-    }
-    if (!target) {
-      target = await User.findOne({ phone: cleanId });
-    }
-    if (!target) {
-      target = await User.findOne({ username: cleanId.toLowerCase() });
-    }
-    if (!target) {
-      target = await User.findOne({ email: cleanId.toLowerCase() });
-    }
+    let target: any = await resolveTargetUser(targetIdentifier);
     if (!target) {
       throw new AppError('Recipient user/agent not found', 404);
     }
@@ -189,6 +182,114 @@ export const walletService = {
   // Alias for backward compatibility
   async transferToAgent(adminId: string, agentId: string, currency: 'diamond' | 'coin', amount: number, ip?: string) {
     return this.transferCurrency(adminId, agentId, currency, amount, ip);
+  },
+
+  async deductCurrency(
+    adminId: string,
+    targetIdentifier: string,
+    currency: 'diamond' | 'coin',
+    amount: number,
+    reason?: string,
+    ip?: string
+  ) {
+    const numAmount = Math.floor(Number(amount));
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      throw new AppError('Amount must be a positive integer', 400);
+    }
+
+    if (currency !== 'diamond' && currency !== 'coin') {
+      throw new AppError('Currency must be diamond or coin', 400);
+    }
+
+    const target: any = await resolveTargetUser(targetIdentifier);
+    if (!target) {
+      throw new AppError('Target user/agent not found', 404);
+    }
+
+    const field = currency === 'diamond' ? 'diamonds' : 'coins';
+    const updated = await User.findOneAndUpdate(
+      { _id: target._id, [field]: { $gte: numAmount } },
+      { $inc: { [field]: -numAmount } },
+      { new: true }
+    );
+
+    if (!updated) {
+      throw new AppError(
+        `Insufficient ${currency} balance. User currently has ${(target[field] || 0).toLocaleString()} ${currency}s.`,
+        400
+      );
+    }
+
+    const cleanReason = reason ? String(reason).trim() : '';
+    const description = cleanReason
+      ? `Deducted by admin (${currency}): ${cleanReason}`
+      : `Deducted by admin (${currency})`;
+
+    try {
+      await Transaction.create({
+        userId: updated._id,
+        type: 'transfer',
+        amount: -numAmount,
+        currency,
+        status: 'completed',
+        description,
+      });
+    } catch (txErr) {
+      console.warn('[WalletService] Failed to record deduct transaction:', txErr);
+    }
+
+    await auditService.logAudit(
+      adminId,
+      'wallet_deduct',
+      'User',
+      String(updated._id),
+      {
+        currency,
+        amount: numAmount,
+        reason: cleanReason || undefined,
+        targetUid: updated.uid,
+        targetNickname: updated.nickname,
+        targetRole: updated.role,
+      },
+      ip
+    );
+
+    await notificationService.createNotification(
+      String(updated._id),
+      'system',
+      'Wallet debited',
+      `${numAmount.toLocaleString()} ${currency} deducted from your wallet by admin${cleanReason ? ` (${cleanReason})` : ''}`,
+      { currency, amount: numAmount, reason: cleanReason || undefined }
+    );
+
+    try {
+      const { getIO } = await import('../socket');
+      getIO()?.to(`user:${updated._id}`).emit('balance:update', {
+        diamonds: updated.diamonds,
+        coins: updated.coins,
+        wealthExp: updated.wealthExp,
+        wealthLevel: updated.wealthLevel,
+      });
+    } catch {}
+
+    let wallet: any = null;
+    try {
+      wallet = await PlatformWallet.getWallet();
+    } catch {}
+
+    return {
+      wallet: wallet ? (typeof wallet.toObject === 'function' ? wallet.toObject() : wallet) : { diamonds: 0, coins: 0 },
+      recipient: {
+        _id: updated._id,
+        uid: updated.uid,
+        nickname: updated.nickname,
+        avatar: updated.avatar,
+        role: updated.role,
+        diamonds: updated.diamonds,
+        coins: updated.coins,
+      },
+      agentBalance: { diamonds: updated.diamonds, coins: updated.coins },
+    };
   },
 
   async getWalletHistory() {

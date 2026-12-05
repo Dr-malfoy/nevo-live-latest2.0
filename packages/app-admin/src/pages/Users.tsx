@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Search, BadgeCheck, Coins, Send, X, ArrowRight, RefreshCw, CheckCircle, AlertCircle, Gem } from 'lucide-react';
+import { Search, BadgeCheck, Coins, Send, MinusCircle, PlusCircle, X, ArrowRight, RefreshCw, CheckCircle, AlertCircle, Gem } from 'lucide-react';
 import { adminApi } from '../api';
 import { DataTable } from '../components/DataTable';
 import { DiamondIcon, CoinIcon } from '../components/CurrencyIcon';
@@ -25,10 +25,12 @@ export const Users = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState('');
 
-  // Quick send modal state
+  // Quick send / deduct modal state
   const [selectedUser, setSelectedUser] = useState<any>(null);
+  const [modalMode, setModalMode] = useState<'add' | 'deduct'>('add');
   const [modalCurrency, setModalCurrency] = useState<'diamond' | 'coin'>('diamond');
   const [modalAmount, setModalAmount] = useState('');
+  const [modalReason, setModalReason] = useState('');
   const [modalSaving, setModalSaving] = useState(false);
   const [modalMsg, setModalMsg] = useState('');
   const [modalErr, setModalErr] = useState('');
@@ -66,36 +68,74 @@ export const Users = () => {
     load(page, search);
   };
 
-  const openSendModal = (user: any) => {
+  const openSendModal = (user: any, mode: 'add' | 'deduct' = 'add') => {
     setSelectedUser(user);
+    setModalMode(mode);
     setModalCurrency('diamond');
     setModalAmount('');
+    setModalReason('');
     setModalMsg('');
     setModalErr('');
   };
 
-  const handleQuickSend = async () => {
+  const handleQuickBalanceAction = async () => {
     if (!selectedUser) return;
     const numAmount = parseInt(modalAmount, 10);
     if (!numAmount || numAmount <= 0) {
-      setModalErr('Please enter a valid amount');
+      setModalErr('Please enter a valid positive amount');
       return;
+    }
+
+    if (modalMode === 'deduct') {
+      const currentBal = modalCurrency === 'diamond' ? (selectedUser.diamonds ?? 0) : (selectedUser.coins ?? 0);
+      if (numAmount > currentBal) {
+        setModalErr(`Cannot deduct more than user's current ${modalCurrency} balance (${currentBal.toLocaleString()})`);
+        return;
+      }
     }
 
     setModalSaving(true);
     setModalMsg('');
     setModalErr('');
     try {
-      await adminApi.transferCurrency({
-        targetId: selectedUser.uid || selectedUser._id,
-        currency: modalCurrency,
-        amount: numAmount,
-      });
-      setModalMsg(`Sent ${numAmount.toLocaleString()} ${modalCurrency}s to ${selectedUser.nickname}!`);
+      const targetId = selectedUser.uid || selectedUser._id;
+      const res =
+        modalMode === 'add'
+          ? await adminApi.transferCurrency({
+              targetId,
+              currency: modalCurrency,
+              amount: numAmount,
+            })
+          : await adminApi.deductCurrency({
+              targetId,
+              currency: modalCurrency,
+              amount: numAmount,
+              reason: modalReason.trim() || undefined,
+            });
+
+      const updatedRecipient = res.data?.data?.recipient;
+      if (updatedRecipient) {
+        setSelectedUser((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                diamonds: updatedRecipient.diamonds,
+                coins: updatedRecipient.coins,
+              }
+            : prev
+        );
+      }
+
+      setModalMsg(
+        modalMode === 'add'
+          ? `Sent ${numAmount.toLocaleString()} ${modalCurrency}s to ${selectedUser.nickname}!`
+          : `Removed ${numAmount.toLocaleString()} ${modalCurrency}s from ${selectedUser.nickname}!`
+      );
       setModalAmount('');
+      setModalReason('');
       load(page, search);
     } catch (e: any) {
-      setModalErr(e.response?.data?.error || 'Transfer failed');
+      setModalErr(e.response?.data?.error || (modalMode === 'add' ? 'Transfer failed' : 'Deduction failed'));
     } finally {
       setModalSaving(false);
     }
@@ -192,11 +232,18 @@ export const Users = () => {
       render: (r: any) => (
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => openSendModal(r)}
+            onClick={() => openSendModal(r, 'add')}
             className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600/40 text-primary-300 border border-primary-500/30 transition-colors"
             title="Send Diamonds or Coins"
           >
             <Send className="w-3 h-3" /> Send
+          </button>
+          <button
+            onClick={() => openSendModal(r, 'deduct')}
+            className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 transition-colors"
+            title="Remove Diamonds or Coins"
+          >
+            <MinusCircle className="w-3 h-3" /> Deduct
           </button>
           <button
             onClick={() => adminApi.toggleBan(r._id).then(() => load(page, search))}
@@ -239,19 +286,61 @@ export const Users = () => {
         onPageChange={setPage}
       />
 
-      {/* Quick Send Modal */}
+      {/* Quick Send / Deduct Modal */}
       {selectedUser && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-dark-800 border border-dark-700 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-2xl animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-dark-700 pb-3">
               <h3 className="font-bold text-white text-lg flex items-center gap-2">
-                <Send className="w-5 h-5 text-primary-400" /> Send Currency
+                {modalMode === 'add' ? (
+                  <>
+                    <PlusCircle className="w-5 h-5 text-primary-400" /> Send Currency
+                  </>
+                ) : (
+                  <>
+                    <MinusCircle className="w-5 h-5 text-rose-400" /> Remove / Deduct Currency
+                  </>
+                )}
               </h3>
               <button
                 onClick={() => setSelectedUser(null)}
                 className="text-dark-400 hover:text-white p-1 rounded-lg hover:bg-dark-700"
               >
                 <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Mode Toggle: Add vs Deduct */}
+            <div className="grid grid-cols-2 gap-2 bg-dark-900 p-1 rounded-xl border border-dark-700">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalMode('add');
+                  setModalErr('');
+                  setModalMsg('');
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  modalMode === 'add'
+                    ? 'bg-primary-600 text-white shadow'
+                    : 'text-dark-400 hover:text-white'
+                }`}
+              >
+                <PlusCircle className="w-3.5 h-3.5" /> Add (+)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalMode('deduct');
+                  setModalErr('');
+                  setModalMsg('');
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  modalMode === 'deduct'
+                    ? 'bg-rose-600 text-white shadow'
+                    : 'text-dark-400 hover:text-white'
+                }`}
+              >
+                <MinusCircle className="w-3.5 h-3.5" /> Remove / Minus (-)
               </button>
             </div>
 
@@ -299,9 +388,24 @@ export const Users = () => {
 
             {/* Amount input */}
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-dark-400 mb-1 block">
-                Amount (Unlimited Admin Issuing)
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold uppercase tracking-wider text-dark-400">
+                  {modalMode === 'add' ? 'Amount (Unlimited Admin Issuing)' : `Amount to Remove (Max: ${(modalCurrency === 'diamond' ? selectedUser.diamonds ?? 0 : selectedUser.coins ?? 0).toLocaleString()})`}
+                </label>
+                {modalMode === 'deduct' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setModalAmount(
+                        String(modalCurrency === 'diamond' ? selectedUser.diamonds ?? 0 : selectedUser.coins ?? 0)
+                      )
+                    }
+                    className="text-[11px] font-bold text-rose-400 hover:text-rose-300"
+                  >
+                    Max
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
                 min="1"
@@ -327,6 +431,21 @@ export const Users = () => {
               </div>
             </div>
 
+            {modalMode === 'deduct' && (
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-dark-400 mb-1 block">
+                  Reason (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={modalReason}
+                  onChange={(e) => setModalReason(e.target.value)}
+                  placeholder="e.g. Accidental top-up / Policy adjustment"
+                  className="w-full bg-dark-900 border border-dark-600 rounded-xl px-4 py-2 text-sm text-white placeholder-dark-500 focus:outline-none focus:border-rose-500"
+                />
+              </div>
+            )}
+
             {modalErr && (
               <div className="bg-red-900/20 border border-red-500/40 text-red-300 text-xs p-3 rounded-lg flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
@@ -343,17 +462,22 @@ export const Users = () => {
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={handleQuickSend}
+                onClick={handleQuickBalanceAction}
                 disabled={modalSaving || !modalAmount || parseInt(modalAmount, 10) <= 0}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-primary-600 hover:bg-primary-500 disabled:opacity-50 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-primary-600/20"
+                className={`flex-1 flex items-center justify-center gap-2 py-2.5 disabled:opacity-50 text-white rounded-xl text-sm font-semibold transition-all shadow-lg ${
+                  modalMode === 'add'
+                    ? 'bg-primary-600 hover:bg-primary-500 shadow-primary-600/20'
+                    : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'
+                }`}
               >
                 {modalSaving ? (
                   <>
-                    <RefreshCw className="w-4 h-4 animate-spin" /> Sending...
+                    <RefreshCw className="w-4 h-4 animate-spin" /> {modalMode === 'add' ? 'Sending...' : 'Removing...'}
                   </>
                 ) : (
                   <>
-                    <ArrowRight className="w-4 h-4" /> Send {modalCurrency === 'diamond' ? 'Diamonds' : 'Coins'}
+                    <ArrowRight className="w-4 h-4" />{' '}
+                    {modalMode === 'add' ? 'Send' : 'Remove'} {modalCurrency === 'diamond' ? 'Diamonds' : 'Coins'}
                   </>
                 )}
               </button>

@@ -23,6 +23,8 @@ import {
   ShoppingCart,
   Handshake,
   Send,
+  PlusCircle,
+  MinusCircle,
 } from 'lucide-react';
 import { adminApi } from '../api';
 import { DiamondIcon, CoinIcon } from '../components/CurrencyIcon';
@@ -58,10 +60,12 @@ export const AdminWallet = () => {
   const [selectedTx, setSelectedTx] = useState<any | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Limitless Transfer Form State
+  // Limitless Transfer / Deduct Form State
+  const [transferMode, setTransferMode] = useState<'add' | 'deduct'>('add');
   const [targetId, setTargetId] = useState('');
   const [currency, setCurrency] = useState<'diamond' | 'coin'>('diamond');
   const [amount, setAmount] = useState('');
+  const [deductReason, setDeductReason] = useState('');
   const [recipient, setRecipient] = useState<any>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupError, setLookupError] = useState('');
@@ -270,30 +274,58 @@ export const AdminWallet = () => {
       return;
     }
 
+    if (transferMode === 'deduct' && recipient) {
+      const currentBal = currency === 'diamond' ? (recipient.diamonds ?? 0) : (recipient.coins ?? 0);
+      if (numAmount > currentBal) {
+        setTransferErr(
+          `Cannot deduct more than ${recipient.nickname || cleanId}'s current ${currency} balance (${currentBal.toLocaleString()})`
+        );
+        return;
+      }
+    }
+
     setTransferSaving(true);
     setTransferMsg('');
     setTransferErr('');
     try {
-      const res = await adminApi.transferCurrency({
-        targetId: cleanId,
-        currency,
-        amount: numAmount,
-      });
+      const res =
+        transferMode === 'add'
+          ? await adminApi.transferCurrency({
+              targetId: cleanId,
+              currency,
+              amount: numAmount,
+            })
+          : await adminApi.deductCurrency({
+              targetId: cleanId,
+              currency,
+              amount: numAmount,
+              reason: deductReason.trim() || undefined,
+            });
 
       const updatedRecipient = res.data.data?.recipient;
       setTransferMsg(
-        `Successfully sent ${numAmount.toLocaleString()} ${currency}s to ${
-          updatedRecipient?.nickname || recipient?.nickname || cleanId
-        } (UID: ${updatedRecipient?.uid || cleanId})!`
+        transferMode === 'add'
+          ? `Successfully sent ${numAmount.toLocaleString()} ${currency}s to ${
+              updatedRecipient?.nickname || recipient?.nickname || cleanId
+            } (UID: ${updatedRecipient?.uid || cleanId})!`
+          : `Successfully removed ${numAmount.toLocaleString()} ${currency}s from ${
+              updatedRecipient?.nickname || recipient?.nickname || cleanId
+            } (UID: ${updatedRecipient?.uid || cleanId})!`
       );
       setAmount('');
+      setDeductReason('');
       if (updatedRecipient) {
         setRecipient(updatedRecipient);
       }
       loadReserve();
       loadTransactions();
     } catch (err: any) {
-      setTransferErr(err.response?.data?.error || 'Transfer failed. Please check the recipient ID.');
+      setTransferErr(
+        err.response?.data?.error ||
+          (transferMode === 'add'
+            ? 'Transfer failed. Please check the recipient ID.'
+            : 'Deduction failed. Please check the recipient ID and balance.')
+      );
     } finally {
       setTransferSaving(false);
     }
@@ -542,7 +574,7 @@ export const AdminWallet = () => {
           }`}
         >
           <Send className="w-4 h-4" />
-          <span>Send / Issue Currency</span>
+          <span>Send / Deduct Currency</span>
         </button>
       </div>
 
@@ -982,14 +1014,51 @@ export const AdminWallet = () => {
       {activeTab === 'transfer' && (
         <div className="space-y-6">
           <div className="bg-dark-800 border border-dark-700 rounded-2xl p-6 md:p-8 space-y-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-dark-700 pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-dark-700 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-primary-400" /> Send Diamonds / Coins (Limitless Mode)
+                  <ShieldCheck className="w-5 h-5 text-primary-400" />{' '}
+                  {transferMode === 'add'
+                    ? 'Send Diamonds / Coins (Limitless Mode)'
+                    : 'Remove / Deduct Diamonds / Coins'}
                 </h3>
                 <p className="text-xs text-dark-400 mt-0.5">
-                  Issue unlimited Diamonds and Coins directly to any User, Agent, or Host.
+                  {transferMode === 'add'
+                    ? 'Issue unlimited Diamonds and Coins directly to any User, Agent, or Host.'
+                    : 'Safely deduct Diamonds or Coins from any User, Agent, or Host wallet.'}
                 </p>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 bg-dark-900 p-1 rounded-xl border border-dark-700 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferMode('add');
+                    setTransferErr('');
+                    setTransferMsg('');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    transferMode === 'add'
+                      ? 'bg-primary-600 text-white shadow'
+                      : 'text-dark-400 hover:text-white'
+                  }`}
+                >
+                  <PlusCircle className="w-3.5 h-3.5" /> Add (+)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferMode('deduct');
+                    setTransferErr('');
+                    setTransferMsg('');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    transferMode === 'deduct'
+                      ? 'bg-rose-600 text-white shadow'
+                      : 'text-dark-400 hover:text-white'
+                  }`}
+                >
+                  <MinusCircle className="w-3.5 h-3.5" /> Remove (-)
+                </button>
               </div>
             </div>
 
@@ -1073,9 +1142,24 @@ export const AdminWallet = () => {
 
                 {/* Amount */}
                 <div>
-                  <label className="text-xs font-semibold uppercase tracking-wider text-dark-300 mb-1.5 block">
-                    Amount to Send *
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-dark-300">
+                      {transferMode === 'add' ? 'Amount to Send *' : 'Amount to Remove *'}
+                    </label>
+                    {transferMode === 'deduct' && recipient && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAmount(
+                            String(currency === 'diamond' ? recipient.diamonds ?? 0 : recipient.coins ?? 0)
+                          )
+                        }
+                        className="text-xs font-bold text-rose-400 hover:text-rose-300"
+                      >
+                        Max: {(currency === 'diamond' ? recipient.diamonds ?? 0 : recipient.coins ?? 0).toLocaleString()}
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="number"
                     min="1"
@@ -1101,6 +1185,21 @@ export const AdminWallet = () => {
                     ))}
                   </div>
                 </div>
+
+                {transferMode === 'deduct' && (
+                  <div>
+                    <label className="text-xs font-semibold uppercase tracking-wider text-dark-300 mb-1.5 block">
+                      Reason (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={deductReason}
+                      onChange={(e) => setDeductReason(e.target.value)}
+                      placeholder="e.g. Accidental top-up / Policy adjustment"
+                      className="w-full bg-dark-900 border border-dark-600 rounded-xl px-4 py-2.5 text-sm text-white placeholder-dark-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Right Column: Preview */}
@@ -1191,10 +1290,14 @@ export const AdminWallet = () => {
               type="button"
               onClick={handleTransfer}
               disabled={transferSaving || !targetId || !amount || parseInt(amount) <= 0}
-              className="px-6 py-3.5 bg-primary-600 hover:bg-primary-500 active:bg-primary-700 text-white rounded-xl text-sm font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-primary-600/20 flex items-center gap-2"
+              className={`px-6 py-3.5 text-white rounded-xl text-sm font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg flex items-center gap-2 ${
+                transferMode === 'add'
+                  ? 'bg-primary-600 hover:bg-primary-500 active:bg-primary-700 shadow-primary-600/20'
+                  : 'bg-rose-600 hover:bg-rose-500 active:bg-rose-700 shadow-rose-600/20'
+              }`}
             >
               {transferSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
-              Send {currency === 'diamond' ? 'Diamonds' : 'Coins'} Now
+              {transferMode === 'add' ? 'Send' : 'Remove'} {currency === 'diamond' ? 'Diamonds' : 'Coins'} Now
             </button>
           </div>
 
@@ -1222,7 +1325,9 @@ export const AdminWallet = () => {
                         <td className="px-5 py-3 text-white">
                           {u?.nickname || '—'} <span className="text-xs text-dark-400 font-mono">(UID: {u?.uid || '—'})</span>
                         </td>
-                        <td className="px-5 py-3 font-mono font-bold text-green-400">+{h.amount?.toLocaleString()}</td>
+                        <td className={`px-5 py-3 font-mono font-bold ${h.amount < 0 ? 'text-red-400' : 'text-green-400'}`}>
+                          {h.amount < 0 ? h.amount?.toLocaleString() : `+${h.amount?.toLocaleString()}`}
+                        </td>
                         <td className="px-5 py-3 capitalize text-xs text-dark-300">{h.currency}</td>
                         <td className="px-5 py-3 text-xs text-dark-400">{new Date(h.createdAt).toLocaleString()}</td>
                       </tr>

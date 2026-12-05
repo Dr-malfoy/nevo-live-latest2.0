@@ -1054,7 +1054,7 @@ export const PartyRoom = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#150B2E] flex flex-col relative overflow-hidden">
+    <div className="h-[100dvh] max-h-[100dvh] bg-[#150B2E] flex flex-col relative overflow-hidden">
       {/* Locked Seat Join Request Banner for Host */}
       <SeatRequestBanner
         requester={pendingSeatRequest}
@@ -1207,7 +1207,7 @@ export const PartyRoom = ({
       </p>
 
       {/* ── Chat filter + messages (#17.6, #17.7) ──────────────── */}
-      <div className="flex-1 flex gap-2 px-3 pt-2 pb-2 min-h-[120px] items-end">
+      <div className="flex-1 min-h-0 flex gap-2 px-3 pt-1.5 pb-1.5 items-end overflow-hidden">
         <div className="flex flex-col gap-1 shrink-0 mb-1">
           {(['all', 'room', 'chat'] as ChatFilter[]).map((key) => (
             <button
@@ -1227,7 +1227,7 @@ export const PartyRoom = ({
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-1.5 no-scrollbar max-h-[30vh]">
+        <div className="flex-1 h-full overflow-y-auto space-y-1.5 no-scrollbar">
           {visibleMessages.length === 0 ? (
             <p className="text-[11px] text-white/40 pt-2">Say hello to the room…</p>
           ) : (
@@ -1280,7 +1280,7 @@ export const PartyRoom = ({
       </div>
 
       {/* ── Bottom bar, Chat & icons (#17.8) ────────────────────────── */}
-      <div className="flex items-center gap-2 px-3 py-3 safe-bottom border-t border-white/10">
+      <div className="shrink-0 flex items-center gap-2 px-3 py-2.5 safe-bottom border-t border-white/10 bg-[#150B2E]/95">
         <MessageInput onSend={handleSendMessage} />
         <div className="flex items-center gap-1.5 shrink-0">
           {isSeated && (

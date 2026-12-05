@@ -6,7 +6,7 @@ export const adminApi = {
   getDashboard: () => client.get('/admin/dashboard'),
   getUsers: (params?: Record<string, any>) => client.get('/admin/users', { params }),
   toggleBan: (id: string) => client.put(`/admin/users/${id}/ban`),
-  setSellerType: (id: string, sellerType: 'none' | 'official' | 'paylor') =>
+  setSellerType: (id: string, sellerType: 'none' | 'official' | 'paylor' | 'diamond_seller') =>
     client.put(`/admin/users/${id}/seller-type`, { sellerType }),
   getHosts: (params?: Record<string, any>) => client.get('/admin/hosts', { params }),
   setHostBadge: (id: string, hostBadge: 'alpha' | 'aurora' | 'none') =>
@@ -85,6 +85,8 @@ export const adminApi = {
   lookupUser: (query: string) => client.get('/admin/wallet/lookup', { params: { query } }),
   transferCurrency: (data: { targetId: string; currency: 'diamond' | 'coin'; amount: number }) =>
     client.post('/admin/wallet/transfer', data),
+  deductCurrency: (data: { targetId: string; currency: 'diamond' | 'coin'; amount: number; reason?: string }) =>
+    client.post('/admin/wallet/deduct', data),
   transferToAgent: (data: { agentId?: string; targetId?: string; currency: 'diamond' | 'coin'; amount: number }) =>
     client.post('/admin/wallet/transfer', data),
 

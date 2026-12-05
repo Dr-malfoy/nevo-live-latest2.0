@@ -92,6 +92,7 @@ router.put('/contact-messages/:id', authenticate, requireAdmin, contactControlle
 router.get('/wallet', authenticate, requireAdmin, walletController.getWallet);
 router.get('/wallet/lookup', authenticate, requireAdmin, walletController.lookupUser);
 router.post('/wallet/transfer', authenticate, requireAdmin, walletController.transfer);
+router.post('/wallet/deduct', authenticate, requireAdmin, walletController.deduct);
 router.get('/wallet/transactions', authenticate, requireAdmin, adminController.getTransactions);
 
 // Payment config

@@ -74,6 +74,7 @@ describe('Mandatory Task Reward System (Hourly Wage)', () => {
 
   it('enforces Female ID + face verification eligibility', () => {
     assert.equal(hostWageService.isEligible({ gender: 'female', verification: { faceVerified: true } }), true);
+    assert.equal(hostWageService.isEligible({ gender: 'female', verification: { verified: true } }), true);
     assert.equal(hostWageService.isEligible({ gender: 'female', verification: { faceVerified: false } }), false);
     assert.equal(hostWageService.isEligible({ gender: 'male', verification: { faceVerified: true } }), false);
     assert.equal(hostWageService.isEligible({ gender: 'unspecified', verification: { faceVerified: true } }), false);
