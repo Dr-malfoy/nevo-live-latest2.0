@@ -29,11 +29,14 @@ import { useNavigate } from 'react-router-dom';
 import type { LiveRoomProps } from './types';
 
 /** Isolated memoized video container so 1s timers, chat, gifts, and PK scores never re-reconcile #agora-video-area */
-const LocalVideoArea = React.memo(({ filter }: { filter?: string }) => (
+const LocalVideoArea = React.memo(({ filter, hidden }: { filter?: string; hidden?: boolean }) => (
   <div
     id="agora-video-area"
     className="absolute inset-0 w-full h-full z-0 overflow-hidden flex items-center justify-center bg-black/40"
-    style={filter ? { filter } : undefined}
+    style={{
+      ...(filter ? { filter } : {}),
+      ...(hidden ? { visibility: 'hidden', pointerEvents: 'none' } : {}),
+    }}
   />
 ));
 
@@ -117,6 +120,20 @@ export const LiveRoom = ({
   // Mini player drag coordinates — strictly reset to (0, 0) upon returning to full screen or entering PiP
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
+  const didDragRef = useRef(false);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 400,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     if (!isMinimized || isInPip) {
@@ -387,6 +404,30 @@ export const LiveRoom = ({
     };
   }, [combinedFilterCss]);
 
+  const isPkActive = Boolean(pkBattle);
+
+  // Prevent #agora-video-area from decoding/compositing a competing copy of the host camera while PKBattleView is active (full or minimized)
+  useEffect(() => {
+    if (!isHost || !isPkActive) return;
+    const videoArea = document.getElementById('agora-video-area');
+    if (!videoArea) return;
+    const pauseBgVideos = () => {
+      videoArea.querySelectorAll('video').forEach((v) => {
+        try {
+          if (!v.paused) v.pause();
+        } catch {}
+      });
+    };
+    pauseBgVideos();
+    return () => {
+      videoArea.querySelectorAll('video').forEach((v) => {
+        try {
+          v.play().catch(() => {});
+        } catch {}
+      });
+    };
+  }, [isHost, isPkActive]);
+
   // Derive viewer list from chat participants (plus host + self).
   const viewers = useMemo<Viewer[]>(() => {
     const map = new Map<string, Viewer>();
@@ -516,21 +557,38 @@ export const LiveRoom = ({
     <motion.div
       drag={isMinimized && !isInPip}
       dragMomentum={false}
+      dragElastic={0.05}
       dragConstraints={{
-        left: typeof window !== 'undefined' ? -(window.innerWidth - 160) : -300,
-        right: 0,
-        top: typeof window !== 'undefined' ? -(window.innerHeight - 320) : -500,
-        bottom: 10,
+        left: -Math.max(100, viewportSize.width - (isPkActive ? 264 : 144) - 22),
+        right: 6,
+        top: -Math.max(120, viewportSize.height - (isPkActive ? 164 : 224) - 96),
+        bottom: 64,
+      }}
+      onDragStart={() => {
+        didDragRef.current = true;
+      }}
+      onDragEnd={() => {
+        setTimeout(() => {
+          didDragRef.current = false;
+        }, 160);
       }}
       style={isInPip ? { x: 0, y: 0 } : (isMinimized ? { x: dragX, y: dragY } : { x: 0, y: 0 })}
       animate={isInPip || !isMinimized ? { x: 0, y: 0 } : undefined}
       transition={{ duration: 0 }}
-      onClick={isMinimized && !isInPip ? onMaximize : undefined}
+      onClick={
+        isMinimized && !isInPip
+          ? () => {
+              if (!didDragRef.current) onMaximize?.();
+            }
+          : undefined
+      }
       className={
         isInPip
           ? "fixed inset-0 w-full h-full overflow-hidden bg-black z-50 select-none"
           : (isMinimized
-              ? "fixed bottom-20 right-3.5 w-36 h-56 z-50 rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.85)] border-2 border-white/25 bg-[#0B0B0F] cursor-pointer select-none touch-none"
+              ? (isPkActive
+                  ? "fixed bottom-20 right-3.5 w-[264px] h-[164px] z-50 rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.85)] border-2 border-purple-400/50 bg-[#0B0B0F] cursor-pointer select-none touch-none"
+                  : "fixed bottom-20 right-3.5 w-36 h-56 z-50 rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.85)] border-2 border-white/25 bg-[#0B0B0F] cursor-pointer select-none touch-none")
               : "fixed inset-0 w-full h-full overflow-hidden bg-brand-bg z-40")
       }
       role="region"
@@ -552,7 +610,10 @@ export const LiveRoom = ({
       </div>
 
       {/* Agora / WebRTC video renders here — SINGLE MEMOIZED DOM NODE, NEVER UNMOUNTS */}
-      <LocalVideoArea filter={combinedFilterCss || filterCss || undefined} />
+      <LocalVideoArea
+        filter={combinedFilterCss || filterCss || undefined}
+        hidden={isPkActive}
+      />
 
       {/* Ambient gradient wash over the video (full screen only) */}
       {!isMinimized && (
@@ -595,8 +656,8 @@ export const LiveRoom = ({
         </div>
       )}
 
-      {/* Floating Mini Window Controls Overlay (shown ONLY when minimized in-app and NOT in Android PiP) */}
-      {isMinimized && !isInPip && (
+      {/* Floating Mini Window Controls Overlay (shown ONLY when minimized in-app, NOT in Android PiP, and NOT during PK) */}
+      {isMinimized && !isInPip && !pkBattle && (
         <div className="absolute inset-0 z-20 bg-gradient-to-b from-black/65 via-transparent to-black/85 flex flex-col justify-between p-2 pointer-events-none">
           {/* Top row */}
           <div className="flex items-center justify-between pointer-events-auto">
@@ -1050,7 +1111,38 @@ export const LiveRoom = ({
         )}
       </AnimatePresence>
 
-      {/* Active PK Battle Full Screen View (Matching Image 2) */}
+      <AudienceList
+        open={showAudience}
+        streamId={stream?._id}
+        viewers={viewers}
+        onClose={() => setShowAudience(false)}
+        onViewerClick={(v) => {
+          setShowAudience(false);
+          if (onHostClick && v.userId) {
+            onHostClick({ _id: v.userId, nickname: v.nickname, avatar: v.avatar } as any);
+          }
+        }}
+      />
+
+      {/* Share toast */}
+      <AnimatePresence>
+        {shared && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            role="status"
+            className="absolute bottom-40 left-1/2 -translate-x-1/2 z-40 bg-[#181926]/95 border border-white/20 rounded-2xl shadow-xl flex items-center gap-2 px-4 py-2.5 text-white"
+          >
+            <Check className="w-4 h-4 text-emerald-400" />
+            <span className="text-sm font-semibold">Link copied!</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+        </>
+      )}
+
+      {/* Active PK Battle View — stays mounted in BOTH full-screen and minimized/PiP mode so both video & voice never drop */}
       {pkBattle && (
         <PKBattleView
           battleId={pkBattle.battleId}
@@ -1084,6 +1176,14 @@ export const LiveRoom = ({
             viewerCount: typeof pkBattle.hostB?.viewerCount === 'number' ? pkBattle.hostB.viewerCount : 0,
           }}
           isHost={isHost}
+          isMinimized={isMinimized}
+          isInPip={isInPip}
+          onMinimize={onMinimize}
+          onMaximize={onMaximize}
+          onCloseMini={() => {
+            if (isHost) onEnd();
+            else onLeave();
+          }}
           currentUserId={user?._id}
           messages={messages}
           onSendMessage={onChatSend}
@@ -1124,37 +1224,6 @@ export const LiveRoom = ({
           onShare={() => setShowShareModal(true)}
           isMirrored={mirrorOn}
         />
-      )}
-
-      <AudienceList
-        open={showAudience}
-        streamId={stream?._id}
-        viewers={viewers}
-        onClose={() => setShowAudience(false)}
-        onViewerClick={(v) => {
-          setShowAudience(false);
-          if (onHostClick && v.userId) {
-            onHostClick({ _id: v.userId, nickname: v.nickname, avatar: v.avatar } as any);
-          }
-        }}
-      />
-
-      {/* Share toast */}
-      <AnimatePresence>
-        {shared && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            role="status"
-            className="absolute bottom-40 left-1/2 -translate-x-1/2 z-40 bg-[#181926]/95 border border-white/20 rounded-2xl shadow-xl flex items-center gap-2 px-4 py-2.5 text-white"
-          >
-            <Check className="w-4 h-4 text-emerald-400" />
-            <span className="text-sm font-semibold">Link copied!</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-        </>
       )}
     </motion.div>
   );

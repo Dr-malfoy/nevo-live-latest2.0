@@ -27,6 +27,7 @@ import {
   PiSwordBold as Swords,
   PiSparkleFill as Sparkle,
   PiTrendUpBold as TrendUp,
+  PiArrowsOutBold as MaximizeIcon,
 } from 'react-icons/pi';
 import AgoraRTC from 'agora-rtc-sdk-ng';
 import { getMediaUrl } from '../../lib/media';
@@ -163,7 +164,8 @@ function renderGiftIcon(iconStr?: string) {
 const PKVideoMount = React.memo(({ id }: { id: string }) => (
   <div
     id={id}
-    className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_div]:!w-full [&_div]:!h-full z-[1]"
+    style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
+    className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_video]:pointer-events-none [&_div]:!w-full [&_div]:!h-full z-[1]"
   />
 ));
 
@@ -214,6 +216,10 @@ export interface PKBattleViewProps {
   onEndPK?: () => void;
   onQuitPK?: () => void;
   onMinimize?: () => void;
+  onMaximize?: () => void;
+  onCloseMini?: () => void;
+  isMinimized?: boolean;
+  isInPip?: boolean;
   onLike?: () => void;
   likeCount?: number;
   recentGifts?: PKRecentGift[];
@@ -275,6 +281,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   onEndPK,
   onQuitPK,
   onMinimize,
+  onMaximize,
+  onCloseMini,
+  isMinimized = false,
+  isInPip = false,
   onLike,
   likeCount = 0,
   recentGifts = [],
@@ -349,18 +359,22 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const apply = () => {
       const leftEl = document.getElementById('pk-video-left');
       if (leftEl) {
-        leftEl.querySelectorAll('video, .agora_video_player').forEach((el: any) => {
+        leftEl.querySelectorAll('video').forEach((el: any) => {
           const val = shouldMirrorLeft ? 'scaleX(-1)' : 'none';
-          el.style.setProperty('transform', val, 'important');
-          el.style.setProperty('-webkit-transform', val, 'important');
+          if (el.style.transform !== val) {
+            el.style.setProperty('transform', val, 'important');
+            el.style.setProperty('-webkit-transform', val, 'important');
+          }
         });
       }
       const rightEl = document.getElementById('pk-video-right');
       if (rightEl) {
-        rightEl.querySelectorAll('video, .agora_video_player').forEach((el: any) => {
+        rightEl.querySelectorAll('video').forEach((el: any) => {
           const val = shouldMirrorRight ? 'scaleX(-1)' : 'none';
-          el.style.setProperty('transform', val, 'important');
-          el.style.setProperty('-webkit-transform', val, 'important');
+          if (el.style.transform !== val) {
+            el.style.setProperty('transform', val, 'important');
+            el.style.setProperty('-webkit-transform', val, 'important');
+          }
         });
       }
     };
@@ -403,6 +417,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
   const localMediaStreamRef = useRef(localMediaStream);
   localMediaStreamRef.current = localMediaStream;
+
+  const cameraOnRef = useRef(cameraOn);
+  cameraOnRef.current = cameraOn;
+
+  const videoOnlyStreamCacheRef = useRef<{ trackId: string; stream: MediaStream } | null>(null);
 
   const leftNicknameRef = useRef(leftHost.nickname);
   leftNicknameRef.current = leftHost.nickname;
@@ -475,6 +494,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       : null
   );
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
+  const isMiniOrPip = Boolean(isMinimized || isInPip);
+  const resumePkMediaRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!socket) return;
@@ -639,6 +660,29 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const [hasGivenPkLove, setHasGivenPkLove] = useState(false);
   const syntheticStreamRef = useRef<MediaStream | null>(null);
 
+  // Immediately toggle host PK video box visibility when host manually toggles Camera On/Off
+  useEffect(() => {
+    if (!isCurrentHost) return;
+    const myContainer = document.getElementById(mySide === 'left' ? 'pk-video-left' : 'pk-video-right');
+    if (!myContainer) return;
+    if (!cameraOn) {
+      myContainer.classList.remove('bg-black');
+      myContainer.querySelectorAll('video').forEach((v) => {
+        v.style.display = 'none';
+      });
+    } else {
+      myContainer.querySelectorAll('video').forEach((v) => {
+        v.style.display = 'block';
+        if (v.readyState >= 2 && v.videoWidth > 0) {
+          myContainer.classList.add('bg-black');
+        }
+        if (v.paused) {
+          v.play().catch(() => {});
+        }
+      });
+    }
+  }, [cameraOn, isCurrentHost, mySide]);
+
   useEffect(() => {
     setHasGivenPkLove(false);
   }, [battleId]);
@@ -724,8 +768,45 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
     if (!leftContainer || !rightContainer) return;
 
+    // Helper to keep a PK <video> layer opaque once frames arrive and auto-resume if Android WebView pauses it
+    const attachVideoPlaybackGuards = (v: HTMLVideoElement, container: HTMLElement, kind: 'local' | 'remote') => {
+      if (v.dataset.pkGuardAttached === '1') return;
+      v.dataset.pkGuardAttached = '1';
+
+      const markActiveBacking = () => {
+        if (isCancelled) return;
+        if (kind === 'local' && isCurrentHostRef.current && !cameraOnRef.current) return;
+        if (v.videoWidth > 0 || v.readyState >= 2) {
+          container.classList.add('bg-black');
+        }
+      };
+
+      v.addEventListener('loadeddata', markActiveBacking);
+      v.addEventListener('playing', markActiveBacking);
+      v.addEventListener('pause', () => {
+        if (isCancelled || !v.isConnected) return;
+        if (kind === 'local' && isCurrentHostRef.current && !cameraOnRef.current) return;
+        const src = v.srcObject as MediaStream | null;
+        const vTrack = src?.getVideoTracks?.()[0];
+        if (vTrack && vTrack.readyState !== 'live') return;
+        console.warn('[PK-DEBUG] unexpected <video> pause detected — auto-resuming:', {
+          ts: Date.now(),
+          containerId: container.id,
+          kind,
+        });
+        v.play().catch(() => {});
+      });
+
+      markActiveBacking();
+    };
+
     // Helper to safely play a MediaStream inside a container without moving existing nodes
-    const renderStreamInContainer = (container: HTMLElement, stream: MediaStream, isMuted: boolean = true) => {
+    const renderStreamInContainer = (
+      container: HTMLElement,
+      stream: MediaStream,
+      isMuted: boolean = true,
+      kind: 'local' | 'remote' = 'local'
+    ) => {
       if (!container || !stream) return;
 
       // Never overwrite an active Agora video player with WebRTC or canvas fallback
@@ -742,24 +823,23 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         videoEl.defaultMuted = true;
         videoEl.playsInline = true;
         videoEl.controls = false;
+        videoEl.disablePictureInPicture = true;
+        (videoEl as any).disableRemotePlayback = true;
         videoEl.removeAttribute('controls');
+        videoEl.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
         videoEl.setAttribute('playsinline', 'true');
         videoEl.setAttribute('webkit-playsinline', 'true');
         videoEl.setAttribute('autoplay', 'true');
         videoEl.style.width = '100%';
         videoEl.style.height = '100%';
         videoEl.style.objectFit = 'cover';
+        videoEl.style.pointerEvents = 'none';
+        videoEl.style.backfaceVisibility = 'hidden';
         videoEl.className = 'w-full h-full object-cover';
         container.appendChild(videoEl);
-      } else {
-        videoEl.muted = true;
-        videoEl.defaultMuted = true;
-        videoEl.playsInline = true;
-        videoEl.controls = false;
-        videoEl.removeAttribute('controls');
-        videoEl.setAttribute('playsinline', 'true');
-        videoEl.setAttribute('webkit-playsinline', 'true');
       }
+
+      attachVideoPlaybackGuards(videoEl, container, kind);
 
       const srcChanged = videoEl.srcObject !== stream;
       if (srcChanged) {
@@ -822,16 +902,34 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       return null;
     };
 
+    // Extract a stable video-only MediaStream so Android WebView never ties muted local <video> to audio focus
+    const toVideoOnlyStream = (stream: MediaStream): MediaStream => {
+      const vTrack = stream.getVideoTracks().find((t) => t.readyState === 'live') || stream.getVideoTracks()[0];
+      if (!vTrack) return stream;
+      if (stream.getAudioTracks().length === 0) return stream;
+      const cached = videoOnlyStreamCacheRef.current;
+      if (cached && cached.trackId === vTrack.id) {
+        return cached.stream;
+      }
+      const next = new MediaStream([vTrack]);
+      videoOnlyStreamCacheRef.current = { trackId: vTrack.id, stream: next };
+      return next;
+    };
+
     // 1. Render Current Side Stream (Host's own camera or Audience's current room host stream)
     let streamRendered = false;
     const renderMyStream = () => {
       if (isCancelled) return;
       const mySide = mySideRef.current;
       const myContainer = mySide === 'left' ? leftContainer : rightContainer;
+      if (isCurrentHostRef.current && !cameraOnRef.current) {
+        myContainer.classList.remove('bg-black');
+        return;
+      }
       const activeStream = getActiveLocalStream();
       const shouldMute = true; // Always mute local side clone to avoid audio echoing
       if (activeStream && activeStream.getVideoTracks().length > 0) {
-        renderStreamInContainer(myContainer, activeStream, shouldMute);
+        renderStreamInContainer(myContainer, toVideoOnlyStream(activeStream), shouldMute, 'local');
         streamRendered = true;
       } else if (!streamRendered) {
         if (!syntheticStreamRef.current) {
@@ -839,7 +937,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             mySide === 'left' ? leftNicknameRef.current : rightNicknameRef.current
           );
         }
-        renderStreamInContainer(myContainer, syntheticStreamRef.current, shouldMute);
+        renderStreamInContainer(myContainer, syntheticStreamRef.current, shouldMute, 'local');
       }
     };
 
@@ -941,7 +1039,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
 
         const stream = event.streams[0] || new MediaStream([event.track]);
-        renderStreamInContainer(targetContainer, stream, isAgoraAudioActive);
+        renderStreamInContainer(targetContainer, stream, isAgoraAudioActive, 'remote');
       };
 
       pc.onicecandidate = (event) => {
@@ -1039,20 +1137,26 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             console.error('[PK-DEBUG] track-play failure:', { uid: uidStr, mediaType: 'video', source, err: playErr });
           }
 
-          // Ensure WebView attributes prevent native play icon overlays without interrupting Agora's internal play()
+          // Ensure WebView attributes prevent native play icon overlays & auto-resume if Android WebView pauses
           const videos = targetContainer.querySelectorAll('video');
           videos.forEach((v) => {
             v.muted = true;
             v.defaultMuted = true;
             v.playsInline = true;
             v.controls = false;
+            v.disablePictureInPicture = true;
+            (v as any).disableRemotePlayback = true;
             v.removeAttribute('controls');
+            v.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
             v.setAttribute('playsinline', 'true');
             v.setAttribute('webkit-playsinline', 'true');
             v.setAttribute('autoplay', 'true');
             v.style.width = '100%';
             v.style.height = '100%';
             v.style.objectFit = 'cover';
+            v.style.pointerEvents = 'none';
+            v.style.backfaceVisibility = 'hidden';
+            attachVideoPlaybackGuards(v, targetContainer, 'remote');
             setTimeout(() => {
               if (!isCancelled && v.isConnected && v.paused) {
                 v.play().catch(() => {});
@@ -1155,6 +1259,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             activeVideoTracks.delete(uidStr);
             isAgoraVideoActive = activeVideoTracks.size > 0;
             const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+            targetContainer?.classList.remove('bg-black');
             targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
           }
         });
@@ -1173,6 +1278,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             activeVideoTracks.delete(String(user.uid));
             isAgoraVideoActive = activeVideoTracks.size > 0;
             const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+            targetContainer?.classList.remove('bg-black');
             targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
           }
         });
@@ -1403,6 +1509,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         webrtcAudio.play().catch(() => {});
       }
       try {
+        const audioCtx = (AgoraRTC as any)?.audioContext;
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume?.().catch(() => {});
+        }
+      } catch {}
+      try {
         const bridge = (window as any).NevoNativeBridge;
         if (typeof bridge?.routeAudioToSpeaker === 'function') {
           bridge.routeAudioToSpeaker();
@@ -1410,10 +1522,24 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       } catch {}
     };
 
-    const onPkVisibilityOrScreen = () => {
+    const resumeAllPkMedia = () => {
+      if (isCancelled) return;
       resumePkAudio();
-      setTimeout(resumePkAudio, 300);
-      setTimeout(resumePkAudio, 800);
+      [leftContainer, rightContainer].forEach((c) => {
+        c?.querySelectorAll('video').forEach((v) => {
+          if (v.paused && v.isConnected) {
+            v.play().catch(() => {});
+          }
+        });
+      });
+    };
+
+    resumePkMediaRef.current = resumeAllPkMedia;
+
+    const onPkVisibilityOrScreen = () => {
+      resumeAllPkMedia();
+      setTimeout(resumeAllPkMedia, 300);
+      setTimeout(resumeAllPkMedia, 800);
     };
 
     document.addEventListener('visibilitychange', onPkVisibilityOrScreen);
@@ -1423,6 +1549,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
     return () => {
       isCancelled = true;
+      resumePkMediaRef.current = null;
       clearInterval(intervalCheck);
       if (agoraRetryTimer) clearTimeout(agoraRetryTimer);
       if (fallbackWatchdogTimer) clearTimeout(fallbackWatchdogTimer);
@@ -1433,6 +1560,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       window.removeEventListener('nativeScreenOn', onPkVisibilityOrScreen);
       cleanupSocketSignaling?.();
       cleanupAgoraSub();
+      leftContainer.classList.remove('bg-black');
+      rightContainer.classList.remove('bg-black');
       leftContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
       rightContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
       sendingPcs.forEach((pc) => {
@@ -1450,6 +1579,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       }
     };
   }, [socket, battleId, opponentStreamId, opponentChannel]);
+
+  // Keep both PK hosts' audio & video seamlessly playing across full <-> minimized transitions
+  useEffect(() => {
+    const fn = resumePkMediaRef.current;
+    if (!fn) return;
+    fn();
+    const t1 = setTimeout(() => resumePkMediaRef.current?.(), 150);
+    const t2 = setTimeout(() => resumePkMediaRef.current?.(), 450);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [isMinimized, isInPip]);
 
   // Process and separate received gifts for Host A (Left) and Host B (Right)
   const { leftGifts, rightGifts, leftGiftTotal, rightGiftTotal } = useMemo(() => {
@@ -1528,13 +1670,24 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-30 flex flex-col bg-[#080511] text-white overflow-hidden select-none">
-      {/* Dynamic atmospheric ambient glow behind the battle arena */}
-      <div className="absolute top-0 left-0 w-80 h-80 bg-purple-700/20 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute top-10 right-0 w-80 h-80 bg-pink-700/20 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-10 left-1/3 w-80 h-60 bg-indigo-700/15 rounded-full blur-[100px] pointer-events-none" />
+    <div
+      className={
+        isMiniOrPip
+          ? 'absolute inset-0 z-30 flex flex-col bg-[#080511] text-white overflow-hidden select-none rounded-2xl'
+          : 'absolute inset-0 z-30 flex flex-col bg-[#080511] text-white overflow-hidden select-none'
+      }
+    >
+      {/* Dynamic atmospheric ambient glow behind the battle arena (full-screen only) */}
+      {!isMiniOrPip && (
+        <>
+          <div className="absolute top-0 left-0 w-80 h-80 bg-purple-700/20 rounded-full blur-[120px] pointer-events-none" />
+          <div className="absolute top-10 right-0 w-80 h-80 bg-pink-700/20 rounded-full blur-[120px] pointer-events-none" />
+          <div className="absolute bottom-10 left-1/3 w-80 h-60 bg-indigo-700/15 rounded-full blur-[100px] pointer-events-none" />
+        </>
+      )}
 
       {/* 1. TOP HEADER: Back + Merged User Count + Center Remaining Time (Min:Sec) + Tools/Exit */}
+      {!isMiniOrPip && (
       <div className="relative z-20 flex items-center justify-between px-3 pt-3 pb-2 shrink-0 border-b border-white/5 bg-black/40 backdrop-blur-md">
         {/* Left: Minimize button & Merged Total Viewers */}
         <div className="flex items-center gap-2">
@@ -1642,9 +1795,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Host Incoming Mic Request Popup Banner */}
-      {isHost && pendingMicRequester && onAcceptMicRequest && onDeclineMicRequest && (
+      {!isMiniOrPip && isHost && pendingMicRequester && onAcceptMicRequest && onDeclineMicRequest && (
         <MicRequestBanner
           requester={pendingMicRequester}
           onAccept={onAcceptMicRequest}
@@ -1652,23 +1806,81 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         />
       )}
 
-      {/* 2. LIVE STAGE: Two Hosts' Live Videos (Takes 2 out of 4 parts = 50% of screen height) */}
-      <div className="relative z-10 px-2 shrink-0 h-[48dvh] max-h-[50dvh] flex flex-col justify-center my-1">
-        <div className="relative flex gap-2 h-full rounded-2xl overflow-hidden p-1 bg-gradient-to-r from-purple-950/40 via-black to-pink-950/40 border border-purple-500/30 shadow-2xl">
+      {/* 2. LIVE STAGE: Two Hosts' Live Videos — always mounted in BOTH full-screen and minimized {[live-1][live-2]} split view */}
+      <div
+        className={
+          isMiniOrPip
+            ? 'relative z-10 w-full h-full flex-1 flex flex-col p-0 m-0'
+            : 'relative z-10 px-2 shrink-0 h-[48dvh] max-h-[50dvh] flex flex-col justify-center my-1'
+        }
+      >
+        <div
+          className={
+            isMiniOrPip
+              ? 'relative flex gap-[2px] h-full w-full bg-black overflow-hidden'
+              : 'relative flex gap-2 h-full rounded-2xl overflow-hidden p-1 bg-gradient-to-r from-purple-950/40 via-black to-pink-950/40 border border-purple-500/30 shadow-2xl'
+          }
+        >
+          {/* Compact Top Overlay when Minimized / PiP */}
+          {isMiniOrPip && (
+            <div className="absolute top-1.5 inset-x-1.5 z-20 flex items-center justify-between pointer-events-none">
+              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-purple-600/90 to-pink-600/90 shadow-md">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                <span className="text-[8px] font-black text-white tracking-wider uppercase">
+                  PK {formatTime(timeLeft)}
+                </span>
+              </div>
+              {!isInPip && (
+                <div className="flex items-center gap-1 pointer-events-auto">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onMaximize?.();
+                    }}
+                    aria-label="Maximize PK battle"
+                    className="w-5 h-5 rounded-full bg-black/70 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
+                  >
+                    <MaximizeIcon className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCloseMini?.();
+                    }}
+                    aria-label="Close stream"
+                    className="w-5 h-5 rounded-full bg-black/70 hover:bg-red-500/80 text-white flex items-center justify-center transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Left Host Feed (Host A) */}
           <div
-            onClick={() => setSelectedSide('left')}
-            className={`relative flex-1 h-full rounded-xl overflow-hidden bg-[#120d22] border-2 transition-all cursor-pointer ${
-              selectedSide === 'left'
-                ? 'border-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.5)]'
-                : 'border-white/10 hover:border-purple-500/50'
-            }`}
+            onClick={() => {
+              if (!isMiniOrPip) setSelectedSide('left');
+            }}
+            className={
+              isMiniOrPip
+                ? 'relative flex-1 h-full overflow-hidden bg-[#120d22]'
+                : `relative flex-1 h-full rounded-xl overflow-hidden bg-[#120d22] border-2 transition-colors cursor-pointer ${
+                    selectedSide === 'left'
+                      ? 'border-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.5)]'
+                      : 'border-white/10 hover:border-purple-500/50'
+                  }`
+            }
           >
             {/* Live Video Mount Point (Agora/WebRTC video streams attach here) */}
             <PKVideoMount id="pk-video-left" />
 
-            {/* Ambient Background & Animated Poster Fallback */}
-            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden">
+            {/* Ambient Background & Poster Fallback (static so WebView doesn't flash poster every 1s) */}
+            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none">
               {leftHost.avatar ? (
                 <img
                   src={getMediaUrl(leftHost.avatar)}
@@ -1680,11 +1892,17 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   {leftHost.nickname.charAt(0)}
                 </div>
               )}
-              {/* Pulsing voice aura behind avatar */}
-              <div className="absolute w-28 h-28 rounded-full bg-purple-500/20 animate-ping pointer-events-none" />
+              <div className="absolute w-28 h-28 rounded-full bg-purple-500/15 pointer-events-none" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/60 pointer-events-none" />
             </div>
 
+            {isMiniOrPip ? (
+              <div className="absolute bottom-1 inset-x-1 z-10 pointer-events-none flex items-center justify-between gap-1 bg-black/60 rounded px-1 py-0.5">
+                <span className="text-[9px] font-bold text-white truncate">{leftHost.nickname}</span>
+                <span className="text-[9px] font-black text-purple-300 tabular-nums shrink-0">{leftScore}</span>
+              </div>
+            ) : (
+              <>
             {/* Top Badges: LIVE + Individual Viewers + Voice / Audio Speaking Waves */}
             <div className="absolute top-2 inset-x-2 flex items-center justify-between z-10 pointer-events-none">
               <div className="flex items-center gap-1.5">
@@ -1695,7 +1913,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
                 {/* Animated Speaking / Audio wave equalizer (Hosts can talk to each other) */}
                 <div
-                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/40 backdrop-blur-md"
+                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
                   title="Microphone Active"
                 >
                   <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -1705,7 +1923,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               </div>
 
               {/* Host A Individual Viewer Count */}
-              <span className="px-2 py-0.5 rounded-full bg-black/60 border border-white/10 backdrop-blur-md text-[10px] font-bold text-white/90">
+              <span className="px-2 py-0.5 rounded-full bg-black/70 border border-white/10 text-[10px] font-bold text-white/90">
                 👁 {formatViewerNumber(leftViewers)}
               </span>
             </div>
@@ -1737,7 +1955,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               </div>
 
               {/* Score Display */}
-              <div className="flex items-baseline justify-between bg-black/50 backdrop-blur-sm px-2 py-0.5 rounded-lg border border-purple-500/20">
+              <div className="flex items-baseline justify-between bg-black/70 px-2 py-0.5 rounded-lg border border-purple-500/20">
                 <span className="text-[9px] uppercase tracking-wider text-purple-300 font-extrabold">
                   PK SCORE
                 </span>
@@ -1746,10 +1964,17 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 </span>
               </div>
             </div>
+              </>
+            )}
           </div>
 
           {/* Electric Centered "VS" Badge */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none">
+            {isMiniOrPip ? (
+              <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-purple-700 via-fuchsia-600 to-pink-600 border border-white flex items-center justify-center shadow-md">
+                <span className="text-[9px] font-black italic tracking-tighter text-white">VS</span>
+              </div>
+            ) : (
             <motion.div
               animate={{ scale: [1, 1.1, 1] }}
               transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
@@ -1761,22 +1986,29 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               </span>
               <Lightning className="absolute -bottom-2.5 text-yellow-300 w-5 h-5 drop-shadow animate-pulse" />
             </motion.div>
+            )}
           </div>
 
           {/* Right Host Feed (Host B) */}
           <div
-            onClick={() => setSelectedSide('right')}
-            className={`relative flex-1 h-full rounded-xl overflow-hidden bg-[#1a0d1e] border-2 transition-all cursor-pointer ${
-              selectedSide === 'right'
-                ? 'border-pink-500 shadow-[0_0_20px_rgba(236,72,153,0.5)]'
-                : 'border-white/10 hover:border-pink-500/50'
-            }`}
+            onClick={() => {
+              if (!isMiniOrPip) setSelectedSide('right');
+            }}
+            className={
+              isMiniOrPip
+                ? 'relative flex-1 h-full overflow-hidden bg-[#1a0d1e]'
+                : `relative flex-1 h-full rounded-xl overflow-hidden bg-[#1a0d1e] border-2 transition-colors cursor-pointer ${
+                    selectedSide === 'right'
+                      ? 'border-pink-500 shadow-[0_0_20px_rgba(236,72,153,0.5)]'
+                      : 'border-white/10 hover:border-pink-500/50'
+                  }`
+            }
           >
             {/* Live Video Mount Point */}
             <PKVideoMount id="pk-video-right" />
 
-            {/* Ambient Background & Animated Poster Fallback */}
-            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden">
+            {/* Ambient Background & Poster Fallback (static so WebView doesn't flash poster every 1s) */}
+            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none">
               {rightHost.avatar ? (
                 <img
                   src={getMediaUrl(rightHost.avatar)}
@@ -1788,21 +2020,27 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   {rightHost.nickname.charAt(0)}
                 </div>
               )}
-              {/* Pulsing voice aura behind avatar */}
-              <div className="absolute w-28 h-28 rounded-full bg-pink-500/20 animate-ping pointer-events-none" />
+              <div className="absolute w-28 h-28 rounded-full bg-pink-500/15 pointer-events-none" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/60 pointer-events-none" />
             </div>
 
+            {isMiniOrPip ? (
+              <div className="absolute bottom-1 inset-x-1 z-10 pointer-events-none flex items-center justify-between gap-1 bg-black/60 rounded px-1 py-0.5">
+                <span className="text-[9px] font-black text-pink-300 tabular-nums shrink-0">{rightScore}</span>
+                <span className="text-[9px] font-bold text-white truncate text-right">{rightHost.nickname}</span>
+              </div>
+            ) : (
+              <>
             {/* Top Badges: LIVE + Individual Viewers + Voice / Audio Speaking Waves */}
             <div className="absolute top-2 inset-x-2 flex items-center justify-between z-10 pointer-events-none">
-              <span className="px-2 py-0.5 rounded-full bg-black/60 border border-white/10 backdrop-blur-md text-[10px] font-bold text-white/90">
+              <span className="px-2 py-0.5 rounded-full bg-black/70 border border-white/10 text-[10px] font-bold text-white/90">
                 👁 {formatViewerNumber(rightViewers)}
               </span>
 
               <div className="flex items-center gap-1.5">
                 {/* Speaking audio wave indicator */}
                 <div
-                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/40 backdrop-blur-md"
+                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
                   title="Microphone Active"
                 >
                   <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -1844,7 +2082,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               </div>
 
               {/* Score Display */}
-              <div className="flex items-baseline justify-between bg-black/50 backdrop-blur-sm px-2 py-0.5 rounded-lg border border-pink-500/20">
+              <div className="flex items-baseline justify-between bg-black/70 px-2 py-0.5 rounded-lg border border-pink-500/20">
                 <span className="text-sm sm:text-base font-black text-pink-300 tabular-nums drop-shadow">
                   {rightScore.toLocaleString()}
                 </span>
@@ -1853,11 +2091,15 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 </span>
               </div>
             </div>
+              </>
+            )}
           </div>
         </div>
       </div>
 
       {/* 3. PK SCORE LEVEL BAR (Dynamic Fill with Central Gap) */}
+      {!isMiniOrPip && (
+      <>
       <div className="relative z-10 px-3 py-1.5 shrink-0 bg-black/60 backdrop-blur-md border-y border-white/10 shadow-lg">
         {/* Dynamic Tug-of-War Level Gauge Progress Bar with Middle Gap */}
         <div className="relative h-4 rounded-full overflow-hidden bg-white/10 border border-white/15 p-0.5 shadow-inner">
@@ -2238,10 +2480,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           )}
         </div>
       </div>
+      </>
+      )}
 
       {/* 5. QUIT PK CONFIRMATION MODAL */}
       <AnimatePresence>
-        {showQuitConfirm && (
+        {!isMiniOrPip && showQuitConfirm && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -2285,6 +2529,30 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       {/* 6. VICTORY / SETTLEMENT OVERLAY AT FINISH */}
       <AnimatePresence>
         {isFinished && (
+          isMiniOrPip ? (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/75 p-2 text-center pointer-events-none"
+            >
+              <Trophy className="w-6 h-6 text-amber-400 mb-1" />
+              <p className="text-[11px] font-black text-white uppercase truncate max-w-full">
+                {isForfeited
+                  ? `${winner === 'left' ? leftHost.nickname : rightHost.nickname} WINS!`
+                  : winner === 'tie'
+                  ? 'PK TIED!'
+                  : winner === 'left'
+                  ? `${leftHost.nickname} WINS!`
+                  : `${rightHost.nickname} WINS!`}
+              </p>
+              {autoCloseCountdown !== null && (
+                <span className="text-[9px] text-purple-300 font-bold mt-0.5">
+                  Returning in {autoCloseCountdown}s
+                </span>
+              )}
+            </motion.div>
+          ) : (
           <motion.div
             initial={{ opacity: 0, scale: 0.85 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -2332,6 +2600,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               </div>
             </motion.div>
           </motion.div>
+          )
         )}
       </AnimatePresence>
     </div>

@@ -42,4 +42,5 @@ export { default as historyRoutes } from './history.routes';
 export { default as achievementRoutes } from './achievement.routes';
 export { default as diamondSellerRoutes } from './diamondSeller.routes';
 export { default as luckySpinRoutes } from './luckySpin.routes';
+export { default as hostWageRoutes } from './hostWage.routes';
 

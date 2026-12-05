@@ -51,6 +51,7 @@ import {
   achievementRoutes,
   diamondSellerRoutes,
   luckySpinRoutes,
+  hostWageRoutes,
 } from './routes';
 
 const app = express();
@@ -185,6 +186,7 @@ app.use('/api/history', historyRoutes);
 app.use('/api/achievements', achievementRoutes);
 app.use('/api/diamond-seller', diamondSellerRoutes);
 app.use('/api/lucky-spin', luckySpinRoutes);
+app.use('/api/host-wage', hostWageRoutes);
 
 
 

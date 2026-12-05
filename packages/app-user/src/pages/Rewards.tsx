@@ -25,6 +25,7 @@ import {
 } from '../components/common';
 import { Loading } from '../components/ui';
 import { CoinIcon, DiamondIcon } from '../components/ui/CurrencyIcon';
+import { HourlyWagePanel } from '../components/reward/HourlyWagePanel';
 
 /**
  * Daily Task & Rewards Screen
@@ -34,6 +35,7 @@ import { CoinIcon, DiamondIcon } from '../components/ui/CurrencyIcon';
 
 const GROUPS: { key: TaskGroup; label: string }[] = [
   { key: 'daily', label: 'Daily' },
+  { key: 'live', label: 'Live' },
   { key: 'interactive', label: 'Interactive' },
   { key: 'fan_club', label: 'Fan Club' },
   { key: 'pk_mission', label: 'PK Mission' },
@@ -71,6 +73,7 @@ export const Rewards = () => {
   const [loading, setLoading] = useState(true);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [claiming, setClaiming] = useState<string | null>(null);
+  const [wageEligible, setWageEligible] = useState<boolean>(false);
 
   // How to Invite info sheet
   const [howToOpen, setHowToOpen] = useState(false);
@@ -207,16 +210,22 @@ export const Rewards = () => {
           />
         )}
 
+        {tab === 'regular' && group === 'live' && (
+          <HourlyWagePanel onEligibilityChange={setWageEligible} />
+        )}
+
         {loading ? (
           <Loading className="pt-16" size="lg" />
         ) : !board || board.sections.length === 0 ? (
-          <div className="px-4 py-8">
-            <EmptyState
-              icon={<Gift className="w-8 h-8 text-amber-500" />}
-              title="No tasks right now"
-              hint="New tasks appear after the daily midnight reset."
-            />
-          </div>
+          !(tab === 'regular' && group === 'live' && wageEligible) && (
+            <div className="px-4 py-8">
+              <EmptyState
+                icon={<Gift className="w-8 h-8 text-amber-500" />}
+                title="No tasks right now"
+                hint="New tasks appear after the daily midnight reset."
+              />
+            </div>
+          )
         ) : (
           <div className="px-3 pt-1 space-y-3">
             {board.sections.map((section) => {

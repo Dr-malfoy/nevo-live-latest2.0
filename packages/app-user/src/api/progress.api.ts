@@ -50,7 +50,7 @@ export interface RankingConfig {
 
 /* ── Tasks (#30, #31, #32, #69) — §4.3 ────────────────────────────── */
 
-export type TaskGroup = 'daily' | 'interactive' | 'fan_club' | 'pk_mission' | 'games' | 'activity';
+export type TaskGroup = 'daily' | 'interactive' | 'fan_club' | 'pk_mission' | 'games' | 'live' | 'activity';
 
 export interface TaskReward {
   currency: 'coin' | 'diamond' | 'ticket' | 'pk_flag' | string;

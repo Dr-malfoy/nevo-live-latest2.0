@@ -92,4 +92,8 @@ export { Note, INoteDocument } from './Note';
 // ── OTP verification ────────────────────────────────────────────────
 export { OtpVerification, IOtpVerificationDocument, OtpChannel, OtpPurpose } from './OtpVerification';
 
+// ── Host Hourly Wage (Mandatory Task Reward System) ─────────────────
+export { HostWageCycle, IHostWageCycleDocument } from './HostWageCycle';
+export { HostWageDaily, IHostWageDailyDocument, IHostWageClaimEntry } from './HostWageDaily';
+
 
