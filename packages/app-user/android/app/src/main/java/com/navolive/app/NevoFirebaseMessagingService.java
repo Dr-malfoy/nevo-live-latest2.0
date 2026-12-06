@@ -296,6 +296,8 @@ public class NevoFirebaseMessagingService extends FirebaseMessagingService {
                 targetUrl = "/my-agency";
             } else if ("system".equalsIgnoreCase(type)) {
                 targetUrl = "/official-notifications";
+            } else if ("app_update".equalsIgnoreCase(type)) {
+                targetUrl = "/profile?checkUpdate=1";
             }
         }
 

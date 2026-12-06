@@ -12,3 +12,4 @@ export * from './audit';
 export * from './report';
 export * from './chat';
 export * from './reward';
+export * from './appRelease';

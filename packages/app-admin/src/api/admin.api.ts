@@ -132,4 +132,41 @@ export const adminApi = {
     client.get(`/admin/diamond-seller/applications/${id}`),
   reviewDiamondSellerApplication: (id: string, action: 'approve' | 'reject', reason?: string) =>
     client.post(`/admin/diamond-seller/applications/${id}/review`, { action, reason }),
+
+  // App Releases (APK Update System)
+  getAppReleases: (params?: { page?: number; limit?: number }) =>
+    client.get('/admin/app-releases', { params }),
+  uploadAppRelease: (formData: FormData, onUploadProgress?: (percent: number) => void) =>
+    client.post('/admin/app-releases', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (event) => {
+        if (onUploadProgress && event.total) {
+          onUploadProgress(Math.min(100, Math.round((event.loaded * 100) / event.total)));
+        }
+      },
+    }),
+  createExternalAppRelease: (data: {
+    versionCode: number;
+    versionName: string;
+    apkUrl: string;
+    sha256?: string;
+    fileSize?: number;
+    changelog?: string;
+    forceUpdate?: boolean;
+    minSupportedVersionCode?: number;
+    isActive?: boolean;
+    sendNotification?: boolean;
+  }) => client.post('/admin/app-releases/external', data),
+  updateAppRelease: (
+    id: string,
+    data: {
+      apkUrl?: string;
+      sha256?: string;
+      changelog?: string;
+      forceUpdate?: boolean;
+      minSupportedVersionCode?: number;
+      isActive?: boolean;
+    }
+  ) => client.patch(`/admin/app-releases/${id}`, data),
+  deleteAppRelease: (id: string) => client.delete(`/admin/app-releases/${id}`),
 };

@@ -384,4 +384,112 @@ export const pushNotificationService = {
       console.warn('[PushNotificationService] Failed to send call cancelled push:', err);
     }
   },
+
+  /**
+   * Broadcast an app update push notification to all active Android device tokens in chunks of 500.
+   * Automatically deactivates invalid/expired tokens.
+   */
+  async sendBroadcastUpdatePush(payload: {
+    versionCode: number;
+    versionName: string;
+    forceUpdate: boolean;
+  }): Promise<{
+    attempted: boolean;
+    sentCount: number;
+    failedCount: number;
+    skippedReason?: string;
+    error?: string;
+  }> {
+    const app = getFirebaseApp();
+    if (!app) {
+      return {
+        attempted: false,
+        sentCount: 0,
+        failedCount: 0,
+        skippedReason: 'Firebase Admin SDK is not configured',
+      };
+    }
+
+    const activeTokens = await DeviceToken.find({
+      isActive: true,
+      platform: 'android',
+    })
+      .select('token')
+      .lean();
+
+    const uniqueTokens = Array.from(
+      new Set(activeTokens.map((t) => t.token).filter((t): t is string => Boolean(t)))
+    );
+
+    if (uniqueTokens.length === 0) {
+      return {
+        attempted: true,
+        sentCount: 0,
+        failedCount: 0,
+        skippedReason: 'No active Android device tokens registered',
+      };
+    }
+
+    const messaging = app.messaging();
+    const CHUNK_SIZE = 500;
+    let sentCount = 0;
+    let failedCount = 0;
+    const invalidTokens: string[] = [];
+
+    for (let i = 0; i < uniqueTokens.length; i += CHUNK_SIZE) {
+      const chunk = uniqueTokens.slice(i, i + CHUNK_SIZE);
+      const message: admin.messaging.MulticastMessage = {
+        tokens: chunk,
+        notification: {
+          title: 'Update available',
+          body: `Navo Live ${payload.versionName} is ready`,
+        },
+        data: {
+          type: 'app_update',
+          versionCode: String(payload.versionCode),
+          forceUpdate: String(payload.forceUpdate),
+        },
+        android: {
+          priority: 'high',
+          notification: {
+            channelId: 'nevo_notifications',
+            sound: 'default',
+            defaultSound: true,
+            priority: 'high',
+            visibility: 'public',
+          },
+        },
+      };
+
+      const response = await messaging.sendEachForMulticast(message);
+      sentCount += response.successCount;
+      failedCount += response.failureCount;
+
+      response.responses.forEach((resp, idx) => {
+        if (!resp.success) {
+          const errCode = resp.error?.code || '';
+          if (
+            errCode === 'messaging/invalid-registration-token' ||
+            errCode === 'messaging/registration-token-not-registered' ||
+            errCode === 'messaging/mismatched-credential'
+          ) {
+            invalidTokens.push(chunk[idx]);
+          }
+        }
+      });
+    }
+
+    if (invalidTokens.length > 0) {
+      await DeviceToken.updateMany(
+        { token: { $in: invalidTokens } },
+        { $set: { isActive: false } }
+      );
+    }
+
+    return {
+      attempted: true,
+      sentCount,
+      failedCount,
+    };
+  },
 };

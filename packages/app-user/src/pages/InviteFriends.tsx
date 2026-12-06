@@ -82,7 +82,7 @@ export const InviteFriends = () => {
   const [submittingCode, setSubmittingCode] = useState(false);
 
   const APP_PORTFOLIO_URL = 'https://navoapp.shop';
-  const APP_DOWNLOAD_URL = 'https://navoapp.shop/uploads/1795903848_Navo_Live.apk';
+  const APP_DOWNLOAD_URL = 'https://navoapp.shop/download/latest.apk';
 
   const fetchReferralData = async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshing(true);

@@ -5,9 +5,11 @@ import { BottomNav, GoLiveFab, Header } from './components/layout';
 import { ToastContainer } from './components/ui';
 import { useAuthStore, useSocketStore, useUIStore, useCallStore } from './stores';
 import { useAndroidBackHandler } from './hooks/useAndroidBackHandler';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { CallScreen } from './components/call/CallScreen';
 import { GlobalLivePlayer } from './components/live';
 import { GlobalPartyPlayer } from './components/party/GlobalPartyPlayer';
+import { UpdateModal } from './components/update/UpdateModal';
 import { usersApi } from './api';
 import { pushNotificationService } from './services/pushNotification';
 import { handleFirebaseRedirectResult } from './lib/firebase';
@@ -129,6 +131,7 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
 
   const { activeCall, callAccepted, setActiveCall, setCallAccepted, endActiveCall } = useCallStore();
+  useAppUpdate();
 
   // Automatically process returning OAuth redirect result (e.g. Facebook / Google login redirect)
   useEffect(() => {
@@ -382,6 +385,9 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
           (window as any).__PENDING_NOTIFICATION_URL__ = null;
           localStorage.removeItem('nevo_pending_tap_url');
           console.log('[NotificationTap] Navigating to target:', target);
+          if (target.includes('checkUpdate=1')) {
+            window.dispatchEvent(new CustomEvent('app:check-update'));
+          }
           handleNavigate(target);
         }
       } catch (e) {
@@ -396,6 +402,9 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
 
     const onNativeNotificationTap = (e: any) => {
       const detail = e.detail;
+      if (detail?.type === 'app_update' || detail?.targetUrl === '/profile?checkUpdate=1') {
+        window.dispatchEvent(new CustomEvent('app:check-update'));
+      }
       if (detail && detail.targetUrl) {
         (window as any).__PENDING_NOTIFICATION_URL__ = null;
         localStorage.removeItem('nevo_pending_tap_url');
@@ -429,6 +438,7 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
       {children}
       <GlobalLivePlayer />
       <GlobalPartyPlayer />
+      <UpdateModal />
       {activeCall && (
         <CallScreen
           key={activeCall.incoming?.callId || activeCall.outgoing?.callId || 'global-call'}

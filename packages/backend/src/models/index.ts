@@ -95,5 +95,6 @@ export { OtpVerification, IOtpVerificationDocument, OtpChannel, OtpPurpose } fro
 // ── Host Hourly Wage (Mandatory Task Reward System) ─────────────────
 export { HostWageCycle, IHostWageCycleDocument } from './HostWageCycle';
 export { HostWageDaily, IHostWageDailyDocument, IHostWageClaimEntry } from './HostWageDaily';
+export { AppRelease, IAppReleaseDocument } from './AppRelease';
 
 

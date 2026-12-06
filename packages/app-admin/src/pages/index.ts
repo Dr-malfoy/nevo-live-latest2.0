@@ -24,4 +24,5 @@ export { AssetPasswords } from './AssetPasswords';
 export { HostApplications } from './HostApplications';
 export { DiamondSellerApplications } from './DiamondSellerApplications';
 export { Orders } from './Orders';
+export { AppReleases } from './AppReleases';
 

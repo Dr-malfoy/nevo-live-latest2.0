@@ -42,6 +42,11 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: false,
         },
+        '/download': {
+          target: backendTarget,
+          changeOrigin: true,
+          secure: false,
+        },
         '/socket.io': {
           target: backendTarget,
           ws: true,
