@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useAdminAuth } from './stores/adminAuth';
 import { Sidebar } from './components/Sidebar';
 import { adminApi } from './api';
-import { AdminLogin, Dashboard, Users, Hosts, Streams, Transactions, Gifts, Badges, Agents, PurchaseOrders, Orders, PaymentConfig, AdminPaymentInfo, AgentOrders, WithdrawalRequests, AuditLogs, Reports, ModerationReports, ContactMessages, AdminWallet, RewardConfig, OfficialNotifications, Verification, AssetPasswords, HostApplications, DiamondSellerApplications } from './pages';
+import { AdminLogin, Dashboard, Users, Hosts, Streams, Transactions, Gifts, Badges, Agents, PurchaseOrders, Orders, PaymentConfig, AdminPaymentInfo, AgentOrders, WithdrawalRequests, AuditLogs, Reports, ModerationReports, ContactMessages, AdminWallet, RewardConfig, OfficialNotifications, Verification, AssetPasswords, HostApplications, DiamondSellerApplications, AppReleases } from './pages';
 
 const AdminLayout = () => {
   const { logout } = useAdminAuth();
@@ -99,6 +99,7 @@ export default function App() {
           <Route path="official-notifications" element={<OfficialNotifications />} />
           <Route path="verification" element={<Verification />} />
           <Route path="asset-passwords" element={<AssetPasswords />} />
+          <Route path="app-releases" element={<AppReleases />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

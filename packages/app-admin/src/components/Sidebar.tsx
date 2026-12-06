@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, Award, Radio, ArrowLeftRight, Gift, Building2, ShoppingCart, Settings, Wallet, ShoppingBag, Handshake, ScrollText, BarChart3, Flag, Headphones, LogOut, Megaphone, ShieldCheck, KeyRound, Crown, Gem } from 'lucide-react';
+import { LayoutDashboard, Users, Award, Radio, ArrowLeftRight, Gift, Building2, ShoppingCart, Settings, Wallet, ShoppingBag, Handshake, ScrollText, BarChart3, Flag, Headphones, LogOut, Megaphone, ShieldCheck, KeyRound, Crown, Gem, Smartphone } from 'lucide-react';
 
 const links = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard', end: true },
@@ -20,6 +20,7 @@ const links = [
   { to: '/contact-messages', icon: Headphones, label: 'Support Tickets' },
   { to: '/asset-passwords', icon: KeyRound, label: 'Asset Passwords' },
   { to: '/official-notifications', icon: Megaphone, label: 'Official Notifications' },
+  { to: '/app-releases', icon: Smartphone, label: 'App Releases' },
   { to: '/verification', icon: ShieldCheck, label: 'Verification' },
   { to: '/reports', icon: BarChart3, label: 'Analytics' },
   { to: '/audit-logs', icon: ScrollText, label: 'Audit Logs' },

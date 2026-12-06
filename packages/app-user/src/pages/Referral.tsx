@@ -39,7 +39,7 @@ export const Referral = () => {
   const [copiedApk, setCopiedApk] = useState(false);
 
   const APP_PORTFOLIO_URL = 'https://navoapp.shop';
-  const APP_DOWNLOAD_URL = 'https://navoapp.shop/uploads/1795903848_Navo_Live.apk';
+  const APP_DOWNLOAD_URL = 'https://navoapp.shop/download/latest.apk';
 
   const uid = user?.uid || '';
   const inviteLink = uid ? `${APP_PORTFOLIO_URL}/?code=${uid}` : APP_PORTFOLIO_URL;

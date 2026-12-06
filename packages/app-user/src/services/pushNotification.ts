@@ -106,6 +106,8 @@ export const pushNotificationService = {
           handlers.onNavigate('/wallet');
         } else if (data.type && data.type.startsWith('agency') && handlers.onNavigate) {
           handlers.onNavigate('/my-agency');
+        } else if (data.type === 'app_update') {
+          window.dispatchEvent(new CustomEvent('app:check-update'));
         } else if (data.type === 'system' && handlers.onNavigate) {
           handlers.onNavigate('/official-notifications');
         }

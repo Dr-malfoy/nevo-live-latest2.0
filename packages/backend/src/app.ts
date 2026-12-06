@@ -52,9 +52,12 @@ import {
   diamondSellerRoutes,
   luckySpinRoutes,
   hostWageRoutes,
+  appReleaseRoutes,
+  downloadRoutes,
 } from './routes';
 
 const app = express();
+app.set('trust proxy', 1);
 
 
 const allowedOrigins = [
@@ -119,6 +122,16 @@ const staticUploadOptions = {
   },
 };
 
+app.use('/uploads/apks', express.static(env.apkStorage.uploadDir, {
+  ...staticUploadOptions,
+  setHeaders: (res: express.Response) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="Navo_Live.apk"');
+  },
+}));
 app.use('/uploads', express.static(path.resolve(__dirname, '../uploads'), staticUploadOptions));
 app.use('/uploads', express.static(path.resolve(__dirname, '../../uploads'), staticUploadOptions));
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads'), staticUploadOptions));
@@ -187,6 +200,8 @@ app.use('/api/achievements', achievementRoutes);
 app.use('/api/diamond-seller', diamondSellerRoutes);
 app.use('/api/lucky-spin', luckySpinRoutes);
 app.use('/api/host-wage', hostWageRoutes);
+app.use('/api/app', appReleaseRoutes);
+app.use('/download', downloadRoutes);
 
 
 

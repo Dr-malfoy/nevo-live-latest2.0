@@ -321,6 +321,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ApkUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         handleWindowFlags();
 
@@ -588,6 +589,8 @@ public class MainActivity extends BridgeActivity {
                 targetUrl = "/my-agency";
             } else if ("system".equalsIgnoreCase(type)) {
                 targetUrl = "/official-notifications";
+            } else if ("app_update".equalsIgnoreCase(type)) {
+                targetUrl = "/profile?checkUpdate=1";
             }
         }
 

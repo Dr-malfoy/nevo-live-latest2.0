@@ -28,3 +28,4 @@ export { storyApi } from './story.api';
 export { noteApi } from './note.api';
 export { diamondSellerApi } from './diamondSeller.api';
 export { pkApi } from './pk.api';
+export { appUpdateApi } from './appUpdate.api';

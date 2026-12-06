@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { TvIcon, DiamondIcon, PlanetIcon, GamepadIcon, ChatSmileIcon, BearProfileIcon } from '../icons/PremiumNavIcons';
-import { useAuthStore, useSocketStore, useStreamStore } from '../../stores';
+import { useAuthStore, useSocketStore, useStreamStore, useAppUpdateStore } from '../../stores';
 import { chatApi } from '../../api';
 
 const tabs = [
@@ -9,13 +9,14 @@ const tabs = [
   { to: '/party', icon: DiamondIcon },
   { to: '/social', icon: PlanetIcon },
   { to: '/chats', icon: ChatSmileIcon, badge: 'chat' as const },
-  { to: '/profile', icon: BearProfileIcon },
+  { to: '/profile', icon: BearProfileIcon, badge: 'profile' as const },
 ];
 
 export const BottomNav = () => {
   const location = useLocation();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const socket = useSocketStore((s) => s.socket);
+  const hasAppUpdate = useAppUpdateStore((s) => s.isAndroid() && s.hasUpdate());
   const [chatUnread, setChatUnread] = useState(0);
 
   useEffect(() => {
@@ -67,6 +68,12 @@ export const BottomNav = () => {
                   <span className="absolute -top-1.5 -right-3 min-w-[20px] h-[20px] px-1 bg-[#ff3b30] text-white text-[11px] font-bold rounded-full flex items-center justify-center border-[2px] border-white box-content shadow-sm">
                     {chatUnread > 99 ? '99+' : chatUnread}
                   </span>
+                )}
+                {badge === 'profile' && hasAppUpdate && (
+                  <span
+                    aria-label="App update available"
+                    className="absolute -top-0.5 -right-1 w-2.5 h-2.5 bg-[#ff3b30] rounded-full border-[2px] border-white shadow-sm"
+                  />
                 )}
               </span>
             )}

@@ -51,7 +51,7 @@ const DEFAULT_TEMPLATES = [
     badge: null,
     shareCount: 310,
     downloadCount: 450,
-    shareUrl: 'https://navoapp.shop/uploads/1795903848_Navo_Live.apk',
+    shareUrl: 'https://navoapp.shop/download/latest.apk',
     order: 3,
   },
 ];

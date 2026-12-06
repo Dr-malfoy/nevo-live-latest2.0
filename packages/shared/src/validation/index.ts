@@ -4,3 +4,4 @@ export * from './user';
 export * from './common';
 export * from './reward';
 export * from './verification';
+export * from './appRelease';

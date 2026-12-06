@@ -51,6 +51,23 @@ export const env = {
     apiSecret: cloudinaryApiSecret,
     isConfigured: Boolean(cloudinaryCloudName && cloudinaryApiKey && cloudinaryApiSecret),
   },
+
+  apkStorage: {
+    driver: (process.env.APK_STORAGE_DRIVER === 's3' ? 's3' : 'local') as 'local' | 's3',
+    uploadDir: process.env.APK_UPLOAD_DIR
+      ? path.resolve(process.env.APK_UPLOAD_DIR)
+      : path.resolve(__dirname, '../../uploads/apks'),
+    maxSizeMb: Math.max(1, parseInt(process.env.APK_MAX_SIZE_MB || '300', 10) || 300),
+    publicSiteUrl: (process.env.PUBLIC_SITE_URL || 'https://www.navoapp.shop').replace(/\/+$/, ''),
+    s3: {
+      endpoint: (process.env.S3_ENDPOINT || '').trim(),
+      bucket: (process.env.S3_BUCKET || '').trim(),
+      region: (process.env.S3_REGION || 'auto').trim(),
+      accessKeyId: (process.env.S3_ACCESS_KEY_ID || '').trim(),
+      secretAccessKey: (process.env.S3_SECRET_ACCESS_KEY || '').trim(),
+      publicBaseUrl: (process.env.S3_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
+    },
+  },
 } as const;
 
 const required = (key: string, value: string | undefined): string => {

@@ -9,8 +9,28 @@ import { rewardController } from '../controllers/reward.controller';
 import { officialNotificationController } from '../controllers/officialNotification.controller';
 import { hostApplicationController } from '../controllers/hostApplication.controller';
 import { diamondSellerController } from '../controllers/diamondSeller.controller';
+import { appReleaseController } from '../controllers/appRelease.controller';
 import { authenticate } from '../middleware/auth';
 import { requireAdmin } from '../middleware/roleGuard';
+import multer from 'multer';
+import os from 'os';
+import path from 'path';
+import { env } from '../config/env';
+
+const apkUploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+  filename: (_req, file, cb) => {
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    cb(null, `apk-upload-${uniqueSuffix}${path.extname(file.originalname || '.apk').toLowerCase()}`);
+  },
+});
+
+const apkUpload = multer({
+  storage: apkUploadStorage,
+  limits: {
+    fileSize: env.apkStorage.maxSizeMb * 1024 * 1024,
+  },
+});
 
 const router = Router();
 
@@ -126,6 +146,35 @@ router.put('/telegram-config', authenticate, requireAdmin, adminController.updat
 router.get('/asset-password/lookup', authenticate, requireAdmin, adminController.lookupAssetPassword);
 router.post('/asset-password/reset', authenticate, requireAdmin, adminController.resetUserAssetPassword);
 router.post('/asset-password/unlock', authenticate, requireAdmin, adminController.unlockUserAssetPassword);
+
+// App Releases (APK Update System)
+router.get('/app-releases', authenticate, requireAdmin, appReleaseController.list);
+router.post(
+  '/app-releases',
+  authenticate,
+  requireAdmin,
+  (req, res, next) => {
+    apkUpload.single('apk')(req, res, (err: any) => {
+      if (err) {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          return res.status(413).json({
+            success: false,
+            error: `APK file exceeds ${env.apkStorage.maxSizeMb}MB limit`,
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          error: err.message || 'APK upload failed',
+        });
+      }
+      next();
+    });
+  },
+  appReleaseController.create
+);
+router.post('/app-releases/external', authenticate, requireAdmin, appReleaseController.createFromUrl);
+router.patch('/app-releases/:id', authenticate, requireAdmin, appReleaseController.update);
+router.delete('/app-releases/:id', authenticate, requireAdmin, appReleaseController.remove);
 
 export default router;
 
