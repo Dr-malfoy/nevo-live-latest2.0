@@ -122,12 +122,12 @@ export const AgentOrders = () => {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h2 className="text-2xl font-bold">Agent Orders</h2>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1.5">
           {statuses.map((s) => (
             <button
               key={s}
               onClick={() => { setStatusFilter(s); setPage(1); }}
-              className={`text-xs px-3 py-1.5 rounded-lg capitalize transition-colors ${statusFilter === s ? 'bg-primary-600' : 'bg-dark-700 hover:bg-dark-600'}`}
+              className={`text-xs px-3 py-1.5 rounded-lg capitalize transition-colors ${statusFilter === s ? 'app-gradient-btn' : 'glass-panel text-dark-300 hover:text-dark-100'}`}
             >{s || 'All'}</button>
           ))}
         </div>

@@ -48,6 +48,21 @@ export const useSocketStore = create<SocketState>((set, get) => ({
 
     socket.on('connect', () => set({ connected: true }));
     socket.on('disconnect', () => set({ connected: false }));
+    const handleForceLogout = () => {
+      try {
+        socket.disconnect();
+      } catch {}
+      set({ socket: null, connected: false });
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('auth-storage');
+        if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+          window.location.href = '/login';
+        }
+      }
+    };
+    socket.on('account:banned', handleForceLogout);
+    socket.on('account:deleted', handleForceLogout);
+    socket.on('account:session-revoked', handleForceLogout);
 
     set({ socket });
   },

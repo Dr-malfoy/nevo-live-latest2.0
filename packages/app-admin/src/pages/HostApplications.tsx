@@ -23,6 +23,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DataTable } from '../components/DataTable';
 import { getMediaUrl } from '../lib/media';
 
@@ -516,7 +517,7 @@ export const HostApplications = () => {
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-bold text-white">Host Portal & Performance Bonuses</h1>
             {pendingCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-dark-950 text-xs font-black animate-pulse">
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-xs font-black animate-pulse">
                 {pendingCount} Pending Applications
               </span>
             )}
@@ -543,7 +544,7 @@ export const HostApplications = () => {
       </div>
 
       {/* Main Tabs (Applications vs 7-Day Bonuses) */}
-      <div className="flex items-center gap-2 border-b border-dark-800 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-dark-800 pb-2">
         <button
           onClick={() => setActiveMainTab('applications')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
@@ -555,7 +556,7 @@ export const HostApplications = () => {
           <Crown className="w-4 h-4 text-amber-400" />
           <span>Host Applications</span>
           {pendingCount > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-dark-950 text-[10px] font-black">
+            <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
               {pendingCount}
             </span>
           )}
@@ -605,18 +606,21 @@ export const HostApplications = () => {
               <div className="w-px h-6 bg-dark-700 mx-1 shrink-0" />
 
               {/* Type filter */}
-              <select
-                value={hostTypeFilter}
-                onChange={(e) => {
-                  setHostTypeFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="h-8 px-2.5 rounded-lg bg-dark-800 text-dark-200 border border-dark-700 text-xs font-medium focus:outline-none"
-              >
-                <option value="all">All Host Types</option>
-                <option value="alpha">Alpha Host (Male ♂️)</option>
-                <option value="aurora">Aurora Host (Female ♀️)</option>
-              </select>
+              <div className="min-w-[175px]">
+                <CustomSelect
+                  size="sm"
+                  value={hostTypeFilter}
+                  onChange={(v) => {
+                    setHostTypeFilter(v);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: 'all', label: 'All Host Types' },
+                    { value: 'alpha', label: 'Alpha Host (Male)' },
+                    { value: 'aurora', label: 'Aurora Host (Female)' },
+                  ]}
+                />
+              </div>
             </div>
 
             <form onSubmit={handleSearch} className="flex items-center gap-2">
@@ -708,18 +712,21 @@ export const HostApplications = () => {
 
               <div className="w-px h-6 bg-dark-700 mx-1 shrink-0" />
 
-              <select
-                value={bonusHostTypeFilter}
-                onChange={(e) => {
-                  setBonusHostTypeFilter(e.target.value);
-                  setBonusPage(1);
-                }}
-                className="h-8 px-2.5 rounded-lg bg-dark-800 text-dark-200 border border-dark-700 text-xs font-medium focus:outline-none"
-              >
-                <option value="all">All Host Types</option>
-                <option value="alpha">Alpha Host (Male ♂️)</option>
-                <option value="aurora">Aurora Host (Female ♀️)</option>
-              </select>
+              <div className="min-w-[175px]">
+                <CustomSelect
+                  size="sm"
+                  value={bonusHostTypeFilter}
+                  onChange={(v) => {
+                    setBonusHostTypeFilter(v);
+                    setBonusPage(1);
+                  }}
+                  options={[
+                    { value: 'all', label: 'All Host Types' },
+                    { value: 'alpha', label: 'Alpha Host (Male)' },
+                    { value: 'aurora', label: 'Aurora Host (Female)' },
+                  ]}
+                />
+              </div>
             </div>
 
             <form onSubmit={handleBonusSearch} className="flex items-center gap-2">
@@ -759,7 +766,7 @@ export const HostApplications = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto">
           <div className="w-full max-w-3xl bg-dark-900 border border-dark-700 rounded-2xl shadow-2xl overflow-hidden my-6 flex flex-col max-h-[90vh]">
             {/* Modal Header */}
-            <div className="p-4 border-b border-dark-800 flex items-center justify-between bg-dark-950">
+            <div className="p-4 border-b border-dark-700/60 flex items-center justify-between glass-table-head">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-5 h-5 text-primary-400" />
                 <h3 className="font-bold text-white text-base">Host Application & Streaming History</h3>
@@ -979,7 +986,7 @@ export const HostApplications = () => {
                 {/* Tab 3: Watch Time & Viewers History */}
                 {activeDetailTab === 'watch' && (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="p-3.5 rounded-xl bg-dark-800 border border-dark-700 text-center">
                         <span className="text-xs text-dark-400">Total Stream Views</span>
                         <p className="text-xl font-bold text-white tabular-nums mt-1">
@@ -1063,7 +1070,7 @@ export const HostApplications = () => {
 
             {/* Modal Footer / Review Controls */}
             {appDetail && (
-              <div className="p-4 border-t border-dark-800 bg-dark-950 flex items-center justify-between gap-3">
+              <div className="p-4 border-t border-dark-700/60 glass-table-head flex flex-wrap items-center justify-between gap-3">
                 <button
                   onClick={() => setSelectedAppId(null)}
                   className="px-4 py-2 rounded-xl bg-dark-800 hover:bg-dark-700 text-dark-300 text-xs font-bold"

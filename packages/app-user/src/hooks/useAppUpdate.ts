@@ -17,7 +17,7 @@ export function useAppUpdate() {
     (async () => {
       await initAppInfo();
       if (mounted) {
-        await checkForUpdate({ silent: true });
+        await checkForUpdate({ force: true, silent: true, openModalIfAvailable: true });
       }
     })();
 
@@ -27,6 +27,17 @@ export function useAppUpdate() {
       }
     });
 
+    const resumeHandle = CapApp.addListener('resume', () => {
+      onAppResume().catch(() => {});
+    });
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        onAppResume().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     const onTriggerCheck = () => {
       checkForUpdate({ force: true, silent: false, openModalIfAvailable: true }).catch(() => {});
     };
@@ -35,6 +46,8 @@ export function useAppUpdate() {
     return () => {
       mounted = false;
       stateHandle.then((h) => h.remove()).catch(() => {});
+      resumeHandle.then((h) => h.remove()).catch(() => {});
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('app:check-update', onTriggerCheck);
     };
   }, [initAppInfo, checkForUpdate, onAppResume]);

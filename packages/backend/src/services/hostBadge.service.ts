@@ -148,8 +148,8 @@ export const hostBadgeService = {
     const user = await User.findById(hostId);
     if (!user) return null;
 
-    // If manually assigned by admin, do not automatically revoke/override
-    if (user.hostBadgeType === 'manual' && user.hostBadge && user.hostBadge !== 'none') {
+    // If manually assigned or manually revoked by admin, do not automatically override
+    if (user.hostBadgeType === 'manual') {
       return stats;
     }
 
@@ -204,31 +204,156 @@ export const hostBadgeService = {
     auroraAssigned: number;
     autoRevoked: number;
   }> {
-    // Find all users who are hosts or have streamed / have a badge
     const hosts = await User.find({
       $or: [
         { role: 'host' },
         { hostBadge: { $in: ['alpha', 'aurora'] } },
         { 'verification.status': 'VERIFIED', 'verification.type': 'host' },
       ],
-    }).select('_id hostBadge hostBadgeType gender');
+    })
+      .select('_id hostBadge hostBadgeType gender')
+      .lean();
+
+    if (hosts.length === 0) {
+      return { totalEvaluated: 0, alphaAssigned: 0, auroraAssigned: 0, autoRevoked: 0 };
+    }
+
+    const bounds = this.getWeeklyBounds();
+    const hostObjectIds = hosts.map((h) => h._id);
+    const effectiveEnd = bounds.end > new Date() ? new Date() : bounds.end;
+
+    const [streamAgg, giftAgg, directEarningsAgg] = await Promise.all([
+      LiveStream.aggregate([
+        {
+          $match: {
+            hostId: { $in: hostObjectIds },
+            startedAt: { $gte: bounds.start, $lt: bounds.end },
+          },
+        },
+        {
+          $project: {
+            hostId: 1,
+            durationSeconds: {
+              $divide: [
+                { $subtract: [{ $ifNull: ['$endedAt', effectiveEnd] }, '$startedAt'] },
+                1000,
+              ],
+            },
+          },
+        },
+        {
+          $group: {
+            _id: '$hostId',
+            totalSeconds: { $sum: '$durationSeconds' },
+          },
+        },
+      ]),
+      Transaction.aggregate([
+        {
+          $match: {
+            targetId: { $in: hostObjectIds },
+            type: 'gift_send',
+            status: 'completed',
+            createdAt: { $gte: bounds.start, $lt: bounds.end },
+          },
+        },
+        {
+          $group: {
+            _id: '$targetId',
+            totalCoins: { $sum: '$amount' },
+          },
+        },
+      ]),
+      Transaction.aggregate([
+        {
+          $match: {
+            userId: { $in: hostObjectIds },
+            type: { $in: ['call_earning', 'fanclub_join'] },
+            status: 'completed',
+            createdAt: { $gte: bounds.start, $lt: bounds.end },
+          },
+        },
+        {
+          $group: {
+            _id: '$userId',
+            totalCoins: { $sum: '$amount' },
+          },
+        },
+      ]),
+    ]);
+
+    const liveSecondsMap = new Map<string, number>();
+    for (const row of streamAgg) {
+      liveSecondsMap.set(String(row._id), Math.max(0, Math.floor(row.totalSeconds || 0)));
+    }
+
+    const earningsMap = new Map<string, number>();
+    for (const row of giftAgg) {
+      const k = String(row._id);
+      earningsMap.set(k, (earningsMap.get(k) || 0) + Math.max(0, Math.round(row.totalCoins || 0)));
+    }
+    for (const row of directEarningsAgg) {
+      const k = String(row._id);
+      earningsMap.set(k, (earningsMap.get(k) || 0) + Math.max(0, Math.round(row.totalCoins || 0)));
+    }
 
     let alphaAssigned = 0;
     let auroraAssigned = 0;
     let autoRevoked = 0;
+    const bulkOps: any[] = [];
+    const now = new Date();
 
-    for (const host of hosts) {
-      try {
-        const stats = await this.evaluateAndAssignHostBadge(String(host._id));
-        if (stats?.hostBadgeType === 'auto') {
-          if (stats.currentBadge === 'alpha') alphaAssigned++;
-          if (stats.currentBadge === 'aurora') auroraAssigned++;
-        } else if (host.hostBadgeType === 'auto' && stats?.currentBadge === 'none') {
-          autoRevoked++;
-        }
-      } catch (err) {
-        console.error(`[hostBadge] Error evaluating host ${host._id}:`, err);
+    for (const host of hosts as any[]) {
+      if (host.hostBadgeType === 'manual') continue;
+
+      const idStr = String(host._id);
+      const weeklyLiveSeconds = liveSecondsMap.get(idStr) || 0;
+      const weeklyEarnings = earningsMap.get(idStr) || 0;
+      const qualifies =
+        weeklyEarnings >= QUALIFICATION_REQUIREMENTS.MIN_WEEKLY_COINS &&
+        weeklyLiveSeconds >= QUALIFICATION_REQUIREMENTS.MIN_WEEKLY_LIVE_SECONDS;
+
+      let eligibleBadge: 'alpha' | 'aurora' | null = null;
+      if (qualifies) {
+        if (host.gender === 'male') eligibleBadge = 'alpha';
+        else if (host.gender === 'female') eligibleBadge = 'aurora';
       }
+
+      if (eligibleBadge) {
+        if (host.hostBadge !== eligibleBadge || host.hostBadgeType !== 'auto') {
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: host._id },
+              update: {
+                $set: {
+                  hostBadge: eligibleBadge,
+                  hostBadgeType: 'auto',
+                  hostBadgeAssignedAt: now,
+                },
+              },
+            },
+          });
+        }
+        if (eligibleBadge === 'alpha') alphaAssigned++;
+        if (eligibleBadge === 'aurora') auroraAssigned++;
+      } else if (host.hostBadgeType === 'auto' && host.hostBadge !== 'none') {
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: host._id },
+            update: {
+              $set: {
+                hostBadge: 'none',
+                hostBadgeType: 'none',
+              },
+            },
+          },
+        });
+        autoRevoked++;
+      }
+    }
+
+    if (bulkOps.length > 0) {
+      await User.bulkWrite(bulkOps);
     }
 
     return {

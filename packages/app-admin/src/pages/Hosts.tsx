@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, RefreshCw, Sparkles, ShieldCheck, CheckCircle2, XCircle, AlertCircle, Award, Clock, DollarSign } from 'lucide-react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DataTable } from '../components/DataTable';
 import { HostBadge } from '../components/HostBadge';
 import { getMediaUrl } from '../lib/media';
@@ -218,24 +219,15 @@ export const Hosts = () => {
       key: 'actions',
       label: 'Set Badge',
       render: (r: any) => (
-        <select
-          value={r.hostBadge || 'none'}
-          onChange={(e) => handleSetBadge(r._id, e.target.value as any)}
-          aria-label={`Set Badge for ${r.nickname}`}
-          className={`bg-dark-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none transition-colors border ${
-            r.hostBadge === 'alpha'
-              ? 'border-yellow-500/50 text-yellow-300 bg-dark-800'
-              : r.hostBadge === 'aurora'
-              ? 'border-pink-500/50 text-pink-300 bg-dark-800'
-              : 'border-dark-600 text-dark-300'
-          }`}
-        >
-          {BADGE_OPTIONS.map(({ value, label }) => (
-            <option key={value} value={value} className="bg-dark-800 text-white">
-              {label}
-            </option>
-          ))}
-        </select>
+        <div className="min-w-[135px]">
+          <CustomSelect
+            size="sm"
+            value={r.hostBadge || 'none'}
+            onChange={(v) => handleSetBadge(r._id, v as any)}
+            ariaLabel={`Set Badge for ${r.nickname}`}
+            options={BADGE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+          />
+        </div>
       ),
     },
   ];
@@ -328,33 +320,39 @@ export const Hosts = () => {
         </div>
 
         {/* Badge Filter */}
-        <select
-          value={badgeFilter}
-          onChange={(e) => {
-            setBadgeFilter(e.target.value);
-            setPage(1);
-          }}
-          className="bg-dark-800 text-white rounded-lg px-3 py-2 text-xs focus:outline-none border border-dark-700"
-        >
-          <option value="all">All Badges</option>
-          <option value="alpha">Alpha Host</option>
-          <option value="aurora">Aurora Host</option>
-          <option value="none">No Badge</option>
-        </select>
+        <div className="min-w-[140px]">
+          <CustomSelect
+            size="sm"
+            value={badgeFilter}
+            onChange={(v) => {
+              setBadgeFilter(v);
+              setPage(1);
+            }}
+            options={[
+              { value: 'all', label: 'All Badges' },
+              { value: 'alpha', label: 'Alpha Host' },
+              { value: 'aurora', label: 'Aurora Host' },
+              { value: 'none', label: 'No Badge' },
+            ]}
+          />
+        </div>
 
         {/* Gender Filter */}
-        <select
-          value={genderFilter}
-          onChange={(e) => {
-            setGenderFilter(e.target.value);
-            setPage(1);
-          }}
-          className="bg-dark-800 text-white rounded-lg px-3 py-2 text-xs focus:outline-none border border-dark-700"
-        >
-          <option value="all">All Genders</option>
-          <option value="male">Male</option>
-          <option value="female">Female</option>
-        </select>
+        <div className="min-w-[135px]">
+          <CustomSelect
+            size="sm"
+            value={genderFilter}
+            onChange={(v) => {
+              setGenderFilter(v);
+              setPage(1);
+            }}
+            options={[
+              { value: 'all', label: 'All Genders' },
+              { value: 'male', label: 'Male' },
+              { value: 'female', label: 'Female' },
+            ]}
+          />
+        </div>
 
         <button
           onClick={handleSearch}

@@ -25,4 +25,9 @@ export { HostApplications } from './HostApplications';
 export { DiamondSellerApplications } from './DiamondSellerApplications';
 export { Orders } from './Orders';
 export { AppReleases } from './AppReleases';
+export { Settings } from './Settings';
+export { Monitor } from './Monitor';
+export { NoAccess } from './NoAccess';
+export { WalletManager } from './WalletManager';
+export { UserBadges } from './UserBadges';
 

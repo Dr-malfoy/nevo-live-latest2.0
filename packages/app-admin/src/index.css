@@ -3,11 +3,426 @@
 @tailwind utilities;
 
 @layer base {
-  html {
-    @apply bg-dark-950 text-white antialiased;
+  :root,
+  html.light {
+    color-scheme: light;
+    /* Palette-harmonized warm espresso ink & pearl-blush surfaces (#C75F71, #F0B8B8, #A2AE9D, #54463A) */
+    --dark-50: 42 34 28;
+    --dark-100: 56 46 38;
+    --dark-200: 84 70 58;
+    --dark-300: 108 94 82;
+    --dark-400: 126 114 104;
+    --dark-500: 162 152 144;
+    --dark-600: 214 205 198;
+    --dark-700: 230 222 216;
+    --dark-800: 255 253 252;
+    --dark-850: 251 247 245;
+    --dark-900: 255 253 252;
+    --dark-950: 249 244 242;
+    --glass-bg: rgba(255, 253, 252, 0.95);
+    --glass-bg-strong: rgba(255, 253, 252, 0.96);
+    --glass-border: rgba(84, 70, 58, 0.13);
+    --table-head-bg: rgba(162, 174, 157, 0.14);
+    --table-row-hover: rgba(199, 95, 113, 0.06);
   }
+
+  html.dark {
+    color-scheme: dark;
+    /* Palette-harmonized warm espresso obsidian base & blush/sage highlights */
+    --dark-50: 252 248 246;
+    --dark-100: 245 239 235;
+    --dark-200: 226 218 212;
+    --dark-300: 192 181 172;
+    --dark-400: 158 147 138;
+    --dark-500: 118 106 96;
+    --dark-600: 84 70 58;
+    --dark-700: 66 56 48;
+    --dark-800: 42 35 30;
+    --dark-850: 33 27 23;
+    --dark-900: 27 22 19;
+    --dark-950: 21 17 15;
+    --glass-bg: rgba(36, 30, 26, 0.94);
+    --glass-bg-strong: rgba(27, 22, 19, 0.96);
+    --glass-border: rgba(240, 184, 184, 0.14);
+    --table-head-bg: rgba(162, 174, 157, 0.09);
+    --table-row-hover: rgba(240, 184, 184, 0.07);
+  }
+
+  html {
+    background-color: rgb(var(--dark-950));
+    color: rgb(var(--dark-100));
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.25s ease, color 0.2s ease;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: rgb(var(--dark-950));
+    color: rgb(var(--dark-100));
+    background-image:
+      radial-gradient(ellipse 68% 55% at 8% 0%, rgba(240, 184, 184, 0.36), transparent 62%),
+      radial-gradient(ellipse 65% 55% at 92% 6%, rgba(162, 174, 157, 0.30), transparent 64%),
+      radial-gradient(ellipse 58% 50% at 82% 96%, rgba(199, 95, 113, 0.14), transparent 62%),
+      linear-gradient(145deg, #faf5f3 0%, #f7f3f0 48%, #f2f4f0 100%);
+    background-attachment: fixed;
+    transition: background-color 0.25s ease, color 0.2s ease;
+  }
+
+  html.dark body {
+    background-image:
+      radial-gradient(ellipse 68% 52% at 10% 0%, rgba(199, 95, 113, 0.18), transparent 62%),
+      radial-gradient(ellipse 64% 50% at 92% 8%, rgba(162, 174, 157, 0.12), transparent 64%),
+      radial-gradient(ellipse 70% 55% at 50% 100%, rgba(84, 70, 58, 0.36), transparent 65%),
+      linear-gradient(155deg, #161210 0%, #1e1815 52%, #191715 100%);
+  }
+
+  /* Minimal smooth scrollbars */
   ::-webkit-scrollbar {
-    display: none;
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(84, 70, 58, 0.22);
+    border-radius: 9999px;
+    transition: background-color 0.2s ease;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(199, 95, 113, 0.55);
+  }
+  html.dark ::-webkit-scrollbar-thumb {
+    background: rgba(240, 184, 184, 0.2);
+  }
+  html.dark ::-webkit-scrollbar-thumb:hover {
+    background: rgba(240, 184, 184, 0.45);
+  }
+
+  .sidebar-scroll {
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(199, 95, 113, 0.28) transparent;
+  }
+
+  /* Refined, palette-styled dropdowns (<select>) across all admin pages */
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    padding-right: 2.15rem !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23C75F71' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+    background-size: 0.95rem 0.95rem;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(84, 70, 58, 0.06);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  }
+
+  select:hover:not(:disabled) {
+    border-color: rgba(199, 95, 113, 0.5) !important;
+  }
+
+  select:focus {
+    border-color: #c75f71 !important;
+    box-shadow: 0 0 0 3px rgba(199, 95, 113, 0.18);
+  }
+
+  html.light select option {
+    background-color: #fffdfc;
+    color: #382e26;
+  }
+
+  html.dark select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23F0B8B8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  html.dark select option {
+    background-color: #241e1a;
+    color: #f5efeb;
+  }
+}
+
+@layer components {
+  /* ── Crisp High-Clarity Surfaces (no nested backdrop-filter blur) ── */
+  .glass-panel {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 1px 2px rgba(84, 70, 58, 0.04), 0 4px 16px rgba(84, 70, 58, 0.04);
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  html.dark .glass-panel {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+
+  .glass-header {
+    background: var(--glass-bg-strong);
+    border-bottom: 1px solid var(--glass-border);
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+  }
+
+  .glass-table-wrap {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 0.875rem;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(84, 70, 58, 0.05);
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+  }
+
+  html.dark .glass-table-wrap {
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+  }
+
+  .glass-table-head {
+    background: var(--table-head-bg);
+  }
+
+  .glass-table-row {
+    transition: background-color 0.15s ease;
+  }
+  .glass-table-row:hover {
+    background: var(--table-row-hover);
+  }
+
+  .app-gradient-btn {
+    background: linear-gradient(135deg, #c75f71 0%, #a54557 100%);
+    color: #ffffff !important;
+    box-shadow: 0 1px 2px rgba(84, 70, 58, 0.22), 0 4px 14px -2px rgba(199, 95, 113, 0.38);
+    transition: opacity 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .app-gradient-btn:hover:not(:disabled) {
+    opacity: 0.94;
+    box-shadow: 0 2px 6px rgba(84, 70, 58, 0.26), 0 6px 18px -2px rgba(199, 95, 113, 0.46);
+  }
+  .app-gradient-btn:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .brand-badge-gradient {
+    background: linear-gradient(135deg, #c75f71 0%, #54463a 100%);
+  }
+
+  .app-gradient-text {
+    background: linear-gradient(135deg, #c75f71 0%, #54463a 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  html.dark .app-gradient-text {
+    background: linear-gradient(135deg, #f0b8b8 0%, #a2ae9d 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* ── Theme Compatibility Layer for All Pages ───────────────────────── */
+html.light .bg-dark-800,
+html.light .bg-dark-850,
+html.light .bg-dark-900 {
+  background-color: rgba(255, 253, 252, 0.95) !important;
+  border-color: rgba(84, 70, 58, 0.13);
+}
+
+html.dark .bg-dark-800,
+html.dark .bg-dark-850,
+html.dark .bg-dark-900 {
+  background-color: rgba(36, 30, 26, 0.94) !important;
+}
+
+html.light .bg-dark-700 {
+  background-color: rgba(244, 238, 234, 0.94);
+}
+
+html.light .bg-dark-600 {
+  background-color: rgba(229, 221, 215, 0.94);
+}
+
+/* Preserve white text inside solid colored buttons/badges/gradients */
+button[class*="bg-primary-6"],
+button[class*="bg-primary-5"],
+button[class*="bg-red-6"],
+button[class*="bg-rose-6"],
+button[class*="bg-green-6"],
+button[class*="bg-emerald-6"],
+button[class*="bg-blue-6"],
+button[class*="bg-indigo-6"],
+button[class*="bg-purple-6"],
+button[class*="bg-cyan-6"],
+button[class*="bg-amber-6"],
+button[class*="bg-gradient-"],
+a[class*="bg-primary-6"],
+a[class*="bg-gradient-"],
+span[class*="bg-red-6"],
+span[class*="bg-rose-6"],
+span[class*="bg-green-6"],
+span[class*="bg-emerald-6"],
+span[class*="bg-blue-6"],
+span[class*="bg-yellow-6"],
+span[class*="bg-amber-6"],
+span[class*="bg-primary-6"],
+span[class*="bg-indigo-6"],
+span[class*="bg-purple-6"] {
+  color: #ffffff;
+}
+
+/* In Dew White (Light) mode, ensure neutral text-white & text-slate-* stay crisp dark ink */
+html.light .text-white:not(.keep-white):not([class*="bg-primary-"]):not([class*="bg-red-6"]):not([class*="bg-rose-6"]):not([class*="bg-green-6"]):not([class*="bg-emerald-6"]):not([class*="bg-blue-6"]):not([class*="bg-indigo-6"]):not([class*="bg-purple-6"]):not([class*="bg-cyan-6"]):not([class*="bg-amber-6"]):not([class*="bg-yellow-6"]):not([class*="bg-gradient-"]):not([class*="bg-slate-"]):not([class*="bg-black"]) {
+  color: #18181b;
+}
+
+html.light .text-slate-100,
+html.light .text-slate-200 {
+  color: #27272a;
+}
+
+html.light .text-slate-300 {
+  color: #3f3f46;
+}
+
+/* Crisp contrast for accent text in Dew White */
+html.light .text-cyan-400,
+html.light .text-cyan-300 {
+  color: #0e7490;
+}
+html.light .text-yellow-400,
+html.light .text-yellow-300 {
+  color: #b45309;
+}
+html.light .text-amber-400,
+html.light .text-amber-300 {
+  color: #b45309;
+}
+html.light .text-emerald-400,
+html.light .text-emerald-300,
+html.light .text-green-400 {
+  color: #047857;
+}
+html.light .text-primary-400,
+html.light .text-primary-300 {
+  color: #a54557;
+}
+html.light .text-rose-400,
+html.light .text-red-400 {
+  color: #dc2626;
+}
+html.light .text-blue-400 {
+  color: #2563eb;
+}
+html.light .text-purple-400 {
+  color: #7c3aed;
+}
+html.light .text-pink-400 {
+  color: #db2777;
+}
+
+/* Light mode subtle tinted badges */
+html.light [class*="bg-cyan-500/20"] {
+  background-color: rgba(6, 182, 212, 0.12);
+}
+html.light [class*="bg-emerald-500/20"],
+html.light [class*="bg-green-500/20"] {
+  background-color: rgba(16, 185, 129, 0.12);
+}
+html.light [class*="bg-amber-500/20"],
+html.light [class*="bg-yellow-500/20"] {
+  background-color: rgba(245, 158, 11, 0.12);
+}
+html.light [class*="bg-rose-500/20"],
+html.light [class*="bg-red-500/20"],
+html.light [class*="bg-red-600/20"] {
+  background-color: rgba(239, 68, 68, 0.11);
+}
+html.light [class*="bg-primary-600/20"] {
+  background-color: rgba(199, 95, 113, 0.12);
+}
+
+/* Smooth page, modal, dropdown & table transitions (clears transform on end so text stays razor-sharp) */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes tableFadeIn {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.page-enter {
+  animation: fadeSlideUp 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.modal-backdrop-enter {
+  animation: modalBackdropIn 0.15s ease-out;
+}
+
+.modal-panel-enter {
+  animation: modalPanelIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.table-fade-in {
+  animation: tableFadeIn 0.15s ease-out;
+}
+
+@keyframes dropdownMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dropdown-menu-enter {
+  animation: dropdownMenuIn 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Respect user reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

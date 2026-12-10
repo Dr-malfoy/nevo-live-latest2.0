@@ -564,7 +564,7 @@ export const Orders = () => {
               <Sparkles className="w-3.5 h-3.5" />
               <span>Nova Agent (Official)</span>
               {stats.officialPendingCount > 0 && (
-                <span className="px-1.5 py-0.2 bg-amber-500 text-dark-950 font-bold rounded-full text-[10px]">
+                <span className="px-1.5 py-0.2 bg-amber-500 text-slate-950 font-bold rounded-full text-[10px]">
                   {stats.officialPendingCount}
                 </span>
               )}

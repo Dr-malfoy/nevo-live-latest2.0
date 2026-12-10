@@ -61,6 +61,8 @@ export interface IUserDocument extends Document {
   password?: string;
   googleId?: string;
   facebookId?: string;
+  /** Linked Firebase Auth UID (populated from Firebase ID token verification or admin lookup). */
+  firebaseUid?: string;
   nickname: string;
   avatar: string;
   cover: string;
@@ -132,6 +134,12 @@ export interface IUserDocument extends Document {
   role: 'admin' | 'agent' | 'host' | 'user' | 'diamond_seller';
   isAgent: boolean;
   isAdmin: boolean;
+  /** Admin RBAC fields (only used on admin/employee accounts; optional & backward compatible). */
+  adminLevel?: 'super_admin' | 'employee';
+  adminRoleId?: Schema.Types.ObjectId | null;
+  adminPermissions?: string[];
+  adminDisabled?: boolean;
+  adminCreatedBy?: Schema.Types.ObjectId;
   isDeveloper?: boolean;
   isDiamondSeller?: boolean;
   diamondSellerBadge?: boolean;
@@ -143,6 +151,15 @@ export interface IUserDocument extends Document {
   hostBadgeExpiresAt?: Date;
   verification: IVerificationState;
   isBanned: boolean;
+  bannedAt?: Date;
+  bannedBy?: Schema.Types.ObjectId;
+  banReason?: string;
+  isDeleted?: boolean;
+  deletedAt?: Date;
+  deletedBy?: Schema.Types.ObjectId;
+  deleteReason?: string;
+  /** Tokens issued before this timestamp are rejected immediately (set on ban/delete/password reset). */
+  tokenValidAfter?: Date;
   paymentInfo?: {
     bybit?: { qrCode?: string; walletAddress?: string };
     binance?: { qrCode?: string; walletAddress?: string };
@@ -182,6 +199,7 @@ const userSchema = new Schema<IUserDocument>(
     password: { type: String, select: false },
     googleId: { type: String, sparse: true, index: true },
     facebookId: { type: String, sparse: true, index: true },
+    firebaseUid: { type: String, sparse: true, index: true },
     nickname: { type: String, required: true, trim: true },
     avatar: { type: String, default: '' },
     cover: { type: String, default: '' },
@@ -271,6 +289,15 @@ const userSchema = new Schema<IUserDocument>(
     },
     isAgent: { type: Boolean, default: false },
     isAdmin: { type: Boolean, default: false },
+    adminLevel: {
+      type: String,
+      enum: ['super_admin', 'employee'],
+      index: true,
+    },
+    adminRoleId: { type: Schema.Types.ObjectId, ref: 'AdminRole', default: null },
+    adminPermissions: { type: [String], default: undefined },
+    adminDisabled: { type: Boolean, default: false },
+    adminCreatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     isDeveloper: { type: Boolean, default: false },
     isDiamondSeller: { type: Boolean, default: false },
     diamondSellerBadge: { type: Boolean, default: false },
@@ -321,7 +348,15 @@ const userSchema = new Schema<IUserDocument>(
       submittedAt: { type: Date },
       reviewedAt: { type: Date },
     },
-    isBanned: { type: Boolean, default: false },
+    isBanned: { type: Boolean, default: false, index: true },
+    bannedAt: { type: Date },
+    bannedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    banReason: { type: String, trim: true, maxlength: 500 },
+    isDeleted: { type: Boolean, default: false, index: true },
+    deletedAt: { type: Date },
+    deletedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    deleteReason: { type: String, trim: true, maxlength: 500 },
+    tokenValidAfter: { type: Date },
     paymentInfo: {
       bybit: {
         qrCode: { type: String, default: '' },

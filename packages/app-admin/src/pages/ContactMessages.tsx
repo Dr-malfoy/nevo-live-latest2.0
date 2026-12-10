@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DataTable } from '../components/DataTable';
 
 interface TelegramConfig {
@@ -600,16 +601,19 @@ export const ContactMessages: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-dark-400 font-semibold">Set Status:</span>
-                    <select
-                      value={replyStatus}
-                      onChange={(e) => setReplyStatus(e.target.value)}
-                      className="bg-dark-900 border border-dark-600 text-xs text-dark-200 rounded-lg px-2.5 py-1.5 focus:outline-none"
-                    >
-                      <option value="pending">Pending</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="resolved">Resolved</option>
-                      <option value="closed">Closed</option>
-                    </select>
+                    <div className="min-w-[140px]">
+                      <CustomSelect
+                        size="sm"
+                        value={replyStatus}
+                        onChange={setReplyStatus}
+                        options={[
+                          { value: 'pending', label: 'Pending' },
+                          { value: 'in_progress', label: 'In Progress' },
+                          { value: 'resolved', label: 'Resolved' },
+                          { value: 'closed', label: 'Closed' },
+                        ]}
+                      />
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2">

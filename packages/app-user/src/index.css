@@ -18,10 +18,16 @@
   html {
     @apply bg-white text-ink antialiased;
     -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   body {
     @apply min-h-screen max-w-md mx-auto relative bg-white text-ink;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   /* Form controls inherit the light theme instead of the UA dark default */
@@ -30,6 +36,9 @@
   select {
     color-scheme: light;
     @apply text-ink;
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
   }
   input::placeholder,
   textarea::placeholder {

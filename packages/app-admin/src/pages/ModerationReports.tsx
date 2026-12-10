@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DataTable } from '../components/DataTable';
 
 export const ModerationReports = () => {
@@ -74,14 +75,26 @@ export const ModerationReports = () => {
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <h2 className="text-2xl font-bold">Reports</h2>
         <div className="flex items-center gap-2 flex-wrap">
-          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="bg-dark-700 rounded-lg px-3 py-2 text-sm">
-            <option value="">All statuses</option>
-            {statuses.slice(1).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select value={targetType} onChange={(e) => { setTargetType(e.target.value); setPage(1); }} className="bg-dark-700 rounded-lg px-3 py-2 text-sm">
-            <option value="">All types</option>
-            {types.slice(1).map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
+          <div className="min-w-[150px]">
+            <CustomSelect
+              value={status}
+              onChange={(v) => { setStatus(v); setPage(1); }}
+              options={[
+                { value: '', label: 'All statuses' },
+                ...statuses.slice(1).map((s) => ({ value: s, label: s })),
+              ]}
+            />
+          </div>
+          <div className="min-w-[150px]">
+            <CustomSelect
+              value={targetType}
+              onChange={(v) => { setTargetType(v); setPage(1); }}
+              options={[
+                { value: '', label: 'All types' },
+                ...types.slice(1).map((t) => ({ value: t, label: t })),
+              ]}
+            />
+          </div>
         </div>
       </div>
       <DataTable columns={columns} data={reports} loading={loading} page={page} totalPages={totalPages} onPageChange={setPage} />

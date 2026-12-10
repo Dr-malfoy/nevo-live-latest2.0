@@ -7,6 +7,8 @@ export interface JwtPayload {
   role: 'admin' | 'agent' | 'host' | 'user' | 'diamond_seller';
   isAgent: boolean;
   isAdmin: boolean;
+  iat?: number;
+  exp?: number;
 }
 
 export const signToken = (payload: JwtPayload): string => {

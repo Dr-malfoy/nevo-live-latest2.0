@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/auth.service';
+import { auditService } from '../services/audit.service';
 import { sendSuccess, sendError } from '../utils/response';
 
 export const authController = {
@@ -45,6 +46,25 @@ export const authController = {
       const { password } = req.body;
       const deviceId = (req.body.deviceId || req.headers['x-device-id'] || '') as string;
       const result = await authService.loginWithPassword(identifier, password, deviceId);
+      if (result.user?.isAdmin || result.user?.role === 'admin') {
+        auditService
+          .logRichAudit({
+            actorId: String(result.user._id),
+            actorName: result.user.nickname || result.user.fullName || 'Admin',
+            actorEmail: result.user.email || result.user.phone || '',
+            module: 'auth',
+            action: 'admin_login',
+            targetType: 'User',
+            targetId: String(result.user._id),
+            details: { method: 'password', adminLevel: result.user.adminLevel || 'super_admin' },
+            method: 'POST',
+            path: '/api/auth/login',
+            statusCode: 200,
+            ip: req.ip,
+            userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+          })
+          .catch(() => {});
+      }
       sendSuccess(res, result, 'Login successful');
     } catch (error) {
       next(error);
@@ -56,6 +76,25 @@ export const authController = {
       const { idToken, country } = req.body;
       const deviceId = (req.body.deviceId || req.headers['x-device-id'] || '') as string;
       const result = await authService.loginWithGoogle(idToken, country, deviceId);
+      if (result.user?.isAdmin || result.user?.role === 'admin') {
+        auditService
+          .logRichAudit({
+            actorId: String(result.user._id),
+            actorName: result.user.nickname || result.user.fullName || 'Admin',
+            actorEmail: result.user.email || result.user.phone || '',
+            module: 'auth',
+            action: 'admin_login',
+            targetType: 'User',
+            targetId: String(result.user._id),
+            details: { method: 'google', adminLevel: result.user.adminLevel || 'super_admin' },
+            method: 'POST',
+            path: '/api/auth/google',
+            statusCode: 200,
+            ip: req.ip,
+            userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+          })
+          .catch(() => {});
+      }
       sendSuccess(res, result, 'Login successful');
     } catch (error) {
       next(error);

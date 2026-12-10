@@ -78,6 +78,7 @@ export const authService = {
 
   async verifyOtpAndLogin(phone: string, code?: string, idToken?: string, purpose: OtpPurpose = 'login', deviceId?: string) {
     let verifiedPhone = phone;
+    let firebaseUidFromToken: string | undefined;
 
     if (code) {
       const verifyRes = await otpService.verifyOtp({ rawPhone: phone, code, purpose });
@@ -86,6 +87,7 @@ export const authService = {
       const decoded = await verifyIdToken(idToken);
       if (!decoded) throw new AppError('Firebase auth unavailable', 503);
       verifiedPhone = decoded.phone_number || phone;
+      firebaseUidFromToken = decoded.uid || undefined;
     } else {
       throw new AppError('Verification code is required', 400);
     }
@@ -101,12 +103,19 @@ export const authService = {
       user = await User.create({
         uid,
         phone: targetPhone,
+        firebaseUid: firebaseUidFromToken,
         nickname: `User${uid.slice(-4)}`,
         avatar: '',
         deviceId: deviceId || undefined,
       });
+    } else if (firebaseUidFromToken && !(user as any).firebaseUid) {
+      (user as any).firebaseUid = firebaseUidFromToken;
+      await user.save().catch(() => {});
     }
 
+    if ((user as any).isDeleted) {
+      throw new AppError('This account has been deleted.', 403);
+    }
     if (user.isBanned) {
       throw new AppError('Account is banned', 403);
     }
@@ -163,13 +172,17 @@ export const authService = {
 
     console.log(`[Auth] User found — uid: ${user.uid}, role: ${user.role}, isAgent: ${user.isAgent}, isAdmin: ${user.isAdmin}, banned: ${user.isBanned}`);
 
+    if ((user as any).isDeleted) {
+      console.warn(`[Auth] Login FAILED — user ${user.uid} is deleted`);
+      throw new AppError('This account has been deleted.', 403);
+    }
     if (!user.password) {
       console.warn(`[Auth] Login FAILED — user ${user.uid} has no password set (OTP-only account)`);
       throw new AppError('Please use OTP login or reset password', 400);
     }
-    if (user.isBanned) {
-      console.warn(`[Auth] Login FAILED — user ${user.uid} is banned`);
-      throw new AppError('Account is banned', 403);
+    if (user.isBanned || (user as any).adminDisabled) {
+      console.warn(`[Auth] Login FAILED — user ${user.uid} is banned or disabled`);
+      throw new AppError((user as any).adminDisabled ? 'Admin account is disabled' : 'Account is banned', 403);
     }
 
     const valid = await comparePassword(password, user.password);
@@ -201,6 +214,7 @@ export const authService = {
     let user = await User.findOne({
       $or: [
         { googleId },
+        { firebaseUid: googleId },
         ...(email ? [{ email }] : []),
       ],
     });
@@ -220,6 +234,7 @@ export const authService = {
         uid,
         phone: `google_${googleId}`,
         googleId,
+        firebaseUid: googleId,
         email: email || undefined,
         nickname: name,
         avatar,
@@ -227,11 +242,17 @@ export const authService = {
         deviceId: deviceId || undefined,
       });
     } else {
+      if ((user as any).isDeleted) {
+        throw new AppError('This account has been deleted.', 403);
+      }
       if (!user.country && country && country.trim().length === 2) {
         user.country = country.trim().toUpperCase();
       }
       if (!user.googleId) {
         user.googleId = googleId;
+      }
+      if (!(user as any).firebaseUid) {
+        (user as any).firebaseUid = googleId;
       }
       if (!user.avatar && avatar) {
         user.avatar = avatar;
@@ -244,7 +265,9 @@ export const authService = {
       await user.save().catch(() => {});
     }
 
-    if (user.isBanned) throw new AppError('This account has been banned. Please contact support.', 403);
+    if (user.isBanned || (user as any).adminDisabled) {
+      throw new AppError((user as any).adminDisabled ? 'Admin account is disabled' : 'This account has been banned. Please contact support.', 403);
+    }
 
     await ensureAgentRole(user);
     await referralService.onUserLogin(user._id.toString(), deviceId).catch(() => {});
@@ -335,6 +358,7 @@ export const authService = {
       await user.save().catch(() => {});
     }
 
+    if ((user as any).isDeleted) throw new AppError('This account has been deleted.', 403);
     if (user.isBanned) throw new AppError('Account is banned', 403);
 
     await ensureAgentRole(user);
@@ -362,6 +386,8 @@ export const authService = {
         avatar: '',
       });
     }
+    if ((user as any).isDeleted) throw new AppError('This account has been deleted.', 403);
+    if (user.isBanned) throw new AppError('Account is banned', 403);
     await ensureAgentRole(user);
     await referralService.onUserLogin(user._id.toString()).catch(() => {});
     const token = signToken({
@@ -405,7 +431,7 @@ export const authService = {
       filter.push({ phone: `email_${raw.toLowerCase()}` });
     }
 
-    const user = await User.findOne({ $or: filter }).select('uid nickname avatar phone email username');
+    const user = await User.findOne({ $or: filter, isDeleted: { $ne: true } }).select('uid nickname avatar phone email username');
     if (!user) {
       throw new AppError('No account found matching this phone number, UID, or username. Please check and try again.', 404);
     }
@@ -693,6 +719,7 @@ export const authService = {
     });
     if (!user) throw new AppError('Account not found with this phone number or ID', 404);
 
+    if ((user as any).isDeleted) throw new AppError('This account has been deleted.', 403);
     if (user.isBanned) throw new AppError('Account is banned', 403);
 
     user.password = await hashPassword(newPassword);

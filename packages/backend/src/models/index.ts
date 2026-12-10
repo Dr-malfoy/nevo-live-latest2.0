@@ -97,4 +97,8 @@ export { HostWageCycle, IHostWageCycleDocument } from './HostWageCycle';
 export { HostWageDaily, IHostWageDailyDocument, IHostWageClaimEntry } from './HostWageDaily';
 export { AppRelease, IAppReleaseDocument } from './AppRelease';
 
+// ── Admin RBAC & Grant Monitor ──────────────────────────────────────
+export { AdminRole, IAdminRoleDocument } from './AdminRole';
+export { CoinDiamondGrantLog, ICoinDiamondGrantLogDocument, GrantSource } from './CoinDiamondGrantLog';
+
 

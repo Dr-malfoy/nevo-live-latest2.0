@@ -27,6 +27,7 @@ import {
   MinusCircle,
 } from 'lucide-react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DiamondIcon, CoinIcon } from '../components/CurrencyIcon';
 import { getMediaUrl } from '../lib/media';
 
@@ -294,6 +295,7 @@ export const AdminWallet = () => {
               targetId: cleanId,
               currency,
               amount: numAmount,
+              reason: deductReason.trim() || undefined,
             })
           : await adminApi.deductCurrency({
               targetId: cleanId,
@@ -492,9 +494,9 @@ export const AdminWallet = () => {
         </div>
 
         {/* Platform Reserve Balances */}
-        <div className="bg-gradient-to-br from-primary-950/40 via-dark-800 to-dark-800 border border-primary-500/30 rounded-2xl p-5 shadow-sm">
+        <div className="glass-panel border-primary-500/30 rounded-2xl p-5 shadow-sm bg-gradient-to-br from-indigo-500/10 via-purple-500/5 to-pink-500/10">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-primary-300">Platform Reserves</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-primary-400">Platform Reserves</span>
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-green-500/20 text-green-400 border border-green-500/30">
               LIMITLESS
             </span>
@@ -525,8 +527,8 @@ export const AdminWallet = () => {
           onClick={() => { setActiveTab('transactions'); setTxPage(1); }}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all shrink-0 ${
             activeTab === 'transactions'
-              ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
-              : 'bg-dark-800 hover:bg-dark-700 text-dark-300'
+              ? 'app-gradient-btn'
+              : 'glass-panel text-dark-300 hover:text-dark-100'
           }`}
         >
           <FileText className="w-4 h-4" />
@@ -543,8 +545,8 @@ export const AdminWallet = () => {
           onClick={() => { setActiveTab('orders'); setOrdersPage(1); }}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all shrink-0 ${
             activeTab === 'orders'
-              ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
-              : 'bg-dark-800 hover:bg-dark-700 text-dark-300'
+              ? 'app-gradient-btn'
+              : 'glass-panel text-dark-300 hover:text-dark-100'
           }`}
         >
           <ShoppingCart className="w-4 h-4" />
@@ -556,8 +558,8 @@ export const AdminWallet = () => {
           onClick={() => { setActiveTab('withdrawals'); setWithdrawalsPage(1); }}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all shrink-0 ${
             activeTab === 'withdrawals'
-              ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
-              : 'bg-dark-800 hover:bg-dark-700 text-dark-300'
+              ? 'app-gradient-btn'
+              : 'glass-panel text-dark-300 hover:text-dark-100'
           }`}
         >
           <Handshake className="w-4 h-4" />
@@ -569,8 +571,8 @@ export const AdminWallet = () => {
           onClick={() => setActiveTab('transfer')}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all shrink-0 ${
             activeTab === 'transfer'
-              ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
-              : 'bg-dark-800 hover:bg-dark-700 text-dark-300'
+              ? 'app-gradient-btn'
+              : 'glass-panel text-dark-300 hover:text-dark-100'
           }`}
         >
           <Send className="w-4 h-4" />
@@ -651,35 +653,40 @@ export const AdminWallet = () => {
               </div>
 
               {/* Currency & Status Dropdowns */}
-              <div className="flex items-center gap-2">
-                <select
-                  value={currencyFilter}
-                  onChange={(e) => { setCurrencyFilter(e.target.value); setTxPage(1); }}
-                  aria-label="Filter by Currency"
-                  className="bg-dark-700 border border-dark-600 rounded-lg px-2.5 py-1.5 text-xs text-dark-200 focus:outline-none focus:border-primary-500"
-                >
-                  <option value="">All Currencies</option>
-                  <option value="coin">Coins (🪙 130:1)</option>
-                  <option value="diamond">Diamonds (💎 130:1)</option>
-                </select>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => { setStatusFilter(e.target.value); setTxPage(1); }}
-                  aria-label="Filter by Status"
-                  className="bg-dark-700 border border-dark-600 rounded-lg px-2.5 py-1.5 text-xs text-dark-200 focus:outline-none focus:border-primary-500"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="completed">Completed</option>
-                  <option value="pending">Pending</option>
-                  <option value="failed">Failed</option>
-                </select>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="min-w-[165px]">
+                  <CustomSelect
+                    size="sm"
+                    value={currencyFilter}
+                    onChange={(v) => { setCurrencyFilter(v); setTxPage(1); }}
+                    ariaLabel="Filter by Currency"
+                    options={[
+                      { value: '', label: 'All Currencies' },
+                      { value: 'coin', label: 'Coins (130:1)' },
+                      { value: 'diamond', label: 'Diamonds (130:1)' },
+                    ]}
+                  />
+                </div>
+                <div className="min-w-[140px]">
+                  <CustomSelect
+                    size="sm"
+                    value={statusFilter}
+                    onChange={(v) => { setStatusFilter(v); setTxPage(1); }}
+                    ariaLabel="Filter by Status"
+                    options={[
+                      { value: '', label: 'All Statuses' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'failed', label: 'Failed' },
+                    ]}
+                  />
+                </div>
               </div>
             </div>
           </div>
 
           {/* Transactions Table */}
-          <div className="bg-dark-800 border border-dark-700 rounded-2xl overflow-hidden shadow-lg">
+          <div className="glass-table-wrap">
             {txLoading ? (
               <div className="p-12 text-center text-dark-400 flex flex-col items-center justify-center gap-3">
                 <RefreshCw className="w-7 h-7 animate-spin text-primary-400" />
@@ -705,7 +712,7 @@ export const AdminWallet = () => {
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
-                    <tr className="border-b border-dark-700 bg-dark-900/60">
+                    <tr className="border-b border-dark-700/60 glass-table-head">
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">Transaction ID</th>
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">Type</th>
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">User / Actor</th>
@@ -852,9 +859,9 @@ export const AdminWallet = () => {
       {/* ══════════════════════════════════════════════════════════════ */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3 bg-dark-800 border border-dark-700 rounded-2xl p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 glass-panel rounded-2xl p-4">
             <h3 className="text-base font-bold text-white">Buy / Recharge Orders</h3>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {['', 'pending', 'confirmed', 'rejected'].map((st) => (
                 <button
                   key={st}
@@ -869,7 +876,7 @@ export const AdminWallet = () => {
             </div>
           </div>
 
-          <div className="bg-dark-800 border border-dark-700 rounded-2xl overflow-hidden shadow-lg">
+          <div className="glass-table-wrap">
             {ordersLoading ? (
               <div className="p-12 text-center text-dark-400 flex flex-col items-center justify-center gap-3">
                 <RefreshCw className="w-7 h-7 animate-spin text-primary-400" />
@@ -881,7 +888,7 @@ export const AdminWallet = () => {
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
-                    <tr className="border-b border-dark-700 bg-dark-900/60">
+                    <tr className="border-b border-dark-700/60 glass-table-head">
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">Order / TX ID</th>
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">User</th>
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">Method</th>
@@ -933,9 +940,9 @@ export const AdminWallet = () => {
       {/* ══════════════════════════════════════════════════════════════ */}
       {activeTab === 'withdrawals' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3 bg-dark-800 border border-dark-700 rounded-2xl p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 glass-panel rounded-2xl p-4">
             <h3 className="text-base font-bold text-white">Withdrawal Requests</h3>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {['', 'pending', 'approved', 'rejected', 'paid'].map((st) => (
                 <button
                   key={st}
@@ -950,7 +957,7 @@ export const AdminWallet = () => {
             </div>
           </div>
 
-          <div className="bg-dark-800 border border-dark-700 rounded-2xl overflow-hidden shadow-lg">
+          <div className="glass-table-wrap">
             {withdrawalsLoading ? (
               <div className="p-12 text-center text-dark-400 flex flex-col items-center justify-center gap-3">
                 <RefreshCw className="w-7 h-7 animate-spin text-primary-400" />
@@ -962,7 +969,7 @@ export const AdminWallet = () => {
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
-                    <tr className="border-b border-dark-700 bg-dark-900/60">
+                    <tr className="border-b border-dark-700/60 glass-table-head">
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">Request ID</th>
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">User</th>
                       <th className="text-left px-5 py-3.5 text-xs text-dark-400 uppercase font-semibold">Coins Debited</th>
@@ -1086,22 +1093,23 @@ export const AdminWallet = () => {
                   {agents.length > 0 && (
                     <div className="mt-2 flex items-center gap-2 flex-wrap">
                       <span className="text-xs text-dark-400">Quick Agent Select:</span>
-                      <select
-                        onChange={(e) => {
-                          const sel = agents.find((a) => a.uid === e.target.value || a._id === e.target.value);
-                          if (sel) handleSelectAgent(sel);
-                        }}
-                        value=""
-                        aria-label="Quick Agent Select"
-                        className="bg-dark-700 hover:bg-dark-600 border border-dark-600 rounded-lg px-2.5 py-1 text-xs text-dark-200 focus:outline-none focus:border-primary-500"
-                      >
-                        <option value="">Choose an agent...</option>
-                        {agents.map((a: any) => (
-                          <option key={a._id} value={a.uid || a._id}>
-                            {a.nickname} (UID: {a.uid})
-                          </option>
-                        ))}
-                      </select>
+                      <div className="min-w-[210px]">
+                        <CustomSelect
+                          size="sm"
+                          value=""
+                          placeholder="Choose an agent..."
+                          ariaLabel="Quick Agent Select"
+                          onChange={(val) => {
+                            const sel = agents.find((a) => a.uid === val || a._id === val);
+                            if (sel) handleSelectAgent(sel);
+                          }}
+                          options={agents.map((a: any) => ({
+                            value: a.uid || a._id,
+                            label: a.nickname,
+                            sublabel: `UID: ${a.uid}`,
+                          }))}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1186,20 +1194,26 @@ export const AdminWallet = () => {
                   </div>
                 </div>
 
-                {transferMode === 'deduct' && (
-                  <div>
-                    <label className="text-xs font-semibold uppercase tracking-wider text-dark-300 mb-1.5 block">
-                      Reason (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={deductReason}
-                      onChange={(e) => setDeductReason(e.target.value)}
-                      placeholder="e.g. Accidental top-up / Policy adjustment"
-                      className="w-full bg-dark-900 border border-dark-600 rounded-xl px-4 py-2.5 text-sm text-white placeholder-dark-500 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all"
-                    />
-                  </div>
-                )}
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wider text-dark-300 mb-1.5 block">
+                    {transferMode === 'add' ? 'Reason / Note (Optional)' : 'Reason (Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={deductReason}
+                    onChange={(e) => setDeductReason(e.target.value)}
+                    placeholder={
+                      transferMode === 'add'
+                        ? 'e.g. Event prize / Agent settlement / Manual top-up'
+                        : 'e.g. Accidental top-up / Policy adjustment'
+                    }
+                    className={`w-full bg-dark-900 border border-dark-600 rounded-xl px-4 py-2.5 text-sm text-white placeholder-dark-500 focus:outline-none focus:ring-1 transition-all ${
+                      transferMode === 'add'
+                        ? 'focus:border-primary-500 focus:ring-primary-500'
+                        : 'focus:border-rose-500 focus:ring-rose-500'
+                    }`}
+                  />
+                </div>
               </div>
 
               {/* Right Column: Preview */}
@@ -1302,15 +1316,15 @@ export const AdminWallet = () => {
           </div>
 
           {/* Admin Transfer Log Table */}
-          <div className="bg-dark-800 border border-dark-700 rounded-2xl overflow-hidden shadow-lg">
-            <div className="p-4 border-b border-dark-700 flex items-center justify-between">
+          <div className="glass-table-wrap">
+            <div className="p-4 border-b border-dark-700/60 glass-table-head flex items-center justify-between">
               <h4 className="font-bold text-white text-sm">Recent Platform Transfers</h4>
               <span className="text-xs text-dark-400">{history.length} records</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b border-dark-700 bg-dark-900/50">
+                  <tr className="border-b border-dark-700/60 glass-table-head">
                     <th className="text-left px-5 py-3 text-xs text-dark-400 uppercase font-semibold">Recipient</th>
                     <th className="text-left px-5 py-3 text-xs text-dark-400 uppercase font-semibold">Amount</th>
                     <th className="text-left px-5 py-3 text-xs text-dark-400 uppercase font-semibold">Currency</th>

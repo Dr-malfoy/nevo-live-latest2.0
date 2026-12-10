@@ -18,6 +18,7 @@ import {
   Coins,
 } from 'lucide-react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DiamondIcon, CoinIcon } from '../components/CurrencyIcon';
 
 interface BadgeItem {
@@ -305,31 +306,28 @@ export const Badges = () => {
           />
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          {/* Status Filter */}
-          <select
-            value={statusFilter}
-            onChange={(e: any) => setStatusFilter(e.target.value)}
-            className="bg-dark-900/80 border border-dark-700 text-dark-200 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-amber-500"
-          >
-            <option value="all">All Status</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
-          </select>
-
-          {/* Rarity Filter */}
-          <select
-            value={rarityFilter}
-            onChange={(e) => setRarityFilter(e.target.value)}
-            className="bg-dark-900/80 border border-dark-700 text-dark-200 text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-amber-500"
-          >
-            <option value="all">All Rarities</option>
-            {RARITIES.map((r) => (
-              <option key={r.value} value={r.value}>
-                {r.label}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+          <div className="min-w-[145px]">
+            <CustomSelect
+              value={statusFilter}
+              onChange={(v) => setStatusFilter(v as any)}
+              options={[
+                { value: 'all', label: 'All Status' },
+                { value: 'active', label: 'Active Only' },
+                { value: 'inactive', label: 'Inactive Only' },
+              ]}
+            />
+          </div>
+          <div className="min-w-[155px]">
+            <CustomSelect
+              value={rarityFilter}
+              onChange={setRarityFilter}
+              options={[
+                { value: 'all', label: 'All Rarities' },
+                ...RARITIES.map((r) => ({ value: r.value, label: r.label })),
+              ]}
+            />
+          </div>
         </div>
       </div>
 
@@ -669,17 +667,11 @@ export const Badges = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-dark-200 mb-1.5">Rarity Tier</label>
-                  <select
+                  <CustomSelect
                     value={form.rarity}
-                    onChange={(e) => setForm({ ...form, rarity: e.target.value })}
-                    className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
-                  >
-                    {RARITIES.map((r) => (
-                      <option key={r.value} value={r.value}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => setForm({ ...form, rarity: v })}
+                    options={RARITIES.map((r) => ({ value: r.value, label: r.label }))}
+                  />
                 </div>
               </div>
 

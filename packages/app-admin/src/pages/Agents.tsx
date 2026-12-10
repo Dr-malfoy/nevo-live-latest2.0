@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { UserPlus, Users, Copy, Check, Trash2 } from 'lucide-react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 
 const TIER_OPTIONS = [
   { tier: 'starter', label: 'Starter (4%)', agencyPercent: 4, adminPercent: 26, color: 'bg-slate-700 text-slate-200' },
@@ -106,12 +107,12 @@ export const Agents = () => {
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold">Agents & Agencies</h2>
+          <h2 className="text-2xl font-bold">Agents &amp; Agencies</h2>
           <p className="text-xs text-dark-400 mt-1">Tier-based coin sharing: Host gets 70% in coins, Agency gets 4% - 20%, Admin gets remainder</p>
         </div>
-        <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-2 px-3 py-2 bg-primary-600 rounded-lg text-sm">
+        <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-2 px-4 py-2 app-gradient-btn rounded-xl text-sm font-semibold self-start sm:self-auto">
           <UserPlus className="w-4 h-4" /> Create Agent
         </button>
       </div>
@@ -138,17 +139,15 @@ export const Agents = () => {
             </div>
             <div className="md:col-span-2">
               <label className="text-xs text-dark-400 mb-1 block">Agency Tier & Commission Split</label>
-              <select
+              <CustomSelect
                 value={form.tier}
-                onChange={(e) => setForm({ ...form, tier: e.target.value })}
-                className="w-full bg-dark-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-500 text-white"
-              >
-                {TIER_OPTIONS.map((t) => (
-                  <option key={t.tier} value={t.tier}>
-                    {t.label} — Host: 70% | Agency: {t.agencyPercent}% | Admin: {t.adminPercent}%
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setForm({ ...form, tier: v })}
+                options={TIER_OPTIONS.map((t) => ({
+                  value: t.tier,
+                  label: t.label,
+                  sublabel: `Host: 70% | Agency: ${t.agencyPercent}% | Admin: ${t.adminPercent}%`,
+                }))}
+              />
             </div>
           </div>
           {error && <div className="bg-red-600/20 border border-red-600/50 text-red-400 text-sm p-3 rounded-lg">{error}</div>}
@@ -160,68 +159,71 @@ export const Agents = () => {
       )}
 
       {loading ? <p className="text-dark-400">Loading...</p> : (
-        <div className="bg-dark-800 rounded-xl overflow-hidden">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-dark-700">
-                <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">UID</th>
-                <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Nickname</th>
-                <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Phone</th>
-                <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Level</th>
-                <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Created</th>
-                <th className="text-right px-4 py-3 text-xs text-dark-400 uppercase">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {agents.map((a: any) => (
-                <tr key={a._id} className="border-b border-dark-700/50">
-                  <td className="px-4 py-3 text-sm">{a.uid}</td>
-                  <td className="px-4 py-3 text-sm font-semibold">{a.nickname}</td>
-                  <td className="px-4 py-3 text-sm text-dark-400">{a.phone}</td>
-                  <td className="px-4 py-3 text-sm">{a.level}</td>
-                  <td className="px-4 py-3 text-sm text-dark-400">{new Date(a.createdAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-3 text-sm text-right">
-                    <button
-                      onClick={() => handleDeleteAgent(a)}
-                      disabled={deletingId === a._id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded bg-red-600/20 hover:bg-red-600 text-red-400 hover:text-white transition-colors disabled:opacity-50"
-                      title="Delete Agent"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>{deletingId === a._id ? 'Deleting...' : 'Delete'}</span>
-                    </button>
-                  </td>
+        <div className="glass-table-wrap">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="glass-table-head">
+                <tr className="border-b border-dark-700/60">
+                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">UID</th>
+                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Nickname</th>
+                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Phone</th>
+                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Level</th>
+                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Created</th>
+                  <th className="text-right px-4 py-3 text-xs text-dark-400 uppercase font-bold">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-dark-700/40">
+                {agents.map((a: any) => (
+                  <tr key={a._id} className="glass-table-row">
+                    <td className="px-4 py-3 text-sm font-mono">{a.uid}</td>
+                    <td className="px-4 py-3 text-sm font-semibold">{a.nickname}</td>
+                    <td className="px-4 py-3 text-sm text-dark-400">{a.phone}</td>
+                    <td className="px-4 py-3 text-sm">{a.level}</td>
+                    <td className="px-4 py-3 text-sm text-dark-400 whitespace-nowrap">{new Date(a.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-3 text-sm text-right">
+                      <button
+                        onClick={() => handleDeleteAgent(a)}
+                        disabled={deletingId === a._id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-red-600/20 hover:bg-red-600 text-red-400 hover:text-white transition-colors disabled:opacity-50"
+                        title="Delete Agent"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{deletingId === a._id ? 'Deleting...' : 'Delete'}</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {/* Agencies with join codes & tier management */}
       <div>
         <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-          <Users className="w-5 h-5" /> Agencies & Tiers
+          <Users className="w-5 h-5 text-primary-500" /> Agencies &amp; Tiers
         </h3>
         {loading ? null : agencies.length === 0 ? (
           <p className="text-dark-400 text-sm">No agencies yet</p>
         ) : (
-          <div className="bg-dark-800 rounded-xl overflow-hidden">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-dark-700">
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Name</th>
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Agent</th>
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Join Code</th>
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Members</th>
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Tier</th>
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Agency Cut</th>
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Admin Cut</th>
-                  <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase">Status</th>
-                  <th className="text-right px-4 py-3 text-xs text-dark-400 uppercase">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="glass-table-wrap">
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="glass-table-head">
+                  <tr className="border-b border-dark-700/60">
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Name</th>
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Agent</th>
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Join Code</th>
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Members</th>
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Tier</th>
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Agency Cut</th>
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Admin Cut</th>
+                    <th className="text-left px-4 py-3 text-xs text-dark-400 uppercase font-bold">Status</th>
+                    <th className="text-right px-4 py-3 text-xs text-dark-400 uppercase font-bold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-dark-700/40">
                 {agencies.map((a: any) => {
                   const currentTier = a.tier || 'starter';
                   const tierOption = TIER_OPTIONS.find((t) => t.tier === currentTier) || TIER_OPTIONS[0];
@@ -242,17 +244,17 @@ export const Agents = () => {
                       </td>
                       <td className="px-4 py-3 text-sm">{a.hosts?.length || 0}</td>
                       <td className="px-4 py-3 text-sm">
-                        <select
-                          value={currentTier}
-                          onChange={(e) => handleTierChange(a._id, e.target.value)}
-                          className="text-xs font-bold uppercase rounded px-2 py-1 bg-dark-700 border border-dark-600 text-white cursor-pointer hover:border-primary-500 focus:outline-none"
-                        >
-                          {TIER_OPTIONS.map((opt) => (
-                            <option key={opt.tier} value={opt.tier}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="min-w-[125px]">
+                          <CustomSelect
+                            size="sm"
+                            value={currentTier}
+                            onChange={(v) => handleTierChange(a._id, v)}
+                            options={TIER_OPTIONS.map((opt) => ({
+                              value: opt.tier,
+                              label: opt.label,
+                            }))}
+                          />
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-sm font-bold text-emerald-400">{agencyCut}%</td>
                       <td className="px-4 py-3 text-sm font-bold text-amber-400">{adminCut}%</td>
@@ -273,8 +275,9 @@ export const Agents = () => {
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

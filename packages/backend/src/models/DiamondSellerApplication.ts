@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type DiamondSellerApplicationStatus = 'pending' | 'approved' | 'rejected';
+export type DiamondSellerApplicationStatus = 'pending' | 'approved' | 'rejected' | 'revoked';
 
 export interface IDiamondSellerApplicationDocument extends Document {
   userId: Types.ObjectId;
@@ -29,7 +29,7 @@ const diamondSellerApplicationSchema = new Schema<IDiamondSellerApplicationDocum
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     status: {
       type: String,
-      enum: ['pending', 'approved', 'rejected'],
+      enum: ['pending', 'approved', 'rejected', 'revoked'],
       default: 'pending',
       index: true,
     },

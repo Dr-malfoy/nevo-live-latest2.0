@@ -25,19 +25,23 @@ export const walletController = {
 
   async transfer(req: Request, res: Response, next: NextFunction) {
     try {
-      const { agentId, targetId, identifier, userId, currency, amount } = req.body;
+      const { agentId, targetId, identifier, userId, currency, amount, reason, note, idempotencyKey } = req.body;
       const target = targetId || identifier || agentId || userId;
       if (!target || !currency || amount === undefined || amount === null) {
         res.status(400).json({ success: false, error: 'Target User ID/Agent ID, currency, and amount are required' });
         return;
       }
       const adminId = req.user?.userId || '';
+      res.locals.auditLogged = true;
       const result = await walletService.transferCurrency(
         adminId,
         String(target),
         currency as 'diamond' | 'coin',
         Number(amount),
-        req.ip
+        req.ip,
+        reason || note ? String(reason || note) : undefined,
+        String(req.headers['user-agent'] || '').slice(0, 300),
+        idempotencyKey ? String(idempotencyKey) : undefined
       );
       sendSuccess(res, result, 'Transfer completed successfully');
     } catch (error) {
@@ -47,20 +51,23 @@ export const walletController = {
 
   async deduct(req: Request, res: Response, next: NextFunction) {
     try {
-      const { agentId, targetId, identifier, userId, currency, amount, reason } = req.body;
+      const { agentId, targetId, identifier, userId, currency, amount, reason, idempotencyKey } = req.body;
       const target = targetId || identifier || agentId || userId;
       if (!target || !currency || amount === undefined || amount === null) {
         res.status(400).json({ success: false, error: 'Target User ID/Agent ID, currency, and amount are required' });
         return;
       }
       const adminId = req.user?.userId || '';
+      res.locals.auditLogged = true;
       const result = await walletService.deductCurrency(
         adminId,
         String(target),
         currency as 'diamond' | 'coin',
         Number(amount),
         reason ? String(reason) : undefined,
-        req.ip
+        req.ip,
+        String(req.headers['user-agent'] || '').slice(0, 300),
+        idempotencyKey ? String(idempotencyKey) : undefined
       );
       sendSuccess(res, result, 'Deduction completed successfully');
     } catch (error) {

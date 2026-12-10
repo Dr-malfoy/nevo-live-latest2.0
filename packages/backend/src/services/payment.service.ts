@@ -8,6 +8,7 @@ import {
 import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
 import { auditService } from './audit.service';
+import { monitorService } from './monitor.service';
 import { calculateWealthLevel } from '../utils/userLevels';
 import { getIO } from '../socket';
 
@@ -181,7 +182,7 @@ export const paymentService = {
   },
 
   // Shared: credit a confirmed recharge to the user + commission to the agent
-  async creditRecharge(order: any, creditedBy: string) {
+  async creditRecharge(order: any, creditedBy: string, ip?: string) {
     const config = await PaymentConfig.getConfig() as any;
 
     const user = await User.findById(order.userId);
@@ -189,6 +190,7 @@ export const paymentService = {
 
     const unitCount = order.diamonds > 0 ? order.diamonds : (order.coins || 0);
     const currency = order.diamonds > 0 ? 'diamond' : 'coin';
+    const balanceBefore = currency === 'diamond' ? Number(user.diamonds || 0) : Number(user.coins || 0);
 
     // Verify inventory only for real agents / diamond sellers (not platform official agent)
     let agent: any = null;
@@ -269,7 +271,26 @@ export const paymentService = {
       'PurchaseOrder',
       order._id.toString(),
       { amountBdt: order.amountBdt, unitCount, currency },
+      ip
     );
+
+    if (creditedBy !== 'agent') {
+      const balanceAfter = currency === 'diamond' ? Number(user.diamonds || 0) : Number(user.coins || 0);
+      await monitorService.recordGrant({
+        adminId: creditedBy,
+        receiverId: String(user._id),
+        receiverUid: user.uid,
+        receiverName: user.nickname,
+        currency: currency as 'diamond' | 'coin',
+        amount: unitCount,
+        reason: `Order confirmed (${order.paymentMethod}, ৳${order.amountBdt})`,
+        source: 'order_confirm',
+        referenceId: order._id.toString(),
+        balanceBefore,
+        balanceAfter,
+        ip,
+      });
+    }
 
     await notificationService.createNotification({
       userId: order.userId.toString(),
@@ -635,12 +656,12 @@ export const paymentService = {
   },
 
   // Admin override — confirm any pending order
-  async confirmOrder(orderId: string) {
+  async confirmOrder(orderId: string, adminId?: string, ip?: string) {
     const order = await PurchaseOrder.findById(orderId);
     if (!order) throw new AppError('Order not found', 404);
     if (order.status !== 'pending') throw new AppError('Order is not pending', 400);
 
-    return this.creditRecharge(order, 'admin');
+    return this.creditRecharge(order, adminId || 'admin', ip);
   },
 
   // Admin override — reject any pending order
@@ -1067,13 +1088,15 @@ export const paymentService = {
     return { data, total };
   },
 
-  async approveAgentOrder(orderId: string) {
+  async approveAgentOrder(orderId: string, adminId?: string, ip?: string) {
     const order = await AgentPurchaseOrder.findById(orderId);
     if (!order) throw new AppError('Order not found', 404);
     if (order.status !== 'pending') throw new AppError('Order is not pending', 400);
 
     const agent = await User.findById(order.agentId);
     if (!agent) throw new AppError('Agent not found', 404);
+
+    const balanceBefore = order.currency === 'diamond' ? Number(agent.diamonds || 0) : Number(agent.coins || 0);
 
     // Credit the agent's balance & auto-grant VIP badge on diamond purchase
     if (order.currency === 'diamond') {
@@ -1093,6 +1116,22 @@ export const paymentService = {
       agent.coins += order.amount;
     }
     await agent.save();
+    const balanceAfter = order.currency === 'diamond' ? Number(agent.diamonds || 0) : Number(agent.coins || 0);
+
+    await monitorService.recordGrant({
+      adminId,
+      receiverId: String(agent._id),
+      receiverUid: agent.uid,
+      receiverName: agent.nickname,
+      currency: order.currency as 'diamond' | 'coin',
+      amount: order.amount,
+      reason: `Agent order confirmed (${order.paymentMethod}, ৳${order.amountBdt})`,
+      source: 'agent_order_confirm',
+      referenceId: order._id.toString(),
+      balanceBefore,
+      balanceAfter,
+      ip,
+    });
 
     await Transaction.create({
       userId: order.agentId,

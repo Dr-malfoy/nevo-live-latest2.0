@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { verificationController } from '../controllers/verification.controller';
 import { authenticate } from '../middleware/auth';
-import { requireAdmin } from '../middleware/roleGuard';
+import { requirePermission } from '../middleware/adminRbac';
+import { adminAuditMiddleware } from '../middleware/adminAudit';
 import { validate } from '../middleware/validate';
 import { submitVerificationSchema, verifyFaceSchema, submitNidSchema } from '@bogolive/shared';
 
@@ -14,8 +15,8 @@ router.post('/nid', authenticate, validate(submitNidSchema), verificationControl
 router.post('/submit', authenticate, validate(submitVerificationSchema), verificationController.submit);
 
 // Admin routes
-router.get('/', authenticate, requireAdmin, verificationController.getAll);
-router.put('/:id/approve', authenticate, requireAdmin, verificationController.approve);
-router.put('/:id/reject', authenticate, requireAdmin, verificationController.reject);
+router.get('/', authenticate, requirePermission('verification'), verificationController.getAll);
+router.put('/:id/approve', authenticate, requirePermission('verification'), adminAuditMiddleware, verificationController.approve);
+router.put('/:id/reject', authenticate, requirePermission('verification'), adminAuditMiddleware, verificationController.reject);
 
 export default router;

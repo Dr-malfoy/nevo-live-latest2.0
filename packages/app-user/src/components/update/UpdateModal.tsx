@@ -14,8 +14,10 @@ export const UpdateModal = () => {
     status,
     progress,
     errorMessage,
+    currentVersionCode,
     currentVersionName,
     isForceRequired,
+    checkForUpdate,
     startUpdate,
     cancelDownload,
     openPermissionSettings,
@@ -23,15 +25,22 @@ export const UpdateModal = () => {
     dismissModal,
   } = useAppUpdateStore();
 
-  if (Capacitor.getPlatform() !== 'android' || !modalOpen || !latest) {
+  const isAndroid = Capacitor.getPlatform() === 'android';
+  const hasNewer = Boolean(latest && currentVersionCode > 0 && latest.versionCode > currentVersionCode);
+  const forced = hasNewer && isForceRequired();
+
+  if (!isAndroid || !latest || (!forced && !modalOpen)) {
     return null;
   }
 
-  const forced = isForceRequired();
-  const isBusy = status === 'downloading' || status === 'verifying' || status === 'installing';
+  const isBusy = status === 'checking' || status === 'downloading' || status === 'verifying' || status === 'installing';
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div
+      className={`fixed inset-0 z-[9999] flex items-center justify-center p-4 ${
+        forced ? 'bg-gray-950/95' : 'bg-black/70 backdrop-blur-sm'
+      }`}
+    >
       <div className="w-full max-w-sm rounded-2xl bg-white text-gray-900 shadow-2xl overflow-hidden border border-gray-100">
         <div className="relative bg-gradient-to-r from-[#FF3B5C] to-[#FF6A88] px-5 py-4 text-white">
           {!forced && !isBusy && (
@@ -133,6 +142,17 @@ export const UpdateModal = () => {
           )}
 
           <div className="flex items-center gap-2.5 pt-1">
+            {status === 'checking' && (
+              <button
+                type="button"
+                disabled
+                className="w-full py-2.5 rounded-xl bg-gray-100 text-sm font-semibold text-gray-500 flex items-center justify-center gap-2"
+              >
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Checking update...
+              </button>
+            )}
+
             {status === 'available' && (
               <>
                 {!forced && (
@@ -154,14 +174,25 @@ export const UpdateModal = () => {
               </>
             )}
 
-            {status === 'downloading' && !forced && (
-              <button
-                type="button"
-                onClick={() => cancelDownload()}
-                className="w-full py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
+            {status === 'downloading' && (
+              forced ? (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-2.5 rounded-xl bg-gray-100 text-sm font-semibold text-gray-500 flex items-center justify-center gap-2"
+                >
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Downloading... {progress.percent}%
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => cancelDownload()}
+                  className="w-full py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+              )
             )}
 
             {status === 'verifying' && (
@@ -239,7 +270,7 @@ export const UpdateModal = () => {
                 )}
                 <button
                   type="button"
-                  onClick={() => startUpdate()}
+                  onClick={() => checkForUpdate({ force: true, silent: false, openModalIfAvailable: true })}
                   className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#FF3B5C] to-[#FF6A88] text-sm font-semibold text-white shadow-md"
                 >
                   Retry

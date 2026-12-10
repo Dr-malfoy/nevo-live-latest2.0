@@ -34,7 +34,7 @@ function touchPresence(userId: string, deviceId?: string): void {
   referralService.onUserLogin(userId, deviceId).catch(() => {});
 }
 
-export const authenticate = (req: Request, res: Response, next: NextFunction): void => {
+export const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -44,15 +44,43 @@ export const authenticate = (req: Request, res: Response, next: NextFunction): v
 
   const token = authHeader.split(' ')[1];
 
+  let decoded: JwtPayload;
   try {
-    const decoded = verifyToken(token);
-    req.user = decoded;
-    const deviceId = (req.headers['x-device-id'] || '') as string;
-    touchPresence(decoded.userId, deviceId);
-    next();
+    decoded = verifyToken(token);
   } catch (error) {
     sendError(res, 'Invalid or expired token', 401);
+    return;
   }
+
+  try {
+    const account = await User.findById(decoded.userId)
+      .select('isBanned isDeleted tokenValidAfter')
+      .lean();
+
+    if (!account || (account as any).isDeleted) {
+      sendError(res, 'Account no longer exists', 401);
+      return;
+    }
+
+    if (account.isBanned) {
+      sendError(res, 'Account is banned', 403);
+      return;
+    }
+
+    const validAfter = (account as any).tokenValidAfter;
+    if (validAfter && decoded.iat && decoded.iat * 1000 < new Date(validAfter).getTime() - 1000) {
+      sendError(res, 'Session expired. Please log in again.', 401);
+      return;
+    }
+  } catch (dbErr) {
+    next(dbErr);
+    return;
+  }
+
+  req.user = decoded;
+  const deviceId = (req.headers['x-device-id'] || '') as string;
+  touchPresence(decoded.userId, deviceId);
+  next();
 };
 
 export const optionalAuth = (req: Request, res: Response, next: NextFunction): void => {

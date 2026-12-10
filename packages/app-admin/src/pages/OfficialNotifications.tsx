@@ -77,11 +77,11 @@ export const OfficialNotifications = () => {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <h2 className="text-2xl font-bold">Official Notifications</h2>
         <button
           onClick={() => { resetForm(); setShowForm(!showForm); }}
-          className="flex items-center gap-2 px-3 py-2 bg-primary-600 rounded-lg text-sm"
+          className="flex items-center gap-2 px-4 py-2 app-gradient-btn rounded-xl text-sm font-semibold self-start sm:self-auto"
         >
           {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
           {showForm ? 'Cancel' : 'Add Notification'}
@@ -142,7 +142,7 @@ export const OfficialNotifications = () => {
                     <span className="text-[10px] bg-dark-700 px-1.5 py-0.5 rounded text-dark-400">disabled</span>
                   )}
                 </div>
-                <p className="text-xs text-white/70 mt-0.5 line-clamp-2">{n.message}</p>
+                <p className="text-xs text-dark-300 mt-0.5 line-clamp-2">{n.message}</p>
                 <p className="text-[10px] text-dark-500 mt-1">{fmt(n.createdAt)}</p>
               </div>
               <div className="flex gap-1 shrink-0">

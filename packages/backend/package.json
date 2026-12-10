@@ -8,7 +8,9 @@
     "start": "node dist/index.js",
     "seed": "tsx src/seed.ts",
     "migrate": "tsx src/scripts/migrateRoles.ts",
+    "migrate:admin-settings": "tsx src/scripts/migrateAdminSettings.ts",
     "migrate:cloudinary": "tsx src/scripts/migrateLocalUploadsToCloudinary.ts",
+    "test:rbac": "tsx --test --test-force-exit src/tests/adminRbac.test.ts",
     "backfill:codes": "tsx src/scripts/backfillAgencyCodes.ts"
   },
   "dependencies": {

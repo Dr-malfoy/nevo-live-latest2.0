@@ -181,10 +181,26 @@ public class ApkUpdaterPlugin extends Plugin {
             HttpURLConnection conn = null;
             try {
                 File apksDir = getApksDir();
-                deleteStaleApks(apksDir, partName);
-
                 File partFile = new File(apksDir, partName);
                 File finalFile = new File(apksDir, fileName);
+
+                // Reuse already-downloaded APK if present and SHA-256 matches
+                if (finalFile.exists() && finalFile.length() > 0 && !expectedSha256.isEmpty()) {
+                    String existingSha = computeSha256(finalFile);
+                    if (expectedSha256.equals(existingSha)) {
+                        long len = finalFile.length();
+                        emitProgress(100, len, len);
+                        JSObject res = new JSObject();
+                        res.put("fileName", fileName);
+                        res.put("filePath", finalFile.getAbsolutePath());
+                        res.put("sha256", existingSha);
+                        res.put("size", len);
+                        call.resolve(res);
+                        return;
+                    }
+                }
+
+                deleteStaleApks(apksDir, partName);
                 long existingBytes = partFile.exists() ? partFile.length() : 0L;
 
                 conn = openConnectionWithRedirects(urlStr.trim(), existingBytes);

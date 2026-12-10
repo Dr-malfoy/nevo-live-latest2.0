@@ -55,13 +55,13 @@ export const Reports = () => {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-bold">Reports</h2>
-        <div className="flex items-center gap-2">
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="bg-dark-700 rounded-lg px-3 py-2 text-sm" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+        <h2 className="text-2xl font-bold">Reports &amp; Analytics</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="glass-panel rounded-xl px-3 py-2 text-sm text-dark-100" />
           <span className="text-dark-400 text-sm">to</span>
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="bg-dark-700 rounded-lg px-3 py-2 text-sm" />
-          <button onClick={handleExport} className="flex items-center gap-2 px-3 py-2 bg-primary-600 rounded-lg text-sm">
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="glass-panel rounded-xl px-3 py-2 text-sm text-dark-100" />
+          <button onClick={handleExport} className="flex items-center gap-2 px-3.5 py-2 app-gradient-btn rounded-xl text-sm font-semibold">
             <Download className="w-4 h-4" /> CSV
           </button>
         </div>
@@ -69,26 +69,26 @@ export const Reports = () => {
 
       {loading ? <p className="text-dark-400">Loading...</p> : (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
             {stats.map((s) => (
-              <div key={s.label} className="bg-dark-800 rounded-xl p-4">
-                <p className="text-2xl font-bold">{s.value ?? '...'}</p>
-                <p className="text-xs text-dark-400">{s.label}</p>
+              <div key={s.label} className="glass-panel rounded-2xl p-4 sm:p-5">
+                <p className="text-2xl font-extrabold text-dark-100">{s.value ?? '...'}</p>
+                <p className="text-xs text-dark-400 mt-1">{s.label}</p>
               </div>
             ))}
           </div>
 
-          <div className="bg-dark-800 rounded-xl p-6">
-            <h3 className="font-medium mb-4">Daily Transaction Volume</h3>
+          <div className="glass-panel rounded-2xl p-5 sm:p-6">
+            <h3 className="font-bold mb-4 text-dark-100">Daily Transaction Volume</h3>
             {daily.length === 0 ? <p className="text-dark-400 text-sm">No data for this range</p> : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {daily.map((d: any) => (
                   <div key={d.date} className="flex items-center gap-3">
-                    <span className="text-xs text-dark-400 w-24 flex-shrink-0">{d.date}</span>
-                    <div className="flex-1 bg-dark-700 rounded h-6 overflow-hidden">
-                      <div className="bg-primary-600 h-full rounded" style={{ width: `${Math.max((d.total / maxTotal) * 100, 2)}%` }} />
+                    <span className="text-xs text-dark-400 w-24 flex-shrink-0 font-mono">{d.date}</span>
+                    <div className="flex-1 bg-dark-700/60 rounded-full h-5 overflow-hidden">
+                      <div className="bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.max((d.total / maxTotal) * 100, 2)}%` }} />
                     </div>
-                    <span className="text-xs text-dark-400 w-20 text-right">{d.total?.toLocaleString()}</span>
+                    <span className="text-xs text-dark-300 font-mono font-semibold w-20 text-right">{d.total?.toLocaleString()}</span>
                   </div>
                 ))}
               </div>

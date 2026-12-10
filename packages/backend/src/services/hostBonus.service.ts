@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { User, LiveStream, Transaction, HostBonusCycle, IHostBonusCycleDocument, IHostBonusCycleDailyStat } from '../models';
 import { notificationService } from './notification.service';
+import { monitorService } from './monitor.service';
 import { AppError } from '../middleware/errorHandler';
 
 export const HOST_BONUS_RULES = {
@@ -455,15 +456,40 @@ export const hostBonusService = {
   /**
    * Admin: Force recalculate or settle a cycle
    */
-  async adminForceSettle(cycleId: string) {
+  async adminForceSettle(cycleId: string, adminId?: string, ip?: string) {
     const cycle = await HostBonusCycle.findById(cycleId);
     if (!cycle) throw new AppError('Cycle not found', 404);
 
-    if (cycle.status === 'active') {
-      return await this.settleAndAdvanceCycle(cycle);
-    } else {
-      return await this.recalculateCycle(cycle);
+    const wasAwarded = Boolean(cycle.bonusAwarded);
+    const userBefore = adminId ? await User.findById(cycle.userId).select('uid nickname diamonds').lean() : null;
+
+    const result =
+      cycle.status === 'active'
+        ? await this.settleAndAdvanceCycle(cycle)
+        : await this.recalculateCycle(cycle);
+
+    if (adminId && !wasAwarded) {
+      const updatedCycle = await HostBonusCycle.findById(cycleId).lean();
+      if (updatedCycle?.bonusAwarded) {
+        const userAfter = await User.findById(cycle.userId).select('uid nickname diamonds').lean();
+        await monitorService.recordGrant({
+          adminId,
+          receiverId: String(cycle.userId),
+          receiverUid: userAfter?.uid || userBefore?.uid || '',
+          receiverName: userAfter?.nickname || userBefore?.nickname || 'Host',
+          currency: 'diamond',
+          amount: updatedCycle.bonusDiamonds,
+          reason: `Host bonus settled (${updatedCycle.hostType} Cycle #${updatedCycle.cycleNumber})`,
+          source: 'host_bonus',
+          referenceId: String(cycle._id),
+          balanceBefore: Number(userBefore?.diamonds || 0),
+          balanceAfter: Number(userAfter?.diamonds || 0),
+          ip,
+        });
+      }
     }
+
+    return result;
   },
 };
 

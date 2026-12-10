@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { aviatorController } from '../controllers/aviator.controller';
 import { authenticate } from '../middleware/auth';
-import { requireAdmin } from '../middleware/roleGuard';
+import { requirePermission } from '../middleware/adminRbac';
 
 const router = Router();
 
@@ -12,6 +12,6 @@ router.get('/history', authenticate, aviatorController.getMyHistory);
 router.get('/rounds', aviatorController.getRecentRounds);
 
 // Admin — game stats
-router.get('/stats', authenticate, requireAdmin, aviatorController.getStats);
+router.get('/stats', authenticate, requirePermission('dashboard'), aviatorController.getStats);
 
 export default router;

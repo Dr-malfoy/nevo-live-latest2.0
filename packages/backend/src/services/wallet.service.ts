@@ -1,9 +1,43 @@
 import mongoose from 'mongoose';
-import { PlatformWallet, User, Transaction } from '../models';
+import { PlatformWallet, User, Transaction, CoinDiamondGrantLog } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
 import { auditService } from './audit.service';
+import { monitorService } from './monitor.service';
 import { calculateWealthLevel } from '../utils/userLevels';
+
+export const MAX_ADMIN_WALLET_AMOUNT = 1_000_000_000;
+
+// In-flight idempotency guard to prevent rapid concurrent double-submits
+const inFlightIdempotencyKeys = new Set<string>();
+
+export function validateAdminWalletAmount(rawAmount: unknown): number {
+  const num = Number(rawAmount);
+  if (!Number.isFinite(num) || !Number.isInteger(num) || num <= 0) {
+    throw new AppError('Amount must be a positive whole number', 400);
+  }
+  if (num > MAX_ADMIN_WALLET_AMOUNT) {
+    throw new AppError(
+      `Amount cannot exceed ${MAX_ADMIN_WALLET_AMOUNT.toLocaleString()} in a single operation`,
+      400
+    );
+  }
+  return num;
+}
+
+async function claimIdempotencyKey(rawKey?: string): Promise<string | undefined> {
+  const key = rawKey ? String(rawKey).trim().slice(0, 120) : '';
+  if (!key) return undefined;
+  if (inFlightIdempotencyKeys.has(key)) {
+    throw new AppError('Duplicate request already in progress', 409);
+  }
+  const existing = await CoinDiamondGrantLog.exists({ idempotencyKey: key });
+  if (existing) {
+    throw new AppError('This transaction has already been processed (duplicate submit blocked)', 409);
+  }
+  inFlightIdempotencyKeys.add(key);
+  return key;
+}
 
 async function resolveTargetUser(identifier: string, selectFields?: string) {
   const cleanId = identifier ? String(identifier).trim() : '';
@@ -50,133 +84,174 @@ export const walletService = {
     targetIdentifier: string,
     currency: 'diamond' | 'coin',
     amount: number,
-    ip?: string
+    ip?: string,
+    reason?: string,
+    userAgent?: string,
+    idempotencyKey?: string
   ) {
-    if (!amount || isNaN(amount) || amount <= 0) {
-      throw new AppError('Amount must be a positive number', 400);
-    }
+    const numAmount = validateAdminWalletAmount(amount);
 
     if (currency !== 'diamond' && currency !== 'coin') {
       throw new AppError('Currency must be diamond or coin', 400);
     }
 
-    let target: any = await resolveTargetUser(targetIdentifier);
-    if (!target) {
-      throw new AppError('Recipient user/agent not found', 404);
-    }
-
-    // Platform wallet inventory tracking
-    let wallet: any = null;
+    const claimedKey = await claimIdempotencyKey(idempotencyKey);
     try {
-      wallet = await PlatformWallet.getWallet();
-      const field = currency === 'diamond' ? 'diamonds' : 'coins';
-      if (wallet && wallet[field] && wallet[field] >= amount) {
-        await PlatformWallet.findByIdAndUpdate(wallet._id, { $inc: { [field]: -amount } });
-        wallet[field] -= amount;
+      let target: any = await resolveTargetUser(targetIdentifier);
+      if (!target) {
+        throw new AppError('Recipient user/agent not found', 404);
       }
-    } catch (walletErr) {
-      console.warn('[WalletService] Platform wallet balance update warning:', walletErr);
-    }
 
-    // Credit target user balance (works for users, agents, hosts, etc.)
-    let updateQuery: any = {};
-    if (currency === 'diamond') {
-      const currentWealthExp = target.wealthExp || 0;
-      const newWealthExp = currentWealthExp + amount;
-      const wealthInfo = calculateWealthLevel(newWealthExp, target.wealthLevel);
-      const newWealthLevel = Math.max(target.wealthLevel || 1, wealthInfo.level);
+      const balanceField = currency === 'diamond' ? 'diamonds' : 'coins';
+      const balanceBefore = Number(target[balanceField] || 0);
+      const cleanReason = reason ? String(reason).trim().slice(0, 500) : '';
 
-      const setObj: any = {
-        wealthLevel: newWealthLevel,
-        hasPurchasedDiamonds: true,
-        isVip: true,
-      };
+      // Platform wallet inventory tracking
+      let wallet: any = null;
+      try {
+        wallet = await PlatformWallet.getWallet();
+        const field = currency === 'diamond' ? 'diamonds' : 'coins';
+        if (wallet && wallet[field] && wallet[field] >= numAmount) {
+          await PlatformWallet.findByIdAndUpdate(wallet._id, { $inc: { [field]: -numAmount } });
+          wallet[field] -= numAmount;
+        }
+      } catch (walletErr) {
+        console.warn('[WalletService] Platform wallet balance update warning:', walletErr);
+      }
 
-      if (!target.noble || !target.noble.type) {
-        setObj.noble = {
-          type: 'diamond',
-          expiry: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+      // Credit target user balance atomically
+      let updateQuery: any = {};
+      if (currency === 'diamond') {
+        const currentWealthExp = target.wealthExp || 0;
+        const newWealthExp = currentWealthExp + numAmount;
+        const wealthInfo = calculateWealthLevel(newWealthExp, target.wealthLevel);
+        const newWealthLevel = Math.max(target.wealthLevel || 1, wealthInfo.level);
+
+        const setObj: any = {
+          wealthLevel: newWealthLevel,
+          hasPurchasedDiamonds: true,
+          isVip: true,
+        };
+
+        if (!target.noble || !target.noble.type) {
+          setObj.noble = {
+            type: 'diamond',
+            expiry: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+          };
+        }
+
+        updateQuery = {
+          $inc: { diamonds: numAmount, wealthExp: numAmount },
+          $set: setObj,
+        };
+      } else {
+        updateQuery = {
+          $inc: { coins: numAmount },
         };
       }
 
-      updateQuery = {
-        $inc: { diamonds: amount, wealthExp: amount },
-        $set: setObj,
-      };
-    } else {
-      updateQuery = {
-        $inc: { coins: amount },
-      };
-    }
+      const updated = await User.findByIdAndUpdate(target._id, updateQuery, { new: true });
+      if (updated) {
+        target = updated;
+      }
+      const balanceAfter = Number(target[balanceField] || 0);
 
-    const updated = await User.findByIdAndUpdate(target._id, updateQuery, { new: true });
-    if (updated) {
-      target = updated;
-    }
+      // Create transaction record
+      let createdTxId = '';
+      try {
+        const tx = await Transaction.create({
+          userId: target._id,
+          type: 'transfer',
+          amount: numAmount,
+          currency,
+          status: 'completed',
+          description: cleanReason
+            ? `Transfer from admin (${currency}): ${cleanReason}`
+            : `Transfer from admin (${currency})`,
+        });
+        createdTxId = String(tx._id);
+      } catch (txErr) {
+        console.warn('[WalletService] Failed to record transaction:', txErr);
+      }
 
-    // Create transaction record
-    try {
-      await Transaction.create({
-        userId: target._id,
-        type: 'transfer',
-        amount,
+      // Append-only Monitor Grant Log (recorded atomically in the same server credit flow)
+      await monitorService.recordGrant({
+        adminId,
+        receiverId: String(target._id),
+        receiverUid: target.uid,
+        receiverName: target.nickname,
+        action: 'give',
         currency,
-        status: 'completed',
-        description: `Transfer from admin (${currency})`,
+        amount: numAmount,
+        reason: cleanReason,
+        source: 'direct_transfer',
+        referenceId: createdTxId,
+        idempotencyKey: claimedKey,
+        balanceBefore,
+        balanceAfter,
+        ip,
       });
-    } catch (txErr) {
-      console.warn('[WalletService] Failed to record transaction:', txErr);
+
+      // Audit log
+      await auditService.logRichAudit({
+        actorId: adminId,
+        module: 'wallet',
+        action: 'wallet_transfer',
+        targetType: 'User',
+        targetId: String(target._id),
+        before: { [balanceField]: balanceBefore },
+        after: { [balanceField]: balanceAfter },
+        details: {
+          currency,
+          amount: numAmount,
+          reason: cleanReason || undefined,
+          targetUid: target.uid,
+          targetNickname: target.nickname,
+          targetRole: target.role,
+        },
+        method: 'POST',
+        path: '/api/admin/wallet/transfer',
+        statusCode: 200,
+        ip,
+        userAgent,
+      });
+
+      // Notification to recipient
+      await notificationService.createNotification(
+        String(target._id),
+        'recharge',
+        'Wallet credited',
+        `${numAmount.toLocaleString()} ${currency} transferred to your wallet by admin`,
+        { currency, amount: numAmount }
+      );
+
+      // Real-time socket balance update to recipient
+      try {
+        const { getIO } = await import('../socket');
+        getIO()?.to(`user:${target._id}`).emit('balance:update', {
+          diamonds: target.diamonds,
+          coins: target.coins,
+          wealthExp: target.wealthExp,
+          wealthLevel: target.wealthLevel,
+        });
+      } catch {}
+
+      return {
+        wallet: wallet ? (typeof wallet.toObject === 'function' ? wallet.toObject() : wallet) : { diamonds: 0, coins: 0 },
+        recipient: {
+          _id: target._id,
+          uid: target.uid,
+          nickname: target.nickname,
+          avatar: target.avatar,
+          role: target.role,
+          diamonds: target.diamonds,
+          coins: target.coins,
+        },
+        agentBalance: { diamonds: target.diamonds, coins: target.coins },
+      };
+    } finally {
+      if (claimedKey) inFlightIdempotencyKeys.delete(claimedKey);
     }
-
-    // Audit log
-    await auditService.logAudit(
-      adminId,
-      'wallet_transfer',
-      'User',
-      String(target._id),
-      {
-        currency,
-        amount,
-        targetUid: target.uid,
-        targetNickname: target.nickname,
-        targetRole: target.role,
-      },
-      ip
-    );
-
-    // Notification to recipient
-    await notificationService.createNotification(
-      String(target._id),
-      'recharge',
-      'Wallet credited',
-      `${amount.toLocaleString()} ${currency} transferred to your wallet by admin`,
-      { currency, amount }
-    );
-
-    // Real-time socket balance update to recipient
-    try {
-      const { getIO } = await import('../socket');
-      getIO()?.to(`user:${target._id}`).emit('balance:update', {
-        diamonds: target.diamonds,
-        coins: target.coins,
-        wealthExp: target.wealthExp,
-        wealthLevel: target.wealthLevel,
-      });
-    } catch {}
-
-    return {
-      wallet: wallet ? (typeof wallet.toObject === 'function' ? wallet.toObject() : wallet) : { diamonds: 0, coins: 0 },
-      recipient: {
-        _id: target._id,
-        uid: target.uid,
-        nickname: target.nickname,
-        avatar: target.avatar,
-        role: target.role,
-        diamonds: target.diamonds,
-        coins: target.coins,
-      },
-      agentBalance: { diamonds: target.diamonds, coins: target.coins },
-    };
   },
 
   // Alias for backward compatibility
@@ -190,106 +265,140 @@ export const walletService = {
     currency: 'diamond' | 'coin',
     amount: number,
     reason?: string,
-    ip?: string
+    ip?: string,
+    userAgent?: string,
+    idempotencyKey?: string
   ) {
-    const numAmount = Math.floor(Number(amount));
-    if (!Number.isFinite(numAmount) || numAmount <= 0) {
-      throw new AppError('Amount must be a positive integer', 400);
-    }
+    const numAmount = validateAdminWalletAmount(amount);
 
     if (currency !== 'diamond' && currency !== 'coin') {
       throw new AppError('Currency must be diamond or coin', 400);
     }
 
-    const target: any = await resolveTargetUser(targetIdentifier);
-    if (!target) {
-      throw new AppError('Target user/agent not found', 404);
-    }
-
-    const field = currency === 'diamond' ? 'diamonds' : 'coins';
-    const updated = await User.findOneAndUpdate(
-      { _id: target._id, [field]: { $gte: numAmount } },
-      { $inc: { [field]: -numAmount } },
-      { new: true }
-    );
-
-    if (!updated) {
-      throw new AppError(
-        `Insufficient ${currency} balance. User currently has ${(target[field] || 0).toLocaleString()} ${currency}s.`,
-        400
-      );
-    }
-
-    const cleanReason = reason ? String(reason).trim() : '';
-    const description = cleanReason
-      ? `Deducted by admin (${currency}): ${cleanReason}`
-      : `Deducted by admin (${currency})`;
-
+    const claimedKey = await claimIdempotencyKey(idempotencyKey);
     try {
-      await Transaction.create({
-        userId: updated._id,
-        type: 'transfer',
-        amount: -numAmount,
-        currency,
-        status: 'completed',
-        description,
-      });
-    } catch (txErr) {
-      console.warn('[WalletService] Failed to record deduct transaction:', txErr);
-    }
+      const target: any = await resolveTargetUser(targetIdentifier);
+      if (!target) {
+        throw new AppError('Target user/agent not found', 404);
+      }
 
-    await auditService.logAudit(
-      adminId,
-      'wallet_deduct',
-      'User',
-      String(updated._id),
-      {
+      const field = currency === 'diamond' ? 'diamonds' : 'coins';
+      const balanceBefore = Number(target[field] || 0);
+      const updated = await User.findOneAndUpdate(
+        { _id: target._id, [field]: { $gte: numAmount } },
+        { $inc: { [field]: -numAmount } },
+        { new: true }
+      );
+
+      if (!updated) {
+        throw new AppError(
+          `Insufficient ${currency} balance. User currently has ${balanceBefore.toLocaleString()} ${currency}s.`,
+          400
+        );
+      }
+
+      const balanceAfter = Number(updated[field] || 0);
+      const cleanReason = reason ? String(reason).trim().slice(0, 500) : '';
+      const description = cleanReason
+        ? `Deducted by admin (${currency}): ${cleanReason}`
+        : `Deducted by admin (${currency})`;
+
+      let createdTxId = '';
+      try {
+        const tx = await Transaction.create({
+          userId: updated._id,
+          type: 'transfer',
+          amount: -numAmount,
+          currency,
+          status: 'completed',
+          description,
+        });
+        createdTxId = String(tx._id);
+      } catch (txErr) {
+        console.warn('[WalletService] Failed to record deduct transaction:', txErr);
+      }
+
+      // Append-only Monitor Log (action: 'deduct') recorded in the same flow as the balance change
+      await monitorService.recordGrant({
+        adminId,
+        receiverId: String(updated._id),
+        receiverUid: updated.uid,
+        receiverName: updated.nickname,
+        action: 'deduct',
         currency,
         amount: numAmount,
-        reason: cleanReason || undefined,
-        targetUid: updated.uid,
-        targetNickname: updated.nickname,
-        targetRole: updated.role,
-      },
-      ip
-    );
-
-    await notificationService.createNotification(
-      String(updated._id),
-      'system',
-      'Wallet debited',
-      `${numAmount.toLocaleString()} ${currency} deducted from your wallet by admin${cleanReason ? ` (${cleanReason})` : ''}`,
-      { currency, amount: numAmount, reason: cleanReason || undefined }
-    );
-
-    try {
-      const { getIO } = await import('../socket');
-      getIO()?.to(`user:${updated._id}`).emit('balance:update', {
-        diamonds: updated.diamonds,
-        coins: updated.coins,
-        wealthExp: updated.wealthExp,
-        wealthLevel: updated.wealthLevel,
+        reason: cleanReason,
+        source: 'direct_transfer',
+        referenceId: createdTxId,
+        idempotencyKey: claimedKey,
+        balanceBefore,
+        balanceAfter,
+        ip,
       });
-    } catch {}
 
-    let wallet: any = null;
-    try {
-      wallet = await PlatformWallet.getWallet();
-    } catch {}
+      // Rich Audit Log
+      await auditService.logRichAudit({
+        actorId: adminId,
+        module: 'wallet',
+        action: 'wallet_deduct',
+        targetType: 'User',
+        targetId: String(updated._id),
+        before: { [field]: balanceBefore },
+        after: { [field]: balanceAfter },
+        details: {
+          currency,
+          amount: numAmount,
+          reason: cleanReason || undefined,
+          targetUid: updated.uid,
+          targetNickname: updated.nickname,
+          targetRole: updated.role,
+        },
+        method: 'POST',
+        path: '/api/admin/wallet/deduct',
+        statusCode: 200,
+        ip,
+        userAgent,
+      });
 
-    return {
-      wallet: wallet ? (typeof wallet.toObject === 'function' ? wallet.toObject() : wallet) : { diamonds: 0, coins: 0 },
-      recipient: {
-        _id: updated._id,
-        uid: updated.uid,
-        nickname: updated.nickname,
-        avatar: updated.avatar,
-        role: updated.role,
-        diamonds: updated.diamonds,
-        coins: updated.coins,
-      },
-      agentBalance: { diamonds: updated.diamonds, coins: updated.coins },
-    };
+      await notificationService.createNotification(
+        String(updated._id),
+        'system',
+        'Wallet debited',
+        `${numAmount.toLocaleString()} ${currency} deducted from your wallet by admin${cleanReason ? ` (${cleanReason})` : ''}`,
+        { currency, amount: numAmount, reason: cleanReason || undefined }
+      );
+
+      try {
+        const { getIO } = await import('../socket');
+        getIO()?.to(`user:${updated._id}`).emit('balance:update', {
+          diamonds: updated.diamonds,
+          coins: updated.coins,
+          wealthExp: updated.wealthExp,
+          wealthLevel: updated.wealthLevel,
+        });
+      } catch {}
+
+      let wallet: any = null;
+      try {
+        wallet = await PlatformWallet.getWallet();
+      } catch {}
+
+      return {
+        wallet: wallet ? (typeof wallet.toObject === 'function' ? wallet.toObject() : wallet) : { diamonds: 0, coins: 0 },
+        recipient: {
+          _id: updated._id,
+          uid: updated.uid,
+          nickname: updated.nickname,
+          avatar: updated.avatar,
+          role: updated.role,
+          diamonds: updated.diamonds,
+          coins: updated.coins,
+        },
+        agentBalance: { diamonds: updated.diamonds, coins: updated.coins },
+      };
+    } finally {
+      if (claimedKey) inFlightIdempotencyKeys.delete(claimedKey);
+    }
   },
 
   async getWalletHistory() {

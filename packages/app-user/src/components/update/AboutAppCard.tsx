@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -33,10 +33,17 @@ export const AboutAppCard = () => {
     lastCheckedAt,
     errorMessage,
     hasUpdate,
+    initAppInfo,
     checkForUpdate,
     startUpdate,
     openModal,
   } = useAppUpdateStore();
+
+  useEffect(() => {
+    if (isAndroid) {
+      initAppInfo();
+    }
+  }, [isAndroid, initAppInfo]);
 
   const [changelogOpen, setChangelogOpen] = useState(false);
 
@@ -78,7 +85,7 @@ export const AboutAppCard = () => {
             </div>
             <p className="text-xs text-ink-muted">
               {isAndroid && currentVersionName
-                ? `Version ${currentVersionName} (${currentVersionCode})`
+                ? `Version ${currentVersionName}`
                 : 'Web App'}
             </p>
           </div>
@@ -117,7 +124,7 @@ export const AboutAppCard = () => {
           <span>
             Latest:{' '}
             <strong className="text-ink">
-              {latest ? `v${latest.versionName} (${latest.versionCode})` : '—'}
+              {latest ? `v${latest.versionName}` : '—'}
             </strong>
           </span>
           <span>Last checked: {formatLastChecked(lastCheckedAt)}</span>

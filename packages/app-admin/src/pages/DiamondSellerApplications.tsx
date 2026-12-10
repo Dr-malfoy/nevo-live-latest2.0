@@ -154,7 +154,7 @@ export const DiamondSellerApplications = () => {
   const columns = [
     {
       key: 'applicant',
-      header: 'Applicant',
+      label: 'Applicant',
       render: (row: any) => {
         const u = row.userId;
         const avatarUrl = u?.avatar ? getMediaUrl(u.avatar) : null;
@@ -187,7 +187,7 @@ export const DiamondSellerApplications = () => {
     },
     {
       key: 'diamonds',
-      header: 'Diamonds at Apply',
+      label: 'Diamonds at Apply',
       render: (row: any) => (
         <div className="flex flex-col">
           <div className="flex items-center gap-1 text-cyan-400 font-extrabold text-sm">
@@ -202,7 +202,7 @@ export const DiamondSellerApplications = () => {
     },
     {
       key: 'contact',
-      header: 'Contact Info',
+      label: 'Contact Info',
       render: (row: any) => (
         <div className="text-xs space-y-0.5">
           <div className="flex items-center gap-1 text-dark-200">
@@ -219,7 +219,7 @@ export const DiamondSellerApplications = () => {
     },
     {
       key: 'paymentMethods',
-      header: 'Payment Accounts',
+      label: 'Payment Accounts',
       render: (row: any) => {
         const pm = row.paymentMethods || {};
         const methods = [
@@ -245,7 +245,7 @@ export const DiamondSellerApplications = () => {
     },
     {
       key: 'status',
-      header: 'Status',
+      label: 'Status',
       render: (row: any) => {
         if (row.status === 'approved') {
           return (
@@ -273,7 +273,7 @@ export const DiamondSellerApplications = () => {
     },
     {
       key: 'appliedAt',
-      header: 'Applied Date',
+      label: 'Applied Date',
       render: (row: any) => (
         <span className="text-xs text-dark-400 font-mono">
           {new Date(row.createdAt).toLocaleDateString()}
@@ -282,7 +282,7 @@ export const DiamondSellerApplications = () => {
     },
     {
       key: 'actions',
-      header: 'Actions',
+      label: 'Actions',
       render: (row: any) => (
         <div className="flex items-center gap-2">
           <button
@@ -347,7 +347,7 @@ export const DiamondSellerApplications = () => {
               <h1 className="text-xl font-black text-white flex items-center gap-2">
                 Diamond Seller Applications
                 {pendingCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-black bg-cyan-500 text-dark-950 animate-pulse">
+                  <span className="px-2 py-0.5 rounded-full text-xs font-black bg-cyan-500 text-white keep-white animate-pulse">
                     {pendingCount} Pending
                   </span>
                 )}

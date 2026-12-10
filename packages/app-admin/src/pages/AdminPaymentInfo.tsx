@@ -69,7 +69,7 @@ export const AdminPaymentInfo = () => {
   const QrBlock = ({ label, qr, setQr, address, setAddress, placeholder = 'Enter wallet address or phone number' }: { label: string; qr: string; setQr: (v: string) => void; address: string; setAddress: (v: string) => void; placeholder?: string }) => (
     <div className="bg-dark-700 rounded-lg p-4 space-y-3">
       <h4 className="font-medium text-sm text-cyan-400">{label}</h4>
-      <div className="flex items-start gap-4">
+      <div className="flex flex-col sm:flex-row items-start gap-4">
         <div className="flex-shrink-0">
           {qr ? <img src={qr} alt={`${label} QR`} className="w-24 h-24 rounded-lg object-contain bg-white p-1" /> : <div className="w-24 h-24 bg-dark-600 rounded-lg flex items-center justify-center text-xs text-dark-400">No QR</div>}
           <label className="flex items-center justify-center gap-1 mt-2 text-xs text-primary-400 cursor-pointer">

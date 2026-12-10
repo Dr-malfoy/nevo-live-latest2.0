@@ -2,6 +2,7 @@ import { Server as HTTPServer } from 'http';
 import { Server } from 'socket.io';
 import { env } from '../config/env';
 import { verifyToken } from '../utils/jwt';
+import { User } from '../models';
 import { registerStreamHandlers, cleanupStreamUser } from './streamHandlers';
 import { registerRoomHandlers, broadcastViewerCount } from './roomHandlers';
 import { registerChatHandlers } from './chatHandlers';
@@ -58,13 +59,28 @@ export const initSocket = (httpServer: HTTPServer): Server => {
     },
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth.token;
     if (!token) {
       return next(new Error('Authentication required'));
     }
     try {
       const decoded = verifyToken(token);
+      const account = await User.findById(decoded.userId)
+        .select('isBanned isDeleted tokenValidAfter')
+        .lean();
+
+      if (!account || (account as any).isDeleted) {
+        return next(new Error('Account no longer exists'));
+      }
+      if (account.isBanned) {
+        return next(new Error('Account is banned'));
+      }
+      const validAfter = (account as any).tokenValidAfter;
+      if (validAfter && decoded.iat && decoded.iat * 1000 < new Date(validAfter).getTime() - 1000) {
+        return next(new Error('Session expired'));
+      }
+
       socket.data.user = decoded;
       next();
     } catch {

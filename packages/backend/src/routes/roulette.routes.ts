@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { rouletteController } from '../controllers/roulette.controller';
 import { authenticate } from '../middleware/auth';
-import { requireAdmin } from '../middleware/roleGuard';
+import { requirePermission } from '../middleware/adminRbac';
 
 const router = Router();
 
@@ -9,6 +9,6 @@ const router = Router();
 router.get('/history', authenticate, rouletteController.getMyHistory);
 
 // Admin — game stats
-router.get('/stats', authenticate, requireAdmin, rouletteController.getStats);
+router.get('/stats', authenticate, requirePermission('dashboard'), rouletteController.getStats);
 
 export default router;

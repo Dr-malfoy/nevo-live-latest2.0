@@ -152,20 +152,20 @@ export const Transactions = () => {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <h2 className="text-2xl font-bold">Wallet — All Orders</h2>
-        <div className="flex gap-1 bg-dark-800 rounded-lg p-1">
-          <button onClick={() => { setTab('user'); setPage(1); setStatusFilter(''); }} className={`px-3 py-1.5 rounded-md text-sm transition-colors ${tab === 'user' ? 'bg-primary-600 text-white' : 'text-dark-400 hover:text-white'}`}>User Orders</button>
-          <button onClick={() => { setTab('agent'); setPage(1); setStatusFilter(''); }} className={`px-3 py-1.5 rounded-md text-sm transition-colors ${tab === 'agent' ? 'bg-primary-600 text-white' : 'text-dark-400 hover:text-white'}`}>Agent Orders</button>
+        <div className="flex gap-1 glass-panel rounded-xl p-1 self-start sm:self-auto">
+          <button onClick={() => { setTab('user'); setPage(1); setStatusFilter(''); }} className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors ${tab === 'user' ? 'app-gradient-btn' : 'text-dark-400 hover:text-dark-100'}`}>User Orders</button>
+          <button onClick={() => { setTab('agent'); setPage(1); setStatusFilter(''); }} className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors ${tab === 'agent' ? 'app-gradient-btn' : 'text-dark-400 hover:text-dark-100'}`}>Agent Orders</button>
         </div>
       </div>
 
-      <div className="flex items-center gap-1 mb-6 flex-wrap">
+      <div className="flex items-center gap-1.5 mb-6 flex-wrap">
         {currentStatuses.map((s) => (
           <button
             key={s}
             onClick={() => { setStatusFilter(s); setPage(1); }}
-            className={`text-xs px-3 py-1.5 rounded-lg capitalize transition-colors ${statusFilter === s ? 'bg-primary-600' : 'bg-dark-700 hover:bg-dark-600'}`}
+            className={`text-xs px-3 py-1.5 rounded-lg capitalize transition-colors ${statusFilter === s ? 'app-gradient-btn' : 'glass-panel text-dark-300 hover:text-dark-100'}`}
           >{s || 'All'}</button>
         ))}
       </div>

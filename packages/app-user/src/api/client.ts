@@ -47,7 +47,11 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
+    const status = err.response?.status;
+    const msg = String(err.response?.data?.error || '').toLowerCase();
+    const isBlockedAccount =
+      status === 403 && (msg.includes('banned') || msg.includes('deleted'));
+    if (status === 401 || isBlockedAccount) {
       localStorage.removeItem('auth-storage');
       if (
         typeof window !== 'undefined' &&

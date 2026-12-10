@@ -35,13 +35,13 @@ import {
   PiBuildingsFill,
   PiArrowsLeftRightFill,
   PiArrowsOutSimpleBold as ExpandIcon,
+  PiInfoFill as InfoIcon,
 } from 'react-icons/pi';
-import { useAuthStore, useSocketStore } from '../stores';
+import { useAuthStore, useSocketStore, useAppUpdateStore } from '../stores';
 import { Avatar, EditProfileSheet, ProfileStatsRow, UserNameplate, LiveLevelPill, WealthLevelPill, VipCapsule, LevelDetailSheet, HostBadge, EquippedBadge, SellerBadge, RoleTags } from '../components/user';
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import { ImageLightboxModal } from '../components/ui';
 import { ContactUsModal } from '../components/contact/ContactUsModal';
-import { AboutAppCard } from '../components/update/AboutAppCard';
 import { usersApi, notificationApi, agentApi } from '../api';
 import { countryLabel } from '../lib/countries';
 import { getMediaUrl, getOriginalMediaUrl } from '../lib/media';
@@ -118,6 +118,8 @@ export const Profile = () => {
   );
 
   const socket = useSocketStore((s) => s.socket);
+  const currentVersionName = useAppUpdateStore((s) => s.currentVersionName);
+  const hasAppUpdate = useAppUpdateStore((s) => s.isAndroid() && s.hasUpdate());
 
   // Keep balances and levels synchronized on visit
   useEffect(() => {
@@ -675,9 +677,21 @@ export const Profile = () => {
           label="Authentication"
           onClick={() => navigate('/verification')}
         />
+        <MenuRow
+          icon={<InfoIcon className="w-5 h-5 text-[#FF3B5C]" />}
+          label="About"
+          value={currentVersionName ? `v${currentVersionName}` : undefined}
+          rightNode={
+            hasAppUpdate ? (
+              <span className="inline-flex items-center gap-1 mr-1 px-2 py-0.5 rounded-full bg-[#FFECEF] text-[#FF3B5C] text-[11px] font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#FF3B5C]" />
+                Update
+              </span>
+            ) : undefined
+          }
+          onClick={() => navigate('/about')}
+        />
       </div>
-
-      <AboutAppCard />
 
       <div className="mx-4 mt-3 mb-6 list-group">
         <button

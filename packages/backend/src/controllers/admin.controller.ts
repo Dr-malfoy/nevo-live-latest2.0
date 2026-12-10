@@ -6,6 +6,8 @@ import { getFormattedTxId } from '../models/Transaction';
 import { paymentService } from '../services/payment.service';
 import { agencyService } from '../services/agency.service';
 import { hostBadgeService } from '../services/hostBadge.service';
+import { adminBadgeService } from '../services/adminBadge.service';
+import { adminUserService } from '../services/adminUser.service';
 import { securityService } from '../services/security.service';
 import { hashPassword } from '../utils/hash';
 import { sendSuccess, sendPaginated } from '../utils/response';
@@ -68,17 +70,39 @@ export const adminController = {
 
   async getUsers(req: Request, res: Response, next: NextFunction) {
     try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
-      const search = req.query.search as string;
+      const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string, 10) || 20));
+      const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+      const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : 'active';
 
       const filter: any = {};
-      if (search) {
-        filter.$or = [
-          { nickname: { $regex: search, $options: 'i' } },
-          { phone: { $regex: search, $options: 'i' } },
-          { uid: { $regex: search, $options: 'i' } },
+      if (rawStatus === 'deleted') {
+        filter.isDeleted = true;
+      } else if (rawStatus === 'banned') {
+        filter.isBanned = true;
+        filter.isDeleted = { $ne: true };
+      } else if (rawStatus === 'all') {
+        // include active, banned, and soft-deleted
+      } else {
+        // default ('active' or omitted): hide soft-deleted users
+        filter.isDeleted = { $ne: true };
+      }
+
+      if (rawSearch) {
+        const escaped = rawSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = { $regex: escaped, $options: 'i' };
+        const orClauses: any[] = [
+          { nickname: regex },
+          { fullName: regex },
+          { username: regex },
+          { uid: regex },
+          { email: regex },
+          { phone: regex },
         ];
+        if (mongoose.isValidObjectId(rawSearch)) {
+          orClauses.push({ _id: new mongoose.Types.ObjectId(rawSearch) });
+        }
+        filter.$or = orClauses;
       }
 
       const total = await User.countDocuments(filter);
@@ -86,7 +110,8 @@ export const adminController = {
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .select('-password');
+        .select('-password')
+        .lean();
 
       sendPaginated(res, users, total, page, limit);
     } catch (error) {
@@ -94,46 +119,327 @@ export const adminController = {
     }
   },
 
-  async toggleBanUser(req: Request, res: Response, next: NextFunction) {
+  async getUserDetails(req: Request, res: Response, next: NextFunction) {
     try {
-      const user = await User.findById(req.params.id);
-      if (!user) {
-        res.status(404).json({ success: false, error: 'User not found' });
-        return;
-      }
-      user.isBanned = !user.isBanned;
-      await user.save();
-      sendSuccess(res, { isBanned: user.isBanned }, `User ${user.isBanned ? 'banned' : 'unbanned'}`);
+      const result = await adminUserService.getUserDetails(req.params.id);
+      sendSuccess(res, result);
     } catch (error) {
       next(error);
     }
   },
 
-  /** Admin-only seller badge control — users can never self-assign. */
-  async setSellerType(req: Request, res: Response, next: NextFunction) {
+  async updateUserProfile(req: Request, res: Response, next: NextFunction) {
     try {
-      const { sellerType } = req.body;
-      if (!['none', 'official', 'paylor', 'diamond_seller'].includes(sellerType)) {
-        res.status(400).json({ success: false, error: 'Invalid seller type' });
-        return;
-      }
-      const updateData: Record<string, any> = { sellerType };
-      if (sellerType === 'diamond_seller') {
-        updateData.role = 'diamond_seller';
-        updateData.isDiamondSeller = true;
-        updateData.diamondSellerBadge = true;
-        updateData.isAgent = true;
-      }
-      const user = await User.findByIdAndUpdate(
-        req.params.id,
-        { $set: updateData },
-        { new: true }
-      );
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      const updated = await adminUserService.updateUserProfile(actor, req.params.id, req.body || {}, meta);
+      sendSuccess(res, updated, 'User profile updated successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async banUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      const io = req.app.get('io');
+      const result = await adminUserService.banUser(actor, req.params.id, req.body?.reason, meta, io);
+      sendSuccess(res, result, 'User banned successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async unbanUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      const result = await adminUserService.unbanUser(actor, req.params.id, req.body?.reason, meta);
+      sendSuccess(res, result, 'User unbanned successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async toggleBanUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      const user = await User.findById(req.params.id).select('isBanned');
       if (!user) {
         res.status(404).json({ success: false, error: 'User not found' });
         return;
       }
-      sendSuccess(res, { sellerType: user.sellerType, role: user.role }, 'Seller type updated');
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      if (user.isBanned) {
+        const result = await adminUserService.unbanUser(actor, req.params.id, req.body?.reason, meta);
+        sendSuccess(res, { isBanned: result.isBanned }, 'User unbanned');
+      } else {
+        const io = req.app.get('io');
+        const reason = String(req.body?.reason || '').trim();
+        const result = await adminUserService.banUser(actor, req.params.id, reason, meta, io);
+        sendSuccess(res, { isBanned: result.isBanned }, 'User banned');
+      }
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async getUserDeleteCheck(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await adminUserService.getDeleteCheck(req.params.id);
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async deleteUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      const io = req.app.get('io');
+      const result = await adminUserService.softDeleteUser(
+        actor,
+        req.params.id,
+        {
+          confirmText: req.body?.confirmText,
+          reason: req.body?.reason,
+          forceConfirm: Boolean(req.body?.forceConfirm),
+        },
+        meta,
+        io
+      );
+      sendSuccess(res, result, 'User deleted successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async getUserAuthInfo(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await adminUserService.getAuthInfo(req.params.id);
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async revealUserContact(req: Request, res: Response, next: NextFunction) {
+    try {
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      const result = await adminUserService.revealContact(actor, req.params.id, meta);
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async resetUserPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      const io = req.app.get('io');
+      const result = await adminUserService.resetPassword(
+        actor,
+        req.params.id,
+        req.body?.newPassword,
+        meta,
+        io
+      );
+      sendSuccess(res, result, 'Password reset successfully and active sessions revoked');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async generateUserResetLink(req: Request, res: Response, next: NextFunction) {
+    try {
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+        isSuperAdmin: req.adminContext?.isSuperAdmin,
+      };
+      const meta = {
+        ip: req.ip,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+        method: req.method,
+        path: req.originalUrl || req.url,
+      };
+      res.locals.auditLogged = true;
+      const result = await adminUserService.generateResetLink(actor, req.params.id, meta);
+      sendSuccess(res, result, 'Password reset link generated');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /** Admin-only seller badge control — uses real badge assignment/removal across all fields & apps. */
+  async setSellerType(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { sellerType, reason } = req.body;
+      if (!['none', 'official', 'paylor', 'diamond_seller'].includes(sellerType)) {
+        res.status(400).json({ success: false, error: 'Invalid seller type' });
+        return;
+      }
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+      };
+      const meta = { ip: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 300) };
+      res.locals.auditLogged = true;
+      if (sellerType === 'none') {
+        const result = await adminBadgeService.removeBadge(
+          actor,
+          req.params.id,
+          { category: 'seller', reason: reason || 'Removed seller badge from Users page' },
+          meta
+        );
+        sendSuccess(res, { sellerType: result.user.sellerType, role: result.user.role }, 'Seller badge removed');
+      } else {
+        const result = await adminBadgeService.assignBadge(
+          actor,
+          req.params.id,
+          { category: 'seller', value: sellerType, reason: reason || `Assigned ${sellerType} seller badge` },
+          meta
+        );
+        sendSuccess(res, { sellerType: result.user.sellerType, role: result.user.role }, 'Seller type updated');
+      }
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async getUserBadges(req: Request, res: Response, next: NextFunction) {
+    try {
+      const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string, 10) || 20));
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const badgeFilter = typeof req.query.badgeFilter === 'string' ? req.query.badgeFilter : 'all';
+      const result = await adminBadgeService.listUsersWithBadges({ page, limit, search, badgeFilter });
+      sendPaginated(res, result.data, result.total, result.page, result.limit);
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async assignUserBadge(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { category, value, reason } = req.body;
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+      };
+      res.locals.auditLogged = true;
+      const result = await adminBadgeService.assignBadge(
+        actor,
+        req.params.id,
+        { category, value, reason },
+        { ip: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 300) }
+      );
+      sendSuccess(res, result, 'Badge assigned successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async removeUserBadge(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { category, reason, endActiveStream } = req.body;
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+      };
+      res.locals.auditLogged = true;
+      const result = await adminBadgeService.removeBadge(
+        actor,
+        req.params.id,
+        { category, reason, endActiveStream: Boolean(endActiveStream) },
+        { ip: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 300) }
+      );
+      sendSuccess(res, result, 'Badge removed successfully');
     } catch (error) {
       next(error);
     }
@@ -645,7 +951,8 @@ export const adminController = {
 
   async confirmOrder(req: Request, res: Response, next: NextFunction) {
     try {
-      const order = await paymentService.confirmOrder(req.params.id);
+      res.locals.auditLogged = true;
+      const order = await paymentService.confirmOrder(req.params.id, req.user?.userId, req.ip);
       sendSuccess(res, order, 'Order confirmed — currency credited');
     } catch (error) {
       next(error);
@@ -679,7 +986,7 @@ export const adminController = {
 
   async approveAgentOrder(req: Request, res: Response, next: NextFunction) {
     try {
-      const order = await paymentService.approveAgentOrder(req.params.id);
+      const order = await paymentService.approveAgentOrder(req.params.id, req.user?.userId, req.ip);
       sendSuccess(res, order, 'Agent order approved — currency credited');
     } catch (error) {
       next(error);
@@ -850,22 +1157,45 @@ export const adminController = {
    */
   async setHostBadge(req: Request, res: Response, next: NextFunction) {
     try {
-      const { hostBadge } = req.body;
+      const { hostBadge, reason } = req.body;
       if (!['alpha', 'aurora', 'none'].includes(hostBadge)) {
         res.status(400).json({ success: false, error: 'Invalid badge. Must be alpha, aurora, or none' });
         return;
       }
 
-      const result = await hostBadgeService.setManualBadge(req.params.id, hostBadge);
-      sendSuccess(
-        res,
-        {
-          hostBadge: result.user.hostBadge,
-          hostBadgeType: result.user.hostBadgeType,
-          hostBadgeAssignedAt: result.user.hostBadgeAssignedAt,
-        },
-        `Host badge updated to ${hostBadge.toUpperCase()}`
-      );
+      const actor = {
+        userId: req.adminContext?.userId || req.user?.userId,
+        name: req.adminContext?.name,
+        email: req.adminContext?.email,
+      };
+      const meta = { ip: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 300) };
+      res.locals.auditLogged = true;
+
+      if (hostBadge === 'none') {
+        const result = await adminBadgeService.removeBadge(
+          actor,
+          req.params.id,
+          { category: 'host', reason: reason || 'Removed host badge from Hosts page' },
+          meta
+        );
+        sendSuccess(
+          res,
+          { hostBadge: result.user.hostBadge, hostBadgeType: result.user.hostBadgeType },
+          'Host badge removed'
+        );
+      } else {
+        const result = await adminBadgeService.assignBadge(
+          actor,
+          req.params.id,
+          { category: 'host', value: hostBadge, reason: reason || `Assigned ${hostBadge} host badge` },
+          meta
+        );
+        sendSuccess(
+          res,
+          { hostBadge: result.user.hostBadge, hostBadgeType: result.user.hostBadgeType },
+          `Host badge updated to ${hostBadge.toUpperCase()}`
+        );
+      }
     } catch (error) {
       next(error);
     }

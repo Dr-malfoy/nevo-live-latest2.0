@@ -2,6 +2,7 @@ import admin from 'firebase-admin';
 import { env } from './env';
 import path from 'path';
 import fs from 'fs';
+import { AppError } from '../middleware/errorHandler';
 
 let firebaseApp: admin.app.App | null = null;
 
@@ -80,8 +81,18 @@ export const verifyIdToken = async (idToken: string): Promise<admin.auth.Decoded
   const app = getFirebaseApp();
   if (app) {
     try {
-      return await app.auth().verifyIdToken(idToken);
-    } catch (e) {
+      return await app.auth().verifyIdToken(idToken, true);
+    } catch (e: any) {
+      const code = e?.code || e?.errorInfo?.code || '';
+      if (code === 'auth/user-disabled') {
+        throw new AppError('This account has been banned or disabled.', 403);
+      }
+      if (code === 'auth/id-token-revoked') {
+        throw new AppError('Your session has been revoked. Please sign in again.', 401);
+      }
+      if (code === 'auth/user-not-found') {
+        throw new AppError('Account no longer exists.', 401);
+      }
       console.warn('Firebase verifyIdToken failed, falling back to payload decode:', (e as Error).message);
     }
   }

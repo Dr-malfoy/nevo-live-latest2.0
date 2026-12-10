@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BottomNav, GoLiveFab, Header } from './components/layout';
 import { ToastContainer } from './components/ui';
-import { useAuthStore, useSocketStore, useUIStore, useCallStore } from './stores';
+import { useAuthStore, useSocketStore, useUIStore, useCallStore, useAppUpdateStore } from './stores';
 import { useAndroidBackHandler } from './hooks/useAndroidBackHandler';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { CallScreen } from './components/call/CallScreen';
@@ -85,6 +85,7 @@ import {
 } from './pages';
 
 import { PrivacyPolicy, Guidelines, Terms, AboutUs } from './pages/legal/LegalPage';
+import { About } from './pages/About';
 
 // Lazy-load the premium roulette screen (heavy SVG + framer-motion).
 const RouletteGame = lazy(() => import('./pages/RouletteGame'));
@@ -132,6 +133,12 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
 
   const { activeCall, callAccepted, setActiveCall, setCallAccepted, endActiveCall } = useCallStore();
   useAppUpdate();
+  const forceUpdateBlocked = useAppUpdateStore(
+    (s) =>
+      s.isAndroid() &&
+      Boolean(s.latest && s.currentVersionCode > 0 && s.latest.versionCode > s.currentVersionCode) &&
+      Boolean(s.latest?.forceUpdate || s.currentVersionCode < (s.latest?.minSupportedVersionCode || 0))
+  );
 
   // Automatically process returning OAuth redirect result (e.g. Facebook / Google login redirect)
   useEffect(() => {
@@ -402,7 +409,7 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
 
     const onNativeNotificationTap = (e: any) => {
       const detail = e.detail;
-      if (detail?.type === 'app_update' || detail?.targetUrl === '/profile?checkUpdate=1') {
+      if (detail?.type === 'app_update' || detail?.targetUrl?.includes('checkUpdate=1')) {
         window.dispatchEvent(new CustomEvent('app:check-update'));
       }
       if (detail && detail.targetUrl) {
@@ -432,6 +439,14 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
       window.removeEventListener('nativeFcmToken', onNativeFcmToken);
     };
   }, [navigate]);
+
+  if (forceUpdateBlocked) {
+    return (
+      <div className="fixed inset-0 z-[9999] bg-gray-950 overflow-hidden select-none">
+        <UpdateModal />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -521,7 +536,7 @@ export default function App() {
             <Route path="/privacy" element={<PrivacyPolicy />} />
             <Route path="/guidelines" element={<Guidelines />} />
             <Route path="/terms" element={<Terms />} />
-            <Route path="/about" element={<AboutUs />} />
+            <Route path="/about" element={<About />} />
             <Route path="/help" element={<HelpCenter />} />
             <Route path="/help-center" element={<HelpCenter />} />
             <Route path="/support" element={<HelpCenter />} />

@@ -1,11 +1,41 @@
 import client from './client';
 
 export const adminApi = {
-  login: (phone: string, password: string) => client.post('/auth/login', { phone, password }),
-  googleLogin: (idToken: string) => client.post('/auth/google', { idToken }),
+  login: (identifier: string, password: string) =>
+    client.post('/auth/login', {
+      phone: identifier,
+      identifier,
+      email: identifier.includes('@') ? identifier : undefined,
+      password,
+    }),
+  getMe: () => client.get('/admin/me'),
   getDashboard: () => client.get('/admin/dashboard'),
   getUsers: (params?: Record<string, any>) => client.get('/admin/users', { params }),
-  toggleBan: (id: string) => client.put(`/admin/users/${id}/ban`),
+  getUserDetails: (id: string) => client.get(`/admin/users/${id}`),
+  updateUserProfile: (
+    id: string,
+    data: {
+      nickname?: string;
+      fullName?: string;
+      username?: string;
+      bio?: string;
+      country?: string;
+      gender?: 'male' | 'female' | 'other' | 'unspecified';
+      birthday?: string | null;
+      tags?: string[];
+    }
+  ) => client.patch(`/admin/users/${id}`, data),
+  banUser: (id: string, reason: string) => client.post(`/admin/users/${id}/ban`, { reason }),
+  unbanUser: (id: string, reason?: string) => client.post(`/admin/users/${id}/unban`, { reason }),
+  toggleBan: (id: string, reason?: string) => client.put(`/admin/users/${id}/ban`, { reason }),
+  getUserDeleteCheck: (id: string) => client.get(`/admin/users/${id}/delete-check`),
+  deleteUser: (id: string, data: { confirmText: string; reason?: string; forceConfirm?: boolean }) =>
+    client.delete(`/admin/users/${id}`, { data }),
+  getUserAuthInfo: (id: string) => client.get(`/admin/users/${id}/auth-info`),
+  revealUserContact: (id: string) => client.post(`/admin/users/${id}/reveal-contact`),
+  resetUserPassword: (id: string, newPassword: string) =>
+    client.post(`/admin/users/${id}/reset-password`, { newPassword }),
+  sendUserResetLink: (id: string) => client.post(`/admin/users/${id}/send-reset-link`),
   setSellerType: (id: string, sellerType: 'none' | 'official' | 'paylor' | 'diamond_seller') =>
     client.put(`/admin/users/${id}/seller-type`, { sellerType }),
   getHosts: (params?: Record<string, any>) => client.get('/admin/hosts', { params }),
@@ -59,6 +89,52 @@ export const adminApi = {
 
   // Audit logs
   getAuditLogs: (params?: Record<string, any>) => client.get('/admin/audit-logs', { params }),
+  getAuditMembers: () => client.get('/admin/audit-logs/members'),
+
+  // User Badge Management (Assign & Real Removal)
+  getUserBadges: (params?: Record<string, any>) => client.get('/admin/user-badges', { params }),
+  assignUserBadge: (
+    id: string,
+    data: { category: 'seller' | 'host'; value: string; reason: string }
+  ) => client.put(`/admin/user-badges/${id}/assign`, data),
+  removeUserBadge: (
+    id: string,
+    data: { category: 'seller' | 'host' | 'equipped'; reason: string; endActiveStream?: boolean }
+  ) => client.put(`/admin/user-badges/${id}/remove`, data),
+
+  // Monitor (Diamond & Coin Grant Logs)
+  getMonitorGrants: (params?: Record<string, any>) => client.get('/admin/monitor/grants', { params }),
+
+  // Settings — Role & Access Management (Super Admin only)
+  getSettingsPermissions: () => client.get('/admin/settings/permissions'),
+  getEmployees: () => client.get('/admin/settings/employees'),
+  createEmployee: (data: {
+    name: string;
+    email: string;
+    password: string;
+    roleId?: string | null;
+    permissions?: string[];
+  }) => client.post('/admin/settings/employees', data),
+  updateEmployee: (
+    id: string,
+    data: {
+      name?: string;
+      email?: string;
+      roleId?: string | null;
+      permissions?: string[];
+    }
+  ) => client.put(`/admin/settings/employees/${id}`, data),
+  resetEmployeePassword: (id: string, password: string) =>
+    client.post(`/admin/settings/employees/${id}/reset-password`, { password }),
+  setEmployeeStatus: (id: string, disabled: boolean) =>
+    client.put(`/admin/settings/employees/${id}/status`, { disabled }),
+  deleteEmployee: (id: string) => client.delete(`/admin/settings/employees/${id}`),
+  getRoles: () => client.get('/admin/settings/roles'),
+  createRole: (data: { name: string; description?: string; permissions: string[] }) =>
+    client.post('/admin/settings/roles', data),
+  updateRole: (id: string, data: { name: string; description?: string; permissions: string[] }) =>
+    client.put(`/admin/settings/roles/${id}`, data),
+  deleteRole: (id: string) => client.delete(`/admin/settings/roles/${id}`),
 
   // Moderation reports (user-reported content)
   getModerationReports: (params?: Record<string, any>) => client.get('/admin/reports', { params }),
@@ -83,10 +159,20 @@ export const adminApi = {
   // Admin wallet / inventory & transfers
   getWallet: () => client.get('/admin/wallet'),
   lookupUser: (query: string) => client.get('/admin/wallet/lookup', { params: { query } }),
-  transferCurrency: (data: { targetId: string; currency: 'diamond' | 'coin'; amount: number }) =>
-    client.post('/admin/wallet/transfer', data),
-  deductCurrency: (data: { targetId: string; currency: 'diamond' | 'coin'; amount: number; reason?: string }) =>
-    client.post('/admin/wallet/deduct', data),
+  transferCurrency: (data: {
+    targetId: string;
+    currency: 'diamond' | 'coin';
+    amount: number;
+    reason?: string;
+    idempotencyKey?: string;
+  }) => client.post('/admin/wallet/transfer', data),
+  deductCurrency: (data: {
+    targetId: string;
+    currency: 'diamond' | 'coin';
+    amount: number;
+    reason?: string;
+    idempotencyKey?: string;
+  }) => client.post('/admin/wallet/deduct', data),
   transferToAgent: (data: { agentId?: string; targetId?: string; currency: 'diamond' | 'coin'; amount: number }) =>
     client.post('/admin/wallet/transfer', data),
 

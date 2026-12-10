@@ -74,7 +74,7 @@ export const RewardConfig = () => {
         {/* Gift split */}
         <div>
           <h3 className="text-sm font-medium text-dark-400 mb-3">Gift Split (% of gift value)</h3>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="p-3 bg-dark-700 rounded-lg">
               <div className="flex items-center gap-2 mb-2">
                 <label className="text-sm whitespace-nowrap">User share</label>
@@ -107,31 +107,35 @@ export const RewardConfig = () => {
 
         {/* Tiers */}
         <div>
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 className="text-sm font-medium text-dark-400">Reward Tiers</h3>
-            <button onClick={addTier} className="flex items-center gap-1 px-3 py-1.5 bg-primary-600 rounded-lg text-xs font-medium">
+            <button onClick={addTier} className="flex items-center gap-1 px-3 py-1.5 app-gradient-btn rounded-lg text-xs font-medium">
               <Plus className="w-3 h-3" /> Add Tier
             </button>
           </div>
 
-          <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 px-2 pb-2 text-[11px] uppercase text-dark-500 font-medium">
-            <span>Count (coins)</span>
-            <span>Reward (coins)</span>
-            <span>Live hours</span>
-            <span />
-          </div>
-
-          <div className="space-y-2">
-            {tiers.map((t, i) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center">
-                <NumInput value={t.count} onChange={(v: number) => updateTier(i, 'count', v)} placeholder="150000" />
-                <NumInput value={t.rewardCoins} onChange={(v: number) => updateTier(i, 'rewardCoins', v)} placeholder="3000" />
-                <NumInput value={t.requiredHours} onChange={(v: number) => updateTier(i, 'requiredHours', v)} placeholder="2" />
-                <button onClick={() => removeTier(i)} className="p-2 text-dark-500 hover:text-red-400 transition-colors" aria-label="Remove tier">
-                  <Trash2 className="w-4 h-4" />
-                </button>
+          <div className="overflow-x-auto">
+            <div className="min-w-[420px]">
+              <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 px-2 pb-2 text-[11px] uppercase text-dark-500 font-medium">
+                <span>Count (coins)</span>
+                <span>Reward (coins)</span>
+                <span>Live hours</span>
+                <span />
               </div>
-            ))}
+
+              <div className="space-y-2">
+                {tiers.map((t, i) => (
+                  <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center">
+                    <NumInput value={t.count} onChange={(v: number) => updateTier(i, 'count', v)} placeholder="150000" />
+                    <NumInput value={t.rewardCoins} onChange={(v: number) => updateTier(i, 'rewardCoins', v)} placeholder="3000" />
+                    <NumInput value={t.requiredHours} onChange={(v: number) => updateTier(i, 'requiredHours', v)} placeholder="2" />
+                    <button onClick={() => removeTier(i)} className="p-2 text-dark-500 hover:text-red-400 transition-colors" aria-label="Remove tier">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           {tiers.length === 0 && (

@@ -52,14 +52,14 @@ export const WithdrawalRequests = () => {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <h2 className="text-2xl font-bold">Withdrawal Requests</h2>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1.5">
           {statuses.map((s) => (
             <button
               key={s}
               onClick={() => { setStatus(s); setPage(1); }}
-              className={`text-xs px-3 py-1.5 rounded-lg capitalize transition-colors ${status === s ? 'bg-primary-600' : 'bg-dark-700 hover:bg-dark-600'}`}
+              className={`text-xs px-3 py-1.5 rounded-lg capitalize transition-colors ${status === s ? 'app-gradient-btn' : 'glass-panel text-dark-300 hover:text-dark-100'}`}
             >{s || 'All'}</button>
           ))}
         </div>

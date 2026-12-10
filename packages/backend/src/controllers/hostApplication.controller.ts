@@ -109,7 +109,7 @@ export const hostApplicationController = {
 
   async adminForceSettleBonus(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await hostBonusService.adminForceSettle(req.params.id);
+      const result = await hostBonusService.adminForceSettle(req.params.id, req.user?.userId, req.ip);
       sendSuccess(res, result, 'Host bonus cycle settled successfully');
     } catch (error) {
       next(error);

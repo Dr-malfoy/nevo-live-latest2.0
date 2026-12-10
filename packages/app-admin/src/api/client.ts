@@ -4,9 +4,9 @@ const isLocal =
   typeof window !== 'undefined' &&
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-const API_BASE =
-  import.meta.env.VITE_API_URL ||
-  (isLocal ? '/api' : 'https://nevo-live-latest-v98z.onrender.com/api');
+const API_BASE = isLocal
+  ? '/api'
+  : import.meta.env.VITE_API_URL || 'https://nevo-live-latest-v98z.onrender.com/api';
 
 const client = axios.create({
   baseURL: API_BASE,
@@ -27,9 +27,13 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (r) => r,
   (err) => {
-    if (err.response?.status === 401) {
+    const status = err.response?.status;
+    const msg = String(err.response?.data?.error || '').toLowerCase();
+    if (status === 401 || (status === 403 && msg.includes('disabled'))) {
       localStorage.removeItem("admin-auth");
-      window.location.href = "/login";
+      if (window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
     }
     return Promise.reject(err);
   },

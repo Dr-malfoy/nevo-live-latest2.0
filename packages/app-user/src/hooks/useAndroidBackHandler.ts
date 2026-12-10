@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { App as CapApp } from '@capacitor/app';
-import { useUIStore, useCallStore, usePartyPlayerStore, useLivePlayerStore } from '../stores';
+import { useUIStore, useCallStore, usePartyPlayerStore, useLivePlayerStore, useAppUpdateStore } from '../stores';
 
 /**
  * Handles Android hardware back button, system navigation gestures,
@@ -25,6 +25,22 @@ export function useAndroidBackHandler() {
     const setupCapacitorBack = async () => {
       try {
         handler = await CapApp.addListener('backButton', ({ canGoBack }) => {
+          const updateState = useAppUpdateStore.getState();
+          if (updateState.modalOpen) {
+            if (updateState.isForceRequired()) {
+              const now = Date.now();
+              if (now - lastBackPressRef.current < 2000) {
+                CapApp.exitApp();
+              } else {
+                lastBackPressRef.current = now;
+                showToast('Update required to continue. Press back again to exit.', 'info');
+              }
+            } else {
+              updateState.dismissModal();
+            }
+            return;
+          }
+
           // If in an active full-screen live stream, minimize to floating window instead of disconnecting!
           const { activeStreamId, isMinimized: isLiveMin, setMinimized: setLiveMin } = useLivePlayerStore.getState();
           if (activeStreamId && !isLiveMin) {

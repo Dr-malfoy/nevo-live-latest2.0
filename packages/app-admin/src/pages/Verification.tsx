@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BadgeCheck, XCircle, ExternalLink, Clock, Check, X, ShieldCheck, ArrowLeft, CreditCard, Camera, User, ZoomIn, Download, ImageOff, RefreshCw, AlertTriangle } from 'lucide-react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DataTable } from '../components/DataTable';
 import { getMediaUrl, getMediaCandidates } from '../lib/media';
 
@@ -317,17 +318,19 @@ export const Verification = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <select
-            value={status}
-            onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-            className="bg-dark-700 border border-dark-600 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary-500"
-          >
-            <option value="">All Verification Statuses</option>
-            <option value="pending">Pending Admin Review</option>
-            <option value="under_review">Under Review</option>
-            <option value="verified">Verified (Approved)</option>
-            <option value="rejected">Rejected</option>
-          </select>
+          <div className="min-w-[215px]">
+            <CustomSelect
+              value={status}
+              onChange={(v) => { setStatus(v); setPage(1); }}
+              options={[
+                { value: '', label: 'All Verification Statuses' },
+                { value: 'pending', label: 'Pending Admin Review' },
+                { value: 'under_review', label: 'Under Review' },
+                { value: 'verified', label: 'Verified (Approved)' },
+                { value: 'rejected', label: 'Rejected' },
+              ]}
+            />
+          </div>
         </div>
       </div>
 
@@ -409,7 +412,7 @@ export const Verification = () => {
                     Uploaded Document Photos (Click to Zoom)
                   </p>
                 </div>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <DocumentPreviewCard
                     label="NID Front Side"
                     rawUrl={selected.documentFrontUrl || selected.facePhotoUrl || selUser?.verification?.facePhotoUrl}

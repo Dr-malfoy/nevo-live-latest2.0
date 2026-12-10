@@ -77,7 +77,7 @@ const decorate = (plain: any) => {
 export const userService = {
   async getProfile(userId: string) {
     const user = await User.findById(userId);
-    if (!user) throw new AppError('User not found', 404);
+    if (!user || (user as any).isDeleted) throw new AppError('User not found', 404);
     const obj = user.toObject();
     obj.diamonds = Math.max(0, obj.diamonds ?? 0);
     obj.coins = Math.max(0, obj.coins ?? 0);
@@ -158,7 +158,7 @@ export const userService = {
     if (!user) {
       user = await User.findOne({ uid: userId }).select(`${CARD_FIELDS} birthday following followers`);
     }
-    if (!user) throw new AppError('User not found', 404);
+    if (!user || (user as any).isDeleted) throw new AppError('User not found', 404);
 
     if (user.role !== 'diamond_seller' || !user.isDiamondSeller || user.sellerType !== 'diamond_seller') {
       const hasApprovedDiamondSeller = await DiamondSellerApplication.exists({
@@ -325,6 +325,7 @@ export const userService = {
     const filter: any = {
       _id: { $ne: requesterId },
       isBanned: false,
+      isDeleted: { $ne: true },
     };
 
     if (q.length > 0) {

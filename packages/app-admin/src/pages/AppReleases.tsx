@@ -427,7 +427,7 @@ export const AppReleases = () => {
             Publish New App Release
           </h2>
 
-          <div className="inline-flex rounded-lg bg-dark-950 p-1 border border-dark-800 text-xs">
+          <div className="inline-flex rounded-lg bg-dark-700/60 p-1 border border-dark-600/50 text-xs">
             <button
               type="button"
               onClick={() => setPublishMode('file')}
@@ -461,7 +461,7 @@ export const AppReleases = () => {
                 accept=".apk,application/vnd.android.package-archive"
                 onChange={handleFileChange}
                 disabled={uploading}
-                className="block w-full text-sm text-dark-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary-600 file:text-white hover:file:bg-primary-500 cursor-pointer bg-dark-950 border border-dark-800 rounded-lg p-2"
+                className="block w-full text-sm text-dark-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary-600 file:text-white hover:file:bg-primary-500 cursor-pointer bg-dark-700/60 border border-dark-600/60 rounded-lg p-2"
               />
               {apkFile && (
                 <p className="text-xs text-dark-400 mt-1">
@@ -482,7 +482,7 @@ export const AppReleases = () => {
                   onChange={(e) => setExternalUrl(e.target.value)}
                   disabled={uploading}
                   required
-                  className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm focus:outline-none focus:border-primary-500"
+                  className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
                 />
               </div>
               <div>
@@ -495,7 +495,7 @@ export const AppReleases = () => {
                   value={externalSha256}
                   onChange={(e) => setExternalSha256(e.target.value)}
                   disabled={uploading}
-                  className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm font-mono focus:outline-none focus:border-primary-500"
+                  className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm font-mono focus:outline-none focus:border-primary-500"
                 />
               </div>
             </>
@@ -512,7 +512,7 @@ export const AppReleases = () => {
               onChange={(e) => setVersionName(e.target.value)}
               disabled={uploading}
               required
-              className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm focus:outline-none focus:border-primary-500"
+              className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
             />
           </div>
 
@@ -527,7 +527,7 @@ export const AppReleases = () => {
               onChange={(e) => setVersionCode(parseInt(e.target.value || '0', 10))}
               disabled={uploading}
               required
-              className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm focus:outline-none focus:border-primary-500"
+              className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
             />
           </div>
 
@@ -541,7 +541,7 @@ export const AppReleases = () => {
               value={minSupportedVersionCode}
               onChange={(e) => setMinSupportedVersionCode(parseInt(e.target.value || '0', 10))}
               disabled={uploading}
-              className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm focus:outline-none focus:border-primary-500"
+              className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
             />
           </div>
 
@@ -555,7 +555,7 @@ export const AppReleases = () => {
               value={changelog}
               onChange={(e) => setChangelog(e.target.value)}
               disabled={uploading}
-              className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm focus:outline-none focus:border-primary-500"
+              className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
             />
           </div>
         </div>
@@ -567,7 +567,7 @@ export const AppReleases = () => {
               checked={forceUpdate}
               onChange={(e) => setForceUpdate(e.target.checked)}
               disabled={uploading}
-              className="rounded border-dark-700 bg-dark-950 text-primary-600 focus:ring-primary-500"
+              className="rounded border-dark-600 bg-dark-700 text-primary-600 focus:ring-primary-500"
             />
             <span className="flex items-center gap-1">
               <ShieldAlert className="w-4 h-4 text-amber-400" />
@@ -581,7 +581,7 @@ export const AppReleases = () => {
               checked={sendNotification}
               onChange={(e) => setSendNotification(e.target.checked)}
               disabled={uploading}
-              className="rounded border-dark-700 bg-dark-950 text-primary-600 focus:ring-primary-500"
+              className="rounded border-dark-600 bg-dark-700 text-primary-600 focus:ring-primary-500"
             />
             <span>Send push, in-app &amp; live socket notification</span>
           </label>
@@ -632,7 +632,7 @@ export const AppReleases = () => {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-dark-950 text-dark-400 text-xs uppercase">
+              <thead className="glass-table-head text-dark-400 text-xs uppercase border-b border-dark-700/60">
                 <tr>
                   <th className="px-4 py-3">Version</th>
                   <th className="px-4 py-3">Download Target</th>
@@ -779,7 +779,7 @@ export const AppReleases = () => {
                 value={editApkUrl}
                 onChange={(e) => setEditApkUrl(e.target.value)}
                 required
-                className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm font-mono focus:outline-none focus:border-primary-500"
+                className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm font-mono focus:outline-none focus:border-primary-500"
               />
             </div>
 
@@ -792,7 +792,7 @@ export const AppReleases = () => {
                 placeholder="64-char hex or blank"
                 value={editSha256}
                 onChange={(e) => setEditSha256(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-xs font-mono focus:outline-none focus:border-primary-500"
+                className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-xs font-mono focus:outline-none focus:border-primary-500"
               />
             </div>
 
@@ -805,7 +805,7 @@ export const AppReleases = () => {
                 min={0}
                 value={editMinSupported}
                 onChange={(e) => setEditMinSupported(parseInt(e.target.value || '0', 10))}
-                className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm focus:outline-none focus:border-primary-500"
+                className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
               />
             </div>
 
@@ -817,7 +817,7 @@ export const AppReleases = () => {
                 rows={3}
                 value={editChangelog}
                 onChange={(e) => setEditChangelog(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-dark-950 border border-dark-800 text-white text-sm focus:outline-none focus:border-primary-500"
+                className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
               />
             </div>
 
@@ -826,7 +826,7 @@ export const AppReleases = () => {
                 type="checkbox"
                 checked={editForceUpdate}
                 onChange={(e) => setEditForceUpdate(e.target.checked)}
-                className="rounded border-dark-700 bg-dark-950 text-primary-600 focus:ring-primary-500"
+                className="rounded border-dark-600 bg-dark-700 text-primary-600 focus:ring-primary-500"
               />
               <span>Force Update</span>
             </label>

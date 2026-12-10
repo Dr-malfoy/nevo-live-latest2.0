@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { agencyController } from '../controllers/agency.controller';
 import { referralController } from '../controllers/referral.controller';
 import { authenticate, optionalAuth } from '../middleware/auth';
-import { requireAdmin } from '../middleware/roleGuard';
+import { requirePermission } from '../middleware/adminRbac';
 
 const router = Router();
 
@@ -52,6 +52,6 @@ router.post('/:id/join', authenticate, agencyController.joinAgency);
 router.post('/:id/request-join', authenticate, agencyController.requestJoin);
 
 // ── Admin ────────────────────────────────────────────────────────────────────
-router.get('/:agencyId/members', authenticate, requireAdmin, agencyController.getMembers);
+router.get('/:agencyId/members', authenticate, requirePermission('agents'), agencyController.getMembers);
 
 export default router;

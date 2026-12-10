@@ -590,7 +590,7 @@ public class MainActivity extends BridgeActivity {
             } else if ("system".equalsIgnoreCase(type)) {
                 targetUrl = "/official-notifications";
             } else if ("app_update".equalsIgnoreCase(type)) {
-                targetUrl = "/profile?checkUpdate=1";
+                targetUrl = "/about?checkUpdate=1";
             }
         }
 

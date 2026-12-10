@@ -14,6 +14,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { adminApi } from '../api';
+import { CustomSelect } from '../components/CustomSelect';
 import { DiamondIcon } from '../components/CurrencyIcon';
 
 interface GiftItem {
@@ -636,15 +637,15 @@ export const Gifts = () => {
                   <label className="block text-xs font-bold text-dark-300 uppercase tracking-wider mb-1">
                     Animation Style
                   </label>
-                  <select
+                  <CustomSelect
                     value={form.animationTier}
-                    onChange={(e) => setForm({ ...form, animationTier: e.target.value as any })}
-                    className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-primary-500"
-                  >
-                    <option value="corner">Corner Pop</option>
-                    <option value="medium">Medium Overlay</option>
-                    <option value="fullscreen">Fullscreen Burst</option>
-                  </select>
+                    onChange={(v) => setForm({ ...form, animationTier: v as any })}
+                    options={[
+                      { value: 'corner', label: 'Corner Pop' },
+                      { value: 'medium', label: 'Medium Overlay' },
+                      { value: 'fullscreen', label: 'Fullscreen Burst' },
+                    ]}
+                  />
                 </div>
               </div>
 
