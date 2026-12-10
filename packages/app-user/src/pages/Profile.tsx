@@ -42,6 +42,7 @@ import { Avatar, EditProfileSheet, ProfileStatsRow, UserNameplate, LiveLevelPill
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import { ImageLightboxModal } from '../components/ui';
 import { ContactUsModal } from '../components/contact/ContactUsModal';
+import { AboutAppCard } from '../components/update/AboutAppCard';
 import { usersApi, notificationApi, agentApi } from '../api';
 import { countryLabel } from '../lib/countries';
 import { getMediaUrl, getOriginalMediaUrl } from '../lib/media';
@@ -692,6 +693,8 @@ export const Profile = () => {
           onClick={() => navigate('/about')}
         />
       </div>
+
+      <AboutAppCard />
 
       <div className="mx-4 mt-3 mb-6 list-group">
         <button
