@@ -32,7 +32,7 @@ if (process.env.CLOUDINARY_URL && (!cloudinaryCloudName || !cloudinaryApiKey || 
 export const env = {
   port: parseInt(process.env.PORT || '5000', 10),
   mongoUri: process.env.MONGO_URI || 'mongodb://localhost:27017/bogolive',
-  clientUrl: process.env.CLIENT_URL || 'https://nevo-live-app-user.onrender.com',
+  clientUrl: process.env.CLIENT_URL || 'https://navolive-app-user-jq5o.onrender.com',
   nodeEnv: process.env.NODE_ENV || 'development',
 
   jwtSecret: process.env.JWT_SECRET || 'bogolive-jwt-secret-key-change-in-production',

@@ -240,7 +240,7 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
         });
 
         const pendingVc = Number(localStorage.getItem(PENDING_VC_KEY) || 0);
-        if (isForced || pendingVc === latest.versionCode) {
+        if (!isForced && pendingVc === latest.versionCode) {
           await get().startUpdate();
         }
 
@@ -384,6 +384,19 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
 
   onAppResume: async () => {
     if (Capacitor.getPlatform() !== 'android') return;
+    // Always re-read installed versionCode from PackageManager on resume
+    await get().initAppInfo();
+
+    const { latest, currentVersionCode } = get();
+    if (latest && currentVersionCode > 0 && currentVersionCode >= latest.versionCode) {
+      try {
+        localStorage.removeItem(PENDING_VC_KEY);
+      } catch {}
+      ApkUpdater.cleanupOldApks().catch(() => {});
+      set({ status: 'upToDate', modalOpen: false, errorMessage: null });
+      return;
+    }
+
     const { status, downloadedFileName } = get();
     if (status === 'needsPermission' && downloadedFileName) {
       try {

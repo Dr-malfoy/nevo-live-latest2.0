@@ -31,7 +31,7 @@ export function getMediaUrl(url?: string | null, options?: MediaUrlOptions): str
   const envApi = import.meta.env.VITE_API_URL;
   const remoteOrigin = (envApi && (envApi.startsWith('http://') || envApi.startsWith('https://')))
     ? envApi.replace(/\/api\/?$/, '')
-    : 'https://nevo-live-latest.onrender.com';
+    : 'https://navolive-app.onrender.com';
 
   let finalUrl = trimmed;
 

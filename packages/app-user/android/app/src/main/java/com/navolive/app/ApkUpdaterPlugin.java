@@ -337,6 +337,42 @@ public class ApkUpdaterPlugin extends Plugin {
                 return;
             }
 
+            // Verify downloaded APK's internal packageName and versionCode before installing (prevents update loops)
+            try {
+                Context ctx = getContext();
+                PackageManager pm = ctx.getPackageManager();
+                PackageInfo installedInfo;
+                PackageInfo archiveInfo;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    installedInfo = pm.getPackageInfo(ctx.getPackageName(), PackageManager.PackageInfoFlags.of(0));
+                    archiveInfo = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), PackageManager.PackageInfoFlags.of(0));
+                } else {
+                    installedInfo = pm.getPackageInfo(ctx.getPackageName(), 0);
+                    archiveInfo = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
+                }
+                if (archiveInfo != null) {
+                    if (!ctx.getPackageName().equals(archiveInfo.packageName)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        apkFile.delete();
+                        call.reject("Downloaded APK package mismatch (" + archiveInfo.packageName + ")", "PACKAGE_MISMATCH");
+                        return;
+                    }
+                    long installedCode = PackageInfoCompat.getLongVersionCode(installedInfo);
+                    long archiveCode = PackageInfoCompat.getLongVersionCode(archiveInfo);
+                    if (archiveCode <= installedCode) {
+                        //noinspection ResultOfMethodCallIgnored
+                        apkFile.delete();
+                        call.reject(
+                                "Downloaded APK (versionCode " + archiveCode + ") is not newer than installed app (versionCode " + installedCode + ").",
+                                "APK_NOT_NEWER"
+                        );
+                        return;
+                    }
+                }
+            } catch (Exception verifyEx) {
+                Log.w(TAG, "Archive info pre-check skipped: " + verifyEx.getMessage());
+            }
+
             Uri apkUri = FileProvider.getUriForFile(
                     getContext(),
                     getContext().getPackageName() + ".fileprovider",

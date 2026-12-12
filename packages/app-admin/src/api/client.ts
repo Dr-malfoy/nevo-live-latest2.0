@@ -6,7 +6,7 @@ const isLocal =
 
 const API_BASE = isLocal
   ? '/api'
-  : import.meta.env.VITE_API_URL || 'https://nevo-live-latest-v98z.onrender.com/api';
+  : import.meta.env.VITE_API_URL || 'https://navolive-app.onrender.com/api';
 
 const client = axios.create({
   baseURL: API_BASE,

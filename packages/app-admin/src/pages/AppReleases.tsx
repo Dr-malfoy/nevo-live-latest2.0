@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { adminApi } from '../api';
 import client from '../api/client';
+import { inspectApkInBrowser, type BrowserApkManifestInfo } from '../lib/apkInspector';
 
 interface AppReleaseItem {
   id: string;
@@ -75,6 +76,7 @@ export const AppReleases = () => {
   const [publishMode, setPublishMode] = useState<'file' | 'url'>('file');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [apkFile, setApkFile] = useState<File | null>(null);
+  const [detectedApkMeta, setDetectedApkMeta] = useState<BrowserApkManifestInfo | null>(null);
   const [externalUrl, setExternalUrl] = useState('');
   const [externalSha256, setExternalSha256] = useState('');
   const [versionName, setVersionName] = useState('');
@@ -138,19 +140,38 @@ export const AppReleases = () => {
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
     if (!file) {
       setApkFile(null);
+      setDetectedApkMeta(null);
       return;
     }
     if (!file.name.toLowerCase().endsWith('.apk')) {
       showToast('error', 'Please select a valid .apk file');
       e.target.value = '';
       setApkFile(null);
+      setDetectedApkMeta(null);
       return;
     }
+
     setApkFile(file);
+    try {
+      const meta = await inspectApkInBrowser(file);
+      if (meta.packageName !== 'com.navolive.app') {
+        showToast('error', `Wrong APK package "${meta.packageName}". Expected "com.navolive.app".`);
+        e.target.value = '';
+        setApkFile(null);
+        setDetectedApkMeta(null);
+        return;
+      }
+      setDetectedApkMeta(meta);
+      setVersionName(meta.versionName);
+      setVersionCode(meta.versionCode);
+      showToast('success', `Detected APK: v${meta.versionName} (versionCode ${meta.versionCode})`);
+    } catch {
+      setDetectedApkMeta(null);
+    }
   };
 
   const handlePublish = async (e: React.FormEvent) => {
@@ -191,6 +212,7 @@ export const AppReleases = () => {
             : `FCM: skipped (${notif?.fcm?.skippedReason || 'disabled'})`;
           showToast('success', `Release v${versionName.trim()} (${versionCode}) uploaded! ${fcmNote}`);
           setApkFile(null);
+          setDetectedApkMeta(null);
           if (fileInputRef.current) fileInputRef.current.value = '';
           setVersionName('');
           setChangelog('');
@@ -464,9 +486,16 @@ export const AppReleases = () => {
                 className="block w-full text-sm text-dark-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary-600 file:text-white hover:file:bg-primary-500 cursor-pointer bg-dark-700/60 border border-dark-600/60 rounded-lg p-2"
               />
               {apkFile && (
-                <p className="text-xs text-dark-400 mt-1">
-                  Selected: <span className="text-white font-medium">{apkFile.name}</span> ({formatBytes(apkFile.size)})
-                </p>
+                <div className="text-xs text-dark-400 mt-1 space-y-0.5">
+                  <p>
+                    Selected: <span className="text-white font-medium">{apkFile.name}</span> ({formatBytes(apkFile.size)})
+                  </p>
+                  {detectedApkMeta && (
+                    <p className="text-emerald-400 font-medium">
+                      Verified APK Manifest: {detectedApkMeta.packageName} &middot; v{detectedApkMeta.versionName} (versionCode {detectedApkMeta.versionCode})
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           ) : (
@@ -518,7 +547,7 @@ export const AppReleases = () => {
 
           <div>
             <label className="block text-xs font-medium text-dark-300 mb-1.5">
-              Version Code * (must be &gt; current)
+              Version Code * (must match build.gradle &amp; be &gt; current)
             </label>
             <input
               type="number"
@@ -529,6 +558,9 @@ export const AppReleases = () => {
               required
               className="w-full px-3 py-2 rounded-lg bg-dark-700/60 border border-dark-600/60 text-white text-sm focus:outline-none focus:border-primary-500"
             />
+            <p className="text-[11px] text-amber-400 mt-1">
+              Must match the APK&apos;s internal versionCode in build.gradle, otherwise users will loop after installing.
+            </p>
           </div>
 
           <div>

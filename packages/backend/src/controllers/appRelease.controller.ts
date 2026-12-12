@@ -11,7 +11,11 @@ import {
 import { AppRelease, type IAppReleaseDocument } from '../models';
 import { apkStorageService } from '../services/apkStorage.service';
 import { appReleaseNotificationService } from '../services/appReleaseNotification.service';
+import { inspectApkManifest } from '../utils/apkManifest';
+import { getIO } from '../socket';
 import { sendError, sendPaginated, sendSuccess } from '../utils/response';
+
+const EXPECTED_PACKAGE_NAME = process.env.ANDROID_APP_ID || 'com.navolive.app';
 
 function toDTO(doc: IAppReleaseDocument): AppReleaseDTO {
   return {
@@ -66,6 +70,46 @@ export const appReleaseController = {
 
       const { versionCode, versionName, changelog, forceUpdate, minSupportedVersionCode, isActive, sendNotification } =
         parsed.data;
+
+      // Verify actual AndroidManifest.xml inside the APK so DB version NEVER mismatches APK binary (prevents infinite update loops)
+      try {
+        const manifest = inspectApkManifest(tempFilePath);
+        if (manifest.packageName !== EXPECTED_PACKAGE_NAME) {
+          await fs.promises.unlink(tempFilePath).catch(() => {});
+          sendError(
+            res,
+            `Invalid APK package "${manifest.packageName}". Expected "${EXPECTED_PACKAGE_NAME}".`,
+            400
+          );
+          return;
+        }
+        if (manifest.versionCode !== versionCode) {
+          await fs.promises.unlink(tempFilePath).catch(() => {});
+          sendError(
+            res,
+            `Version Code mismatch! This APK file was built with versionCode ${manifest.versionCode} (v${manifest.versionName}), but you entered versionCode ${versionCode}. They must match to prevent an infinite update loop.`,
+            400
+          );
+          return;
+        }
+        if (manifest.versionName !== versionName) {
+          await fs.promises.unlink(tempFilePath).catch(() => {});
+          sendError(
+            res,
+            `Version Name mismatch! This APK file was built with versionName "${manifest.versionName}", but you entered "${versionName}".`,
+            400
+          );
+          return;
+        }
+      } catch (manifestErr: any) {
+        await fs.promises.unlink(tempFilePath).catch(() => {});
+        sendError(
+          res,
+          `Invalid Android APK: ${manifestErr?.message || 'Could not read AndroidManifest.xml'}`,
+          400
+        );
+        return;
+      }
 
       const highest = await AppRelease.findOne().sort({ versionCode: -1 }).select('versionCode').lean();
       if (highest && versionCode <= highest.versionCode) {
@@ -272,6 +316,31 @@ export const appReleaseController = {
         return;
       }
 
+      // Broadcast real-time update event whenever an active release is updated (e.g. Force toggled ON)
+      if (
+        updated.isActive &&
+        (parsed.data.forceUpdate !== undefined ||
+          parsed.data.isActive !== undefined ||
+          parsed.data.apkUrl !== undefined ||
+          parsed.data.minSupportedVersionCode !== undefined)
+      ) {
+        try {
+          getIO().emit('app:update_available', {
+            versionCode: updated.versionCode,
+            versionName: updated.versionName,
+            apkUrl: resolvePublicUrl(req, updated.apkUrl),
+            sha256: updated.sha256,
+            fileSize: updated.fileSize,
+            changelog: updated.changelog || '',
+            forceUpdate: Boolean(updated.forceUpdate),
+            minSupportedVersionCode: updated.minSupportedVersionCode || 0,
+            createdAt: updated.createdAt instanceof Date ? updated.createdAt.toISOString() : String(updated.createdAt),
+          });
+        } catch {
+          // Socket may not be initialized
+        }
+      }
+
       sendSuccess(res, toDTO(updated), 'App release updated');
     } catch (err) {
       next(err);
@@ -321,7 +390,7 @@ export const appReleaseController = {
         return;
       }
 
-      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const payload: LatestReleaseResponse = {
         versionCode: release.versionCode,
         versionName: release.versionName,

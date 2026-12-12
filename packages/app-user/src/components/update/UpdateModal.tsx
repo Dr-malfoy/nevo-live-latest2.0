@@ -167,9 +167,10 @@ export const UpdateModal = () => {
                 <button
                   type="button"
                   onClick={() => startUpdate()}
-                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#FF3B5C] to-[#FF6A88] text-sm font-semibold text-white shadow-md active:scale-[0.99]"
+                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#FF3B5C] to-[#FF6A88] text-sm font-semibold text-white shadow-md active:scale-[0.99] flex items-center justify-center gap-2"
                 >
-                  Update now
+                  <Download className="w-4 h-4" />
+                  {forced ? 'Download & Update' : 'Update now'}
                 </button>
               </>
             )}
