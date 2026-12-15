@@ -75,6 +75,7 @@ export interface LiveRoomProps {
   pendingMicInvite?: { streamId: string; hostId: string; hostNickname: string; hostAvatar?: string; streamTitle?: string } | null;
   onAcceptMicInvite?: () => void;
   onDeclineMicInvite?: () => void;
+  levelEntry?: { id: string; nickname: string; avatar?: string; level: number } | null;
   pendingMicRequester?: import('./MicRequestBanner').MicRequester | null;
   onAcceptMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
   onDeclineMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;

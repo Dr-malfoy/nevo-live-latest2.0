@@ -89,6 +89,7 @@ export const LiveRoom = ({
   pendingMicInvite = null,
   onAcceptMicInvite,
   onDeclineMicInvite,
+  levelEntry = null,
   pendingMicRequester = null,
   onAcceptMicRequest,
   onDeclineMicRequest,
@@ -791,6 +792,39 @@ export const LiveRoom = ({
 
       {/* Notifications / reactions / hearts / gifts */}
       <NotificationOverlay notifications={notifications} onDismiss={onDismissNotification} durationMs={5000} />
+
+      {/* High-Level User Special Entry Animation */}
+      <AnimatePresence>
+        {levelEntry && (
+          <motion.div
+            key={levelEntry.id}
+            initial={{ opacity: 0, x: -120, scale: 0.9 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 120, scale: 0.9 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+            className="absolute top-28 left-3 z-40 pointer-events-none select-none flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-amber-500/90 via-yellow-500/85 to-orange-500/90 border border-yellow-200/70 shadow-[0_0_25px_rgba(245,158,11,0.75)] backdrop-blur-md"
+          >
+            {levelEntry.avatar ? (
+              <img src={levelEntry.avatar} alt="" className="w-8 h-8 rounded-full object-cover border-2 border-white shadow" />
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-white/20 border-2 border-white flex items-center justify-center text-xs font-black text-white">
+                {levelEntry.nickname?.charAt(0) || 'V'}
+              </div>
+            )}
+            <div className="flex items-center gap-1.5 pr-1">
+              <span className="px-1.5 py-0.5 rounded-md bg-black/50 text-yellow-300 text-[10px] font-black tracking-wide">
+                Lv.{levelEntry.level}
+              </span>
+              <span className="text-xs font-extrabold text-white drop-shadow truncate max-w-[140px]">
+                {levelEntry.nickname}
+              </span>
+              <span className="text-[11px] font-bold text-yellow-100">
+                ✨ entered!
+              </span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <ReactionOverlay items={reactions} />
       <FloatingHearts hearts={hearts} />
       <GiftOverlay burst={giftBurst} currentUserId={user?._id} />
@@ -833,7 +867,7 @@ export const LiveRoom = ({
             initial={{ opacity: 0, y: -24, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -24, scale: 0.95 }}
-            className="absolute top-20 inset-x-4 z-50 bg-[#1a1333]/95 backdrop-blur-xl border border-pink-500/40 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3"
+            className="absolute top-20 inset-x-4 z-[95] bg-[#1a1333]/95 backdrop-blur-xl border border-pink-500/40 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {pendingMicInvite.hostAvatar ? (
@@ -993,6 +1027,7 @@ export const LiveRoom = ({
         onDeclineMicRequest={onDeclineMicRequest}
         onMuteSpeaker={onMuteSpeaker}
         onKickSpeaker={onKickSpeaker}
+        onOpenInviteCall={isHost && onInviteSpeaker ? () => setShowAudience(true) : undefined}
         onToggleCamera={onToggleCamera}
         onToggleMic={onToggleMic}
         onSwitchCamera={handleSwitchCamera}
@@ -1179,6 +1214,7 @@ export const LiveRoom = ({
         streamId={stream?._id}
         viewers={viewers}
         isHost={isHost}
+        currentUserId={user?._id}
         speakers={speakers}
         onInviteSpeaker={onInviteSpeaker}
         onClose={() => setShowAudience(false)}
@@ -1251,6 +1287,7 @@ export const LiveRoom = ({
             if (isHost) onEnd();
             else onLeave();
           }}
+          onLeaveStream={onLeave}
           currentUserId={user?._id}
           messages={messages}
           onSendMessage={onChatSend}
@@ -1289,6 +1326,7 @@ export const LiveRoom = ({
           onOpenPKRank={() => setShowPKRank(true)}
           onOpenGift={onOpenGift}
           onShare={() => setShowShareModal(true)}
+          onOpenInviteCall={isHost && onInviteSpeaker ? () => setShowAudience(true) : undefined}
           isMirrored={mirrorOn}
         />
       )}

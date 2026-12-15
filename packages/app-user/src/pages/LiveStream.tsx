@@ -101,6 +101,7 @@ export const LiveStreamPage = ({
   const [micRequestPending, setMicRequestPending] = useState(false);
   const [pendingMicRequester, setPendingMicRequester] = useState<MicRequester | null>(null);
   const [pendingMicInvite, setPendingMicInvite] = useState<{ streamId: string; hostId: string; hostNickname: string; hostAvatar?: string; streamTitle?: string } | null>(null);
+  const [levelEntry, setLevelEntry] = useState<{ id: string; nickname: string; avatar?: string; level: number } | null>(null);
   const [customGiftReceiverId, setCustomGiftReceiverId] = useState<string | null>(null);
   const [profileModalUserId, setProfileModalUserId] = useState<string | null>(null);
   const [pkBattle, setPkBattle] = useState<any>(null);
@@ -563,6 +564,22 @@ export const LiveStreamPage = ({
     }
   }, [joined, isHost, stream?.type, playLocalVideo]);
 
+  // If friend accepted a live call invite from outside the room, auto-enable mic once joined
+  useEffect(() => {
+    if (!joined || !id || isHost) return;
+    try {
+      const pendingStreamId = sessionStorage.getItem('nevo:autoJoinMicStream');
+      if (pendingStreamId && pendingStreamId === id) {
+        sessionStorage.removeItem('nevo:autoJoinMicStream');
+        setIsSpeaker(true);
+        const t = setTimeout(() => {
+          toggleMic(true).catch(() => {});
+        }, 350);
+        return () => clearTimeout(t);
+      }
+    } catch {}
+  }, [joined, id, isHost, toggleMic]);
+
   // Only refresh video tracks when window actually transitions between minimized and full-screen
   const prevMinimizedRef = useRef(isMinimized);
   useEffect(() => {
@@ -838,6 +855,19 @@ export const LiveStreamPage = ({
       recentJoinsRef.current.set(joinKey, now);
 
       totalViewersRef.current += 1;
+      const entryLevel = Math.max(Number(msg?.level || 0), Number(msg?.wealthLevel || 0), Number(msg?.liveLevel || 0));
+      if (msg?.nickname && (entryLevel >= 10 || msg?.isVip || msg?.noble?.type)) {
+        const entryId = `entry-${joinKey}-${now}`;
+        setLevelEntry({
+          id: entryId,
+          nickname: msg.nickname,
+          avatar: msg.avatar,
+          level: Math.max(entryLevel, 10),
+        });
+        setTimeout(() => {
+          setLevelEntry((curr) => (curr?.id === entryId ? null : curr));
+        }, 4000);
+      }
       if (msg?.nickname) {
         const joinId = `join-${joinKey}-${now}-${Math.random()}`;
         setChatMessages((prev) => [
@@ -950,12 +980,13 @@ export const LiveStreamPage = ({
     };
     const onMicResponse = (data: any) => {
       const myId = String(userRef.current?._id || (userRef.current as any)?.id || '');
+      const targetUserId = data?.requesterUserId || data?.requesterId;
       // If scoped to a specific user, ensure it is meant for this user
-      if (data?.requesterUserId && myId && String(data.requesterUserId) !== myId) {
+      if (targetUserId && myId && String(targetUserId) !== myId) {
         return;
       }
       setMicRequestPending(false);
-      if (data?.approved) {
+      if (data?.approved || data?.accepted) {
         setIsSpeaker(true);
         showToast(data.message || 'The host accepted your speak request!', 'success');
         toggleMic(true).catch((err) => {
@@ -1795,6 +1826,7 @@ export const LiveStreamPage = ({
           }
         } : undefined}
         pendingMicInvite={pendingMicInvite}
+        levelEntry={levelEntry}
         onAcceptMicInvite={() => {
           if (socket && pendingMicInvite) {
             socket.emit('stream:mic:invite-respond', { streamId: pendingMicInvite.streamId, accepted: true });
