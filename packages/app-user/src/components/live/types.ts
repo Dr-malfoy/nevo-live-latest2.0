@@ -71,6 +71,10 @@ export interface LiveRoomProps {
   onRequestMic?: () => void;
   onMuteSpeaker?: (userId: string, isMuted: boolean) => void;
   onKickSpeaker?: (userId: string) => void;
+  onInviteSpeaker?: (userId: string) => void;
+  pendingMicInvite?: { streamId: string; hostId: string; hostNickname: string; hostAvatar?: string; streamTitle?: string } | null;
+  onAcceptMicInvite?: () => void;
+  onDeclineMicInvite?: () => void;
   pendingMicRequester?: import('./MicRequestBanner').MicRequester | null;
   onAcceptMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
   onDeclineMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;

@@ -100,6 +100,7 @@ export const LiveStreamPage = ({
   const [isSpeaker, setIsSpeaker] = useState(false);
   const [micRequestPending, setMicRequestPending] = useState(false);
   const [pendingMicRequester, setPendingMicRequester] = useState<MicRequester | null>(null);
+  const [pendingMicInvite, setPendingMicInvite] = useState<{ streamId: string; hostId: string; hostNickname: string; hostAvatar?: string; streamTitle?: string } | null>(null);
   const [customGiftReceiverId, setCustomGiftReceiverId] = useState<string | null>(null);
   const [profileModalUserId, setProfileModalUserId] = useState<string | null>(null);
   const [pkBattle, setPkBattle] = useState<any>(null);
@@ -1085,8 +1086,27 @@ export const LiveStreamPage = ({
     socket.on('stream:speakers-update', onSpeakersUpdate);
     socket.on('stream:mic:requested', onMicRequested);
     socket.on('stream:mic:response', onMicResponse);
+    const onMicInvited = (data: any) => {
+      if (data && data.streamId === id && !isHostRef.current) {
+        setPendingMicInvite(data);
+      }
+    };
+    const onMicInviteSent = (data: any) => {
+      if (data && data.streamId === id) {
+        showToast('Call invitation sent!', 'success');
+      }
+    };
+    const onMicInviteDeclined = (data: any) => {
+      if (data && data.streamId === id && isHostRef.current) {
+        showToast(`${data.nickname || 'User'} declined your call invite.`, 'info');
+      }
+    };
+
     socket.on('stream:mic:kicked', onMicKicked);
     socket.on('stream:mic:force-mute', onForceMute);
+    socket.on('stream:mic:invited', onMicInvited);
+    socket.on('stream:mic:invite-sent', onMicInviteSent);
+    socket.on('stream:mic:invite-declined', onMicInviteDeclined);
 
     // PK Battle socket events
     const onPkInvite = (data: any) => {
@@ -1174,6 +1194,9 @@ export const LiveStreamPage = ({
       socket.off('stream:mic:response', onMicResponse);
       socket.off('stream:mic:kicked', onMicKicked);
       socket.off('stream:mic:force-mute', onForceMute);
+      socket.off('stream:mic:invited', onMicInvited);
+      socket.off('stream:mic:invite-sent', onMicInviteSent);
+      socket.off('stream:mic:invite-declined', onMicInviteDeclined);
       socket.off('pk:live:invite', onPkInvite);
       socket.off('pk:live:start', onPkStart);
       socket.off('pk:live:score', onPkScore);
@@ -1766,6 +1789,24 @@ export const LiveStreamPage = ({
         onRequestMic={handleRequestMic}
         onMuteSpeaker={handleMuteSpeaker}
         onKickSpeaker={handleKickSpeaker}
+        onInviteSpeaker={isHost ? (targetUserId: string) => {
+          if (socket && id && targetUserId) {
+            socket.emit('stream:mic:invite', { streamId: id, targetUserId });
+          }
+        } : undefined}
+        pendingMicInvite={pendingMicInvite}
+        onAcceptMicInvite={() => {
+          if (socket && pendingMicInvite) {
+            socket.emit('stream:mic:invite-respond', { streamId: pendingMicInvite.streamId, accepted: true });
+            setPendingMicInvite(null);
+          }
+        }}
+        onDeclineMicInvite={() => {
+          if (socket && pendingMicInvite) {
+            socket.emit('stream:mic:invite-respond', { streamId: pendingMicInvite.streamId, accepted: false });
+            setPendingMicInvite(null);
+          }
+        }}
         pendingMicRequester={pendingMicRequester}
         onAcceptMicRequest={handleAcceptMicRequest}
         onDeclineMicRequest={handleDeclineMicRequest}

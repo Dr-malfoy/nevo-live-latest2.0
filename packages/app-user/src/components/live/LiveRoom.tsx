@@ -85,6 +85,10 @@ export const LiveRoom = ({
   onRequestMic,
   onMuteSpeaker,
   onKickSpeaker,
+  onInviteSpeaker,
+  pendingMicInvite = null,
+  onAcceptMicInvite,
+  onDeclineMicInvite,
   pendingMicRequester = null,
   onAcceptMicRequest,
   onDeclineMicRequest,
@@ -822,6 +826,52 @@ export const LiveRoom = ({
         />
       )}
 
+      {/* Audience Call Invite Popup Banner (Host invited viewer/friend to call) */}
+      <AnimatePresence>
+        {!isHost && pendingMicInvite && onAcceptMicInvite && onDeclineMicInvite && (
+          <motion.div
+            initial={{ opacity: 0, y: -24, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -24, scale: 0.95 }}
+            className="absolute top-20 inset-x-4 z-50 bg-[#1a1333]/95 backdrop-blur-xl border border-pink-500/40 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              {pendingMicInvite.hostAvatar ? (
+                <img src={pendingMicInvite.hostAvatar} alt="" className="w-10 h-10 rounded-full object-cover border border-pink-400 shrink-0" />
+              ) : (
+                <div className="w-10 h-10 rounded-full bg-pink-500/20 border border-pink-400 flex items-center justify-center text-sm font-bold text-pink-200 shrink-0">
+                  {pendingMicInvite.hostNickname?.charAt(0) || 'H'}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-white truncate">
+                  {pendingMicInvite.hostNickname} invited you to the call!
+                </p>
+                <p className="text-[11px] text-white/60 truncate">
+                  Tap Accept to turn on your mic & join
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onDeclineMicInvite}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-colors"
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                onClick={onAcceptMicInvite}
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 text-xs font-black text-white shadow-lg active:scale-95 transition-all"
+              >
+                Accept
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Top 5 Gifter Showcase & Co-speaker Seats (5 Vertical Slots on the Right) */}
       {(() => {
         const cleanHostId = host?._id
@@ -1128,6 +1178,9 @@ export const LiveRoom = ({
         open={showAudience}
         streamId={stream?._id}
         viewers={viewers}
+        isHost={isHost}
+        speakers={speakers}
+        onInviteSpeaker={onInviteSpeaker}
         onClose={() => setShowAudience(false)}
         onViewerClick={(v) => {
           setShowAudience(false);

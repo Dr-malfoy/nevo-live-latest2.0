@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { PiXBold as X, PiUsersFill as Users } from 'react-icons/pi';
+import { PiXBold as X, PiUsersFill as Users, PiPhonePlusFill as PhonePlus } from 'react-icons/pi';
 import { Avatar } from '../user';
 import { streamsApi } from '../../api';
 
@@ -21,11 +21,14 @@ interface AudienceListProps {
   open: boolean;
   streamId?: string;
   viewers: Viewer[];
+  isHost?: boolean;
+  speakers?: { userId: string }[];
+  onInviteSpeaker?: (userId: string) => void;
   onClose: () => void;
   onViewerClick?: (viewer: Viewer) => void;
 }
 
-export const AudienceList = ({ open, streamId, viewers: initialViewers, onClose, onViewerClick }: AudienceListProps) => {
+export const AudienceList = ({ open, streamId, viewers: initialViewers, isHost = false, speakers = [], onInviteSpeaker, onClose, onViewerClick }: AudienceListProps) => {
   const [apiViewers, setApiViewers] = useState<Viewer[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -146,6 +149,21 @@ export const AudienceList = ({ open, streamId, viewers: initialViewers, onClose,
                           </span>
                         </div>
                       </div>
+
+                      {/* Right: Invite to Call button for Host */}
+                      {isHost && onInviteSpeaker && v.userId && !speakers.some((s) => String(s.userId) === String(v.userId)) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onInviteSpeaker(v.userId);
+                          }}
+                          className="px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-400 hover:to-purple-500 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-md active:scale-95 transition-all"
+                        >
+                          <PhonePlus className="w-3.5 h-3.5" />
+                          Invite
+                        </button>
+                      )}
                     </motion.div>
                   );
                 })}

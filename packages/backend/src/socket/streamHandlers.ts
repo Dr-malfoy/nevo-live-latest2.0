@@ -818,6 +818,80 @@ export const registerStreamHandlers = (socket: Socket): void => {
     }
   });
 
+  // Host invites a friend or viewer to join the live call / microphone
+  socket.on('stream:mic:invite', async ({ streamId, targetUserId }) => {
+    try {
+      const hostUserId = socket.data.user?.userId;
+      if (!hostUserId || !streamId || !targetUserId) return;
+
+      const stream = await LiveStream.findById(streamId).select('hostId title').lean();
+      if (!stream) return;
+      const streamHostId = typeof stream.hostId === 'object' && stream.hostId !== null
+        ? ((stream.hostId as any)._id?.toString() || stream.hostId.toString())
+        : String(stream.hostId);
+
+      if (streamHostId !== String(hostUserId)) return;
+
+      const hostUser = await User.findById(hostUserId).select('nickname avatar').lean();
+
+      getIO().to(`user:${targetUserId}`).emit('stream:mic:invited', {
+        streamId,
+        hostId: hostUserId,
+        hostNickname: hostUser?.nickname || 'Host',
+        hostAvatar: hostUser?.avatar || '',
+        streamTitle: stream.title || 'Live Stream',
+      });
+
+      socket.emit('stream:mic:invite-sent', { streamId, targetUserId });
+    } catch (err) {
+      console.error('[streamHandlers] stream:mic:invite error:', err);
+    }
+  });
+
+  // Invited user responds to the host's call/mic invitation
+  socket.on('stream:mic:invite-respond', async ({ streamId, accepted }) => {
+    try {
+      const userId = socket.data.user?.userId;
+      if (!userId || !streamId) return;
+
+      if (accepted) {
+        const userDoc = await User.findById(userId).select('nickname avatar').lean();
+        if (!streamSpeakersMap.has(streamId)) {
+          streamSpeakersMap.set(streamId, new Map());
+        }
+        const speakers = streamSpeakersMap.get(streamId)!;
+        speakers.set(String(userId), {
+          userId: String(userId),
+          nickname: userDoc?.nickname || 'Guest',
+          avatar: userDoc?.avatar || '',
+          isMuted: false,
+          approvedAt: new Date(),
+        });
+
+        getIO().to(`user:${userId}`).emit('stream:mic:response', {
+          streamId,
+          requesterId: String(userId),
+          accepted: true,
+          message: 'You joined the live call!',
+        });
+
+        getIO().to(`stream:${streamId}`).emit('stream:speakers-update', {
+          streamId,
+          speakers: getSpeakers(streamId),
+        });
+      } else {
+        const userDoc = await User.findById(userId).select('nickname').lean();
+        getIO().to(`stream:${streamId}`).emit('stream:mic:invite-declined', {
+          streamId,
+          userId: String(userId),
+          nickname: userDoc?.nickname || 'User',
+        });
+      }
+    } catch (err) {
+      console.error('[streamHandlers] stream:mic:invite-respond error:', err);
+    }
+  });
+
   socket.on('stream:highlight', async ({ streamId, message }, ack) => {
     try {
       const userId = socket.data.user?.userId;
