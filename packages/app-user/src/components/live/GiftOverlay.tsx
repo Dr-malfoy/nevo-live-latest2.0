@@ -88,7 +88,7 @@ export const GiftOverlay = ({ burst, currentUserId }: GiftOverlayProps) => {
   const hasMediaIcon = isMediaUrl(rawIcon);
   const mediaUrl = hasMediaIcon ? getMediaUrl(rawIcon) : '';
   const price = burst.gift?.priceDiamonds || (burst.gift as any)?.price || 1;
-  const totalCoins = price * count;
+  const totalCoins = Math.round(price * count * 0.7);
 
   return (
     <AnimatePresence>

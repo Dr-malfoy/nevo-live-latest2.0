@@ -903,7 +903,7 @@ export const LiveStreamPage = ({
             return true;
           }
         );
-        setTopGifters(filtered);
+        setTopGifters(filtered.map((g: any) => ({ ...g, totalGifts: Math.round((g.totalGifts || 0) * 0.7) })));
       }
     };
     const onSpeakersUpdate = (data: any) => {

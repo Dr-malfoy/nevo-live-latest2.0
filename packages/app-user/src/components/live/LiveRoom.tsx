@@ -524,7 +524,7 @@ export const LiveRoom = ({
       if (!m.isGift || !m.gift) continue;
       const gId = m.gift._id || m.gift.name || 'unknown';
       const count = m.count || 1;
-      const diamonds = (m.gift.diamondPrice || 10) * count;
+      const diamonds = Math.round((m.gift.diamondPrice || 10) * count * 0.7);
       const existing = giftMap.get(gId);
       if (existing) {
         existing.count += count;
