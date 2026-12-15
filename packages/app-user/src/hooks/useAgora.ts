@@ -546,6 +546,44 @@ export const useAgora = () => {
         };
 
         let visibilityTimers: ReturnType<typeof setTimeout>[] = [];
+        let wasHidden = false;
+        const recoverVideoOnResume = async () => {
+          if (localVideoRef.current && cameraOnRef.current) {
+            try {
+              const track = localVideoRef.current.getMediaStreamTrack?.();
+              const isEnded = !track || track.readyState === 'ended';
+              if (isEnded || wasHidden) {
+                await localVideoRef.current.setEnabled(false).catch(() => {});
+                await localVideoRef.current.setEnabled(true).catch(() => {});
+                const videoArea = document.getElementById('agora-video-area');
+                if (videoArea) {
+                  localVideoRef.current.play(videoArea);
+                }
+              }
+            } catch (camErr) {
+              console.warn('[useAgora] Camera resume error:', camErr);
+            }
+          }
+          if (clientRef.current) {
+            const videoArea = document.getElementById('agora-video-area');
+            clientRef.current.remoteUsers.forEach((remoteUser) => {
+              if (remoteUser.videoTrack && videoArea) {
+                try {
+                  let container = document.getElementById(`remote-container-${remoteUser.uid}`);
+                  if (!container) {
+                    container = document.createElement('div');
+                    container.id = `remote-container-${remoteUser.uid}`;
+                    container.className = 'absolute inset-0 w-full h-full';
+                    videoArea.appendChild(container);
+                  }
+                  remoteUser.videoTrack.play(container);
+                } catch {}
+              }
+            });
+          }
+          wasHidden = false;
+        };
+
         const onVisibilityOrFocus = (evt?: Event) => {
           console.log('[CAM-DEBUG] visibility/app event:', {
             ts: Date.now(),
@@ -555,12 +593,17 @@ export const useAgora = () => {
           });
           handleScreenVisibility();
           if (document.visibilityState === 'hidden') {
+            wasHidden = true;
             visibilityTimers.forEach(clearTimeout);
             visibilityTimers = [
               setTimeout(handleScreenVisibility, 250),
               setTimeout(handleScreenVisibility, 800),
               setTimeout(handleScreenVisibility, 2000),
             ];
+          } else if (document.visibilityState === 'visible' && wasHidden) {
+            setTimeout(() => {
+              recoverVideoOnResume();
+            }, 200);
           }
         };
 
