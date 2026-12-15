@@ -5,6 +5,7 @@ import {
   PiGiftFill as GiftIcon,
   PiCameraRotateFill as CameraRotate,
   PiSquaresFourFill as Grid,
+  PiGameControllerFill as GameController,
 } from 'react-icons/pi';
 import { MouthIcon, MouthOffIcon } from './MouthIcons';
 import { MessageInput } from './MessageInput';
@@ -32,6 +33,7 @@ interface BottomToolbarProps {
   onChatSend: (message: string) => void;
   onOpenMenu?: () => void;
   onOpenPK?: () => void;
+  onOpenGames?: () => void;
   elapsed?: string;
 }
 
@@ -140,6 +142,7 @@ export const BottomToolbar = ({
   onChatSend,
   onOpenMenu,
   onOpenPK,
+  onOpenGames,
   elapsed,
 }: BottomToolbarProps) => (
   <motion.div
@@ -206,8 +209,17 @@ export const BottomToolbar = ({
           </motion.button>
         )}
 
-        {/* ❤️ Love button (placed beside gift) */}
-        <LoveBtn onTap={onLike} />
+        {/* 🎮 Game shortcut button (placed beside gift in place of Love) */}
+        {onOpenGames && (
+          <motion.button
+            whileTap={{ scale: 0.9 }}
+            onClick={onOpenGames}
+            aria-label="Games"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-tr from-violet-600 to-fuchsia-600 border border-violet-300/40 shadow-[0_0_12px_rgba(139,92,246,0.45)] flex items-center justify-center shrink-0"
+          >
+            <GameController className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+          </motion.button>
+        )}
 
         {/* 🎁 Gift button */}
         <motion.button

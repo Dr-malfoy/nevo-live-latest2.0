@@ -25,7 +25,7 @@ import { GiftGalleryModal } from './GiftGalleryModal';
 import { AudienceRewardModal } from './AudienceRewardModal';
 import { ShareModal } from './ShareModal';
 import { useUIStore, useLivePlayerStore } from '../../stores';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import type { LiveRoomProps } from './types';
 
 /** Isolated memoized video container so 1s timers, chat, gifts, and PK scores never re-reconcile #agora-video-area */
@@ -166,6 +166,10 @@ export const LiveRoom = ({
   // Beauty, Mirror, Noise Reduction State
   const showToast = useUIStore((s) => s.showToast);
   const navigate = useNavigate();
+  const location = useLocation();
+  const isGameRoute = /^\/(?:games?(?:\/|$)|aviator(?:\/|$)|teenpatti(?:\/|$)|roulette(?:\/|$)|lucky-spin(?:\/|$))/i.test(
+    location.pathname
+  );
   const [smoothness, setSmoothness] = useState(0);
   const [whitening, setWhitening] = useState(0);
   const [mirrorOn, setMirrorOn] = useState(true);
@@ -405,6 +409,8 @@ export const LiveRoom = ({
   }, [combinedFilterCss]);
 
   const isPkActive = Boolean(pkBattle);
+  // Audience coming from PK into any game page: hide the floating mini window completely while keeping background PK audio running
+  const isAudioOnlyMiniOnGames = Boolean(!isHost && isPkActive && isMinimized && !isInPip && isGameRoute);
 
   // Prevent #agora-video-area from decoding/compositing a competing copy of the host camera while PKBattleView is active (full or minimized)
   useEffect(() => {
@@ -555,7 +561,7 @@ export const LiveRoom = ({
 
   return (
     <motion.div
-      drag={isMinimized && !isInPip}
+      drag={isMinimized && !isInPip && !isAudioOnlyMiniOnGames}
       dragMomentum={false}
       dragElastic={0.05}
       dragConstraints={{
@@ -572,24 +578,27 @@ export const LiveRoom = ({
           didDragRef.current = false;
         }, 160);
       }}
-      style={isInPip ? { x: 0, y: 0 } : (isMinimized ? { x: dragX, y: dragY } : { x: 0, y: 0 })}
+      style={isInPip || isAudioOnlyMiniOnGames ? { x: 0, y: 0 } : (isMinimized ? { x: dragX, y: dragY } : { x: 0, y: 0 })}
       animate={isInPip || !isMinimized ? { x: 0, y: 0 } : undefined}
       transition={{ duration: 0 }}
       onClick={
-        isMinimized && !isInPip
+        isMinimized && !isInPip && !isAudioOnlyMiniOnGames
           ? () => {
               if (!didDragRef.current) onMaximize?.();
             }
           : undefined
       }
+      aria-hidden={isAudioOnlyMiniOnGames || undefined}
       className={
         isInPip
           ? "fixed inset-0 w-full h-full overflow-hidden bg-black z-50 select-none"
-          : (isMinimized
-              ? (isPkActive
-                  ? "fixed bottom-20 right-3.5 w-[264px] h-[164px] z-50 rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.85)] border-2 border-purple-400/50 bg-[#0B0B0F] cursor-pointer select-none touch-none"
-                  : "fixed bottom-20 right-3.5 w-36 h-56 z-50 rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.85)] border-2 border-white/25 bg-[#0B0B0F] cursor-pointer select-none touch-none")
-              : "fixed inset-0 w-full h-full overflow-hidden bg-brand-bg z-40")
+          : (isAudioOnlyMiniOnGames
+              ? "fixed bottom-0 right-0 w-px h-px opacity-0 pointer-events-none overflow-hidden -z-10 select-none"
+              : (isMinimized
+                  ? (isPkActive
+                      ? "fixed bottom-20 right-3.5 w-[264px] h-[164px] z-50 rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.85)] border-2 border-purple-400/50 bg-[#0B0B0F] cursor-pointer select-none touch-none"
+                      : "fixed bottom-20 right-3.5 w-36 h-56 z-50 rounded-2xl overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.85)] border-2 border-white/25 bg-[#0B0B0F] cursor-pointer select-none touch-none")
+                  : "fixed inset-0 w-full h-full overflow-hidden bg-brand-bg z-40"))
       }
       role="region"
       aria-label="Live stream"
@@ -906,6 +915,10 @@ export const LiveRoom = ({
         onChatSend={onChatSend}
         onOpenMenu={() => setToolsOpen(true)}
         onOpenPK={isHost ? () => setShowPKModal(true) : undefined}
+        onOpenGames={() => {
+          useLivePlayerStore.getState().setMinimized(true);
+          navigate('/games');
+        }}
       />
 
       {/* Camera enhancement pickers (host only) */}
@@ -1178,6 +1191,7 @@ export const LiveRoom = ({
           isHost={isHost}
           isMinimized={isMinimized}
           isInPip={isInPip}
+          isAudioOnlyHidden={isAudioOnlyMiniOnGames}
           onMinimize={onMinimize}
           onMaximize={onMaximize}
           onCloseMini={() => {
