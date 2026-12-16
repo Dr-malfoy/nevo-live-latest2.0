@@ -93,6 +93,13 @@ export const LiveRoom = ({
   pendingMicRequester = null,
   onAcceptMicRequest,
   onDeclineMicRequest,
+  cameraApproved = false,
+  cameraRequestPending = false,
+  onRequestCamera,
+  pendingCameraRequester = null,
+  onAcceptCameraRequest,
+  onDeclineCameraRequest,
+  onToggleSpeakerCamera,
   onOpenGiftToUser,
   filterCss,
   activeFilterId,
@@ -854,9 +861,21 @@ export const LiveRoom = ({
       {/* Host Mic Request Popup Banner */}
       {isHost && pendingMicRequester && onAcceptMicRequest && onDeclineMicRequest && (
         <MicRequestBanner
+          mode="mic"
           requester={pendingMicRequester}
           onAccept={onAcceptMicRequest}
           onDecline={onDeclineMicRequest}
+        />
+      )}
+
+      {/* Host Camera Request Popup Banner */}
+      {isHost && pendingCameraRequester && onAcceptCameraRequest && onDeclineCameraRequest && (
+        <MicRequestBanner
+          mode="camera"
+          className={pendingMicRequester ? 'top-36' : ''}
+          requester={pendingCameraRequester}
+          onAccept={onAcceptCameraRequest}
+          onDecline={onDeclineCameraRequest}
         />
       )}
 
@@ -940,6 +959,12 @@ export const LiveRoom = ({
             isSpeaker={isSpeaker}
             micRequestPending={micRequestPending}
             onRequestMic={onRequestMic}
+            cameraOn={cameraOn}
+            cameraApproved={cameraApproved}
+            cameraRequestPending={cameraRequestPending}
+            onRequestCamera={onRequestCamera}
+            onToggleCamera={onToggleCamera}
+            onToggleSpeakerCamera={onToggleSpeakerCamera}
             giftBurst={giftBurst}
             onViewProfile={(uid) => {
               if (onHostClick) onHostClick({ _id: uid, nickname: '', avatar: '' } as any);
@@ -983,6 +1008,9 @@ export const LiveRoom = ({
         isSpeaker={isSpeaker}
         micRequestPending={micRequestPending}
         onRequestMic={onRequestMic}
+        cameraApproved={cameraApproved}
+        cameraRequestPending={cameraRequestPending}
+        onRequestCamera={onRequestCamera}
         isFollowing={isFollowing}
         likeCount={likeCount}
         onLike={handleLike}
@@ -1025,6 +1053,13 @@ export const LiveRoom = ({
         pendingMicRequester={pendingMicRequester}
         onAcceptMicRequest={onAcceptMicRequest}
         onDeclineMicRequest={onDeclineMicRequest}
+        cameraApproved={cameraApproved}
+        cameraRequestPending={cameraRequestPending}
+        onRequestCamera={onRequestCamera}
+        pendingCameraRequester={pendingCameraRequester}
+        onAcceptCameraRequest={onAcceptCameraRequest}
+        onDeclineCameraRequest={onDeclineCameraRequest}
+        onToggleSpeakerCamera={onToggleSpeakerCamera}
         onMuteSpeaker={onMuteSpeaker}
         onKickSpeaker={onKickSpeaker}
         onOpenInviteCall={isHost && onInviteSpeaker ? () => setShowAudience(true) : undefined}

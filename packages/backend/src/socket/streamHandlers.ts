@@ -18,14 +18,13 @@ import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
  */
 const getUserProfile = async (userId?: string) => {
   if (!userId) return { userId: undefined as string | undefined, nickname: 'Guest', avatar: '', level: 1, wealthLevel: 1, liveLevel: 1, isVip: false, diamonds: 0, coins: 0 };
-  const u = await User.findById(userId).select('nickname avatar level wealthLevel liveLevel wealthExp liveStreamSeconds liveStreamMinutes isVip hasPurchasedDiamonds noble diamonds coins').lean();
+  const u = await User.findById(userId).select('nickname avatar level wealthLevel liveLevel wealthExp liveExp liveStreamSeconds liveStreamMinutes isVip hasPurchasedDiamonds noble diamonds coins').lean();
   const isVip = Boolean(u?.isVip || u?.hasPurchasedDiamonds || u?.noble || (u?.diamonds && u.diamonds > 0));
   const wealthExp = Math.max(0, u?.wealthExp || 0);
-  const wealthLevel = u?.wealthLevel && u.wealthLevel > 1 ? u.wealthLevel : calculateWealthLevel(wealthExp, u?.level).level;
-  const liveStreamSeconds = u?.liveStreamSeconds || 0;
-  const liveStreamMinutes = u?.liveStreamMinutes || Math.floor(liveStreamSeconds / 60);
-  const liveLevel = u?.liveLevel && u.liveLevel > 1 ? u.liveLevel : calculateLiveLevel(liveStreamMinutes, u?.level).level;
-  const level = u?.level && u.level > 1 ? u.level : Math.max(wealthLevel, liveLevel, 1);
+  const wealthLevel = calculateWealthLevel(wealthExp).level;
+  const liveExp = Math.max(0, u?.liveExp || 0);
+  const liveLevel = calculateLiveLevel(liveExp).level;
+  const level = Math.max(wealthLevel, liveLevel, 1);
   return {
     userId,
     nickname: u?.nickname || 'Guest',
@@ -51,12 +50,16 @@ export interface StreamSpeaker {
   nickname: string;
   avatar: string;
   isMuted: boolean;
+  cameraApproved?: boolean;
+  cameraOn?: boolean;
+  agoraUid?: number;
   approvedAt: Date;
 }
 
 // In-memory stream tracking for live sessions
 const streamGiftersMap = new Map<string, Map<string, StreamGifter>>();
 const streamSpeakersMap = new Map<string, Map<string, StreamSpeaker>>();
+const streamUserAgoraUidMap = new Map<string, Map<string, number>>();
 const streamLikesMap = new Map<string, Set<string>>();
 // Track 1 like per user per PK battle: battleId -> Set<userId | socketId>
 const pkBattleLikesMap = new Map<string, Set<string>>();
@@ -95,6 +98,10 @@ const getSpeakers = (streamId: string): StreamSpeaker[] => {
 };
 
 export const cleanupStreamUser = (streamId: string, userId: string) => {
+  const uidMap = streamUserAgoraUidMap.get(streamId);
+  if (uidMap) {
+    uidMap.delete(userId);
+  }
   const speakers = streamSpeakersMap.get(streamId);
   if (speakers && speakers.has(userId)) {
     speakers.delete(userId);
@@ -222,8 +229,8 @@ export const registerStreamHandlers = (socket: Socket): void => {
         const { generateAgoraToken } = await import('../config/agora');
         const sA = activeBattle.streamIdA?.toString();
         const sB = activeBattle.streamIdB?.toString();
-        const streamADoc = sA ? await LiveStream.findById(sA).select('viewerCount agoraChannel hostId').lean() : null;
-        const streamBDoc = sB ? await LiveStream.findById(sB).select('viewerCount agoraChannel hostId').lean() : null;
+        const streamADoc = sA ? await LiveStream.findById(sA).select('viewerCount agoraChannel hostId type').lean() : null;
+        const streamBDoc = sB ? await LiveStream.findById(sB).select('viewerCount agoraChannel hostId type').lean() : null;
         const hostA = await User.findById(activeBattle.teamA[0]).select('nickname avatar level uid').lean();
         const hostB = await User.findById(activeBattle.teamB[0]).select('nickname avatar level uid').lean();
 
@@ -252,6 +259,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
             level: hostA?.level || 1,
             uid: hostA?.uid || '',
             viewerCount: streamADoc?.viewerCount || 0,
+            type: streamADoc?.type || 'video',
             agoraChannel: channelA,
             agoraToken: tokenA,
           },
@@ -263,6 +271,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
             level: hostB?.level || 1,
             uid: hostB?.uid || '',
             viewerCount: streamBDoc?.viewerCount || 0,
+            type: streamBDoc?.type || 'video',
             agoraChannel: channelB,
             agoraToken: tokenB,
           },
@@ -626,10 +635,17 @@ export const registerStreamHandlers = (socket: Socket): void => {
   });
 
   // Viewer requests microphone access from the host
-  socket.on('stream:mic:request', async ({ streamId }) => {
+  socket.on('stream:mic:request', async ({ streamId, agoraUid }) => {
     try {
       const userId = socket.data.user?.userId;
       if (!userId || !streamId) return;
+
+      if (typeof agoraUid === 'number' && Number.isFinite(agoraUid)) {
+        if (!streamUserAgoraUidMap.has(streamId)) {
+          streamUserAgoraUidMap.set(streamId, new Map());
+        }
+        streamUserAgoraUidMap.get(streamId)!.set(String(userId), agoraUid);
+      }
 
       const stream = await LiveStream.findById(streamId).select('hostId').lean();
       if (!stream) return;
@@ -689,6 +705,9 @@ export const registerStreamHandlers = (socket: Socket): void => {
           nickname: profile.nickname,
           avatar: profile.avatar,
           isMuted: false,
+          cameraApproved: false,
+          cameraOn: false,
+          agoraUid: streamUserAgoraUidMap.get(streamId)?.get(String(requesterUserId)),
           approvedAt: new Date(),
         });
 
@@ -849,10 +868,17 @@ export const registerStreamHandlers = (socket: Socket): void => {
   });
 
   // Invited user responds to the host's call/mic invitation
-  socket.on('stream:mic:invite-respond', async ({ streamId, accepted }) => {
+  socket.on('stream:mic:invite-respond', async ({ streamId, accepted, agoraUid }) => {
     try {
       const userId = socket.data.user?.userId;
       if (!userId || !streamId) return;
+
+      if (typeof agoraUid === 'number' && Number.isFinite(agoraUid)) {
+        if (!streamUserAgoraUidMap.has(streamId)) {
+          streamUserAgoraUidMap.set(streamId, new Map());
+        }
+        streamUserAgoraUidMap.get(streamId)!.set(String(userId), agoraUid);
+      }
 
       if (accepted) {
         const userDoc = await User.findById(userId).select('nickname avatar').lean();
@@ -865,12 +891,17 @@ export const registerStreamHandlers = (socket: Socket): void => {
           nickname: userDoc?.nickname || 'Guest',
           avatar: userDoc?.avatar || '',
           isMuted: false,
+          cameraApproved: false,
+          cameraOn: false,
+          agoraUid: streamUserAgoraUidMap.get(streamId)?.get(String(userId)),
           approvedAt: new Date(),
         });
 
         getIO().to(`user:${userId}`).emit('stream:mic:response', {
           streamId,
+          requesterUserId: String(userId),
           requesterId: String(userId),
+          approved: true,
           accepted: true,
           message: 'You joined the live call!',
         });
@@ -878,6 +909,13 @@ export const registerStreamHandlers = (socket: Socket): void => {
         getIO().to(`stream:${streamId}`).emit('stream:speakers-update', {
           streamId,
           speakers: getSpeakers(streamId),
+        });
+
+        getIO().to(`stream:${streamId}`).emit('stream:chat-received', {
+          userId: 'system',
+          nickname: 'System',
+          avatar: '',
+          message: `🎙️ ${userDoc?.nickname || 'Guest'} joined the live call!`,
         });
       } else {
         const userDoc = await User.findById(userId).select('nickname').lean();
@@ -889,6 +927,172 @@ export const registerStreamHandlers = (socket: Socket): void => {
       }
     } catch (err) {
       console.error('[streamHandlers] stream:mic:invite-respond error:', err);
+    }
+  });
+
+  // Seated co-speaker requests permission from host to turn on their camera
+  socket.on('stream:camera:request', async ({ streamId, agoraUid }) => {
+    try {
+      const userId = socket.data.user?.userId;
+      if (!userId || !streamId) return;
+
+      const speakers = streamSpeakersMap.get(streamId);
+      const sp = speakers?.get(String(userId));
+      if (!sp) return; // Only seated co-speakers can request camera
+
+      if (typeof agoraUid === 'number' && Number.isFinite(agoraUid)) {
+        if (!streamUserAgoraUidMap.has(streamId)) {
+          streamUserAgoraUidMap.set(streamId, new Map());
+        }
+        streamUserAgoraUidMap.get(streamId)!.set(String(userId), Number(agoraUid));
+        sp.agoraUid = Number(agoraUid);
+      }
+
+      const stream = await LiveStream.findById(streamId).select('hostId').lean();
+      if (!stream) return;
+
+      const streamHostId = typeof stream.hostId === 'object' && stream.hostId !== null
+        ? ((stream.hostId as any)._id?.toString() || stream.hostId.toString())
+        : String(stream.hostId);
+
+      const profile = await getUserProfile(userId);
+
+      getIO().to(`stream:${streamId}`).emit('stream:camera:requested', {
+        streamId,
+        hostId: streamHostId,
+        requester: {
+          userId: String(userId),
+          nickname: profile.nickname,
+          avatar: profile.avatar,
+          level: profile.level,
+        },
+      });
+    } catch (err) {
+      console.error('[streamHandlers] stream:camera:request error:', err);
+    }
+  });
+
+  // Host responds to a co-speaker's camera request
+  socket.on('stream:camera:respond', async (payload: any) => {
+    try {
+      const streamId = payload?.streamId;
+      const requesterUserId = String(payload?.requesterUserId || payload?.requesterId || '');
+      const isApproved = payload?.approved === true || payload?.approve === true || payload?.action === 'accept';
+      const hostUserId = socket.data.user?.userId;
+
+      if (!hostUserId || !streamId || !requesterUserId) return;
+
+      const stream = await LiveStream.findById(streamId).select('hostId').lean();
+      if (!stream) return;
+
+      const streamHostId = typeof stream.hostId === 'object' && stream.hostId !== null
+        ? ((stream.hostId as any)._id?.toString() || stream.hostId.toString())
+        : String(stream.hostId);
+
+      if (streamHostId !== String(hostUserId)) return;
+
+      const sp = streamSpeakersMap.get(streamId)?.get(requesterUserId);
+      if (isApproved && sp) {
+        sp.cameraApproved = true;
+        sp.cameraOn = true;
+
+        getIO().to(`user:${requesterUserId}`).emit('stream:camera:response', {
+          streamId,
+          requesterUserId,
+          approved: true,
+          message: 'The host approved your camera request!',
+        });
+
+        getIO().to(`stream:${streamId}`).emit('stream:camera:response', {
+          streamId,
+          requesterUserId,
+          approved: true,
+          message: 'The host approved your camera request!',
+        });
+
+        getIO().to(`stream:${streamId}`).emit('stream:speakers-update', {
+          streamId,
+          speakers: getSpeakers(streamId),
+        });
+
+        getIO().to(`stream:${streamId}`).emit('stream:chat-received', {
+          userId: 'system',
+          nickname: 'System',
+          avatar: '',
+          message: `📹 ${sp.nickname} turned on their camera!`,
+        });
+      } else {
+        getIO().to(`user:${requesterUserId}`).emit('stream:camera:response', {
+          streamId,
+          requesterUserId,
+          approved: false,
+          message: 'The host declined your camera request.',
+        });
+
+        getIO().to(`stream:${streamId}`).emit('stream:camera:response', {
+          streamId,
+          requesterUserId,
+          approved: false,
+          message: 'The host declined your camera request.',
+        });
+      }
+    } catch (err) {
+      console.error('[streamHandlers] stream:camera:respond error:', err);
+    }
+  });
+
+  // Co-speaker or Host toggles co-speaker camera state
+  socket.on('stream:camera:toggle', async ({ streamId, cameraOn, targetUserId, agoraUid }) => {
+    try {
+      const currentUserId = socket.data.user?.userId;
+      if (!currentUserId || !streamId) return;
+
+      const stream = await LiveStream.findById(streamId).select('hostId').lean();
+      if (!stream) return;
+
+      const streamHostId = typeof stream.hostId === 'object' && stream.hostId !== null
+        ? ((stream.hostId as any)._id?.toString() || stream.hostId.toString())
+        : String(stream.hostId);
+
+      const isHost = streamHostId === String(currentUserId);
+      const effectiveUserId = (isHost && targetUserId) ? String(targetUserId) : String(currentUserId);
+
+      const sp = streamSpeakersMap.get(streamId)?.get(effectiveUserId);
+      if (!sp) return;
+
+      if (!isHost && cameraOn && !sp.cameraApproved) {
+        return;
+      }
+
+      if (typeof agoraUid === 'number' && Number.isFinite(agoraUid)) {
+        if (!streamUserAgoraUidMap.has(streamId)) {
+          streamUserAgoraUidMap.set(streamId, new Map());
+        }
+        streamUserAgoraUidMap.get(streamId)!.set(effectiveUserId, Number(agoraUid));
+        sp.agoraUid = Number(agoraUid);
+      }
+
+      sp.cameraOn = !!cameraOn;
+
+      if (isHost && targetUserId && String(targetUserId) !== String(currentUserId)) {
+        getIO().to(`user:${targetUserId}`).emit('stream:camera:force-toggle', {
+          streamId,
+          targetUserId: String(targetUserId),
+          cameraOn: !!cameraOn,
+        });
+        getIO().to(`stream:${streamId}`).emit('stream:camera:force-toggle', {
+          streamId,
+          targetUserId: String(targetUserId),
+          cameraOn: !!cameraOn,
+        });
+      }
+
+      getIO().to(`stream:${streamId}`).emit('stream:speakers-update', {
+        streamId,
+        speakers: getSpeakers(streamId),
+      });
+    } catch (err) {
+      console.error('[streamHandlers] stream:camera:toggle error:', err);
     }
   });
 

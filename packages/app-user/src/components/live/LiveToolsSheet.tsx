@@ -29,6 +29,7 @@ import {
   PiSwordBold as Swords,
   PiCornersOutBold as ExpandIcon,
   PiGameControllerFill,
+  PiPhonePlusFill as PhonePlus,
 } from 'react-icons/pi';
 import { MouthIcon, MouthOffIcon } from './MouthIcons';
 import { useUIStore, useLivePlayerStore } from '../../stores';
@@ -51,8 +52,16 @@ export interface LiveToolsSheetProps {
   pendingMicRequester?: import('./MicRequestBanner').MicRequester | null;
   onAcceptMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
   onDeclineMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
+  cameraApproved?: boolean;
+  cameraRequestPending?: boolean;
+  onRequestCamera?: () => void;
+  pendingCameraRequester?: import('./MicRequestBanner').MicRequester | null;
+  onAcceptCameraRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
+  onDeclineCameraRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
+  onToggleSpeakerCamera?: (userId: string, cameraOn: boolean) => void;
   onMuteSpeaker?: (userId: string, isMuted: boolean) => void;
   onKickSpeaker?: (userId: string) => void;
+  onOpenInviteCall?: () => void;
   onToggleCamera?: () => void;
   onToggleMic?: () => void;
   onRequestMic?: () => void;
@@ -147,8 +156,16 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
   pendingMicRequester = null,
   onAcceptMicRequest,
   onDeclineMicRequest,
+  cameraApproved = false,
+  cameraRequestPending = false,
+  onRequestCamera,
+  pendingCameraRequester = null,
+  onAcceptCameraRequest,
+  onDeclineCameraRequest,
+  onToggleSpeakerCamera,
   onMuteSpeaker,
   onKickSpeaker,
+  onOpenInviteCall,
   onToggleCamera,
   onToggleMic,
   onRequestMic,
@@ -206,12 +223,12 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
         </div>
 
         {!isHost ? (
-          /* Audience View: strictly 3 Basic Tools options (Mic, Message, Share) */
+          /* Audience View: 3 Basic Tools (Mic, Message, Share) + Camera when seated on mic */
           <div className="px-5 py-6">
             <span className="text-xs font-bold text-white/50 uppercase tracking-wider block mb-4">
               Basic Tools
             </span>
-            <div className="grid grid-cols-3 gap-4 place-items-center">
+            <div className={`grid ${isSpeaker && videoEnabled ? 'grid-cols-4' : 'grid-cols-3'} gap-4 place-items-center`}>
               {/* 1. Mic: request mic or mute/unmute if co-speaker */}
               <ToolButton
                 id="audience_mic"
@@ -229,6 +246,26 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
                   }
                 }}
               />
+
+              {/* Optional Camera option only when seated co-speaker in a video live */}
+              {isSpeaker && videoEnabled && (
+                <ToolButton
+                  id="audience_camera"
+                  label={cameraApproved ? (cameraOn ? 'Cam ON' : 'Cam OFF') : (cameraRequestPending ? 'Requested' : 'Request Cam')}
+                  icon={cameraApproved ? (cameraOn ? <Video className="w-6 h-6 text-cyan-400" /> : <VideoOff className="w-6 h-6 text-red-400" />) : <Video className="w-6 h-6 text-cyan-400" />}
+                  badge={cameraApproved ? (cameraOn ? 'ON' : 'OFF') : (cameraRequestPending ? 'WAIT' : 'CAM')}
+                  badgeColor={cameraApproved ? (cameraOn ? 'bg-emerald-500' : 'bg-red-500') : (cameraRequestPending ? 'bg-amber-500' : 'bg-cyan-500')}
+                  active={cameraApproved ? cameraOn : cameraRequestPending}
+                  onClick={() => {
+                    if (cameraApproved) {
+                      onToggleCamera?.();
+                    } else {
+                      onClose();
+                      onRequestCamera?.();
+                    }
+                  }}
+                />
+              )}
 
               {/* 2. Message */}
               <ToolButton
@@ -279,16 +316,31 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
 
               {/* Guest Mic Access & Active Co-Speakers Manager */}
               <div className="mt-4 bg-white/5 border border-white/10 rounded-2xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-white/70 uppercase tracking-wider flex items-center gap-1.5">
                     <MouthIcon className="w-3.5 h-3.5 text-pink-400" />
                     Mic Access & Co-Speakers ({speakers?.length || 0})
                   </span>
-                  {speakers && speakers.length > 0 && (
-                    <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                      Live on Mic
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {onOpenInviteCall && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenInviteCall();
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-400 hover:to-purple-500 text-white text-[10px] font-black flex items-center gap-1 shadow-md active:scale-95 transition-all"
+                      >
+                        <PhonePlus className="w-3 h-3" />
+                        Invite
+                      </button>
+                    )}
+                    {speakers && speakers.length > 0 && (
+                      <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                        Live on Mic
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Pending Mic Requester alert inside tools */}
@@ -328,6 +380,43 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
                   </div>
                 )}
 
+                {/* Pending Camera Requester alert inside tools */}
+                {pendingCameraRequester && onAcceptCameraRequest && onDeclineCameraRequest && (
+                  <div className="bg-gradient-to-r from-cyan-950/60 to-purple-950/60 border border-cyan-500/40 rounded-xl p-2.5 flex items-center justify-between gap-2 shadow-lg">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-8 h-8 rounded-full overflow-hidden bg-black/40 border border-cyan-400 shrink-0">
+                        {pendingCameraRequester.avatar ? (
+                          <img src={pendingCameraRequester.avatar} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center font-bold text-xs text-white">
+                            {pendingCameraRequester.nickname?.charAt(0)}
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{pendingCameraRequester.nickname}</p>
+                        <p className="text-[10px] text-cyan-300">Requested to turn on camera</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onAcceptCameraRequest(pendingCameraRequester)}
+                        className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold shadow-md shadow-cyan-600/30"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeclineCameraRequest(pendingCameraRequester)}
+                        className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 text-[11px] font-bold"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Active Speakers on Mic */}
                 {speakers && speakers.length > 0 ? (
                   <div className="space-y-1.5">
@@ -349,6 +438,16 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
                           <span className="text-xs font-bold text-white truncate">{sp.nickname}</span>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          {sp.cameraOn && onToggleSpeakerCamera && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleSpeakerCamera(sp.userId, false)}
+                              className="p-1.5 rounded-lg border text-xs font-bold transition-all bg-cyan-500/20 text-cyan-300 border-cyan-500/40"
+                              title="Turn Off Camera"
+                            >
+                              <Video className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {onMuteSpeaker && (
                             <button
                               type="button"
@@ -378,7 +477,7 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
                     ))}
                   </div>
                 ) : (
-                  !pendingMicRequester && (
+                  !pendingMicRequester && !pendingCameraRequester && (
                     <p className="text-[11px] text-white/40 italic py-1">
                       No guest audience on mic currently. Audience can request mic during live.
                     </p>

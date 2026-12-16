@@ -7,6 +7,8 @@ import {
   PiCrownFill as Crown,
   PiXBold as X,
   PiSignOutBold as KickIcon,
+  PiVideoCameraFill as VideoOn,
+  PiVideoCameraSlashFill as VideoOff,
 } from 'react-icons/pi';
 import { compactNumber, initial } from '../../lib/time';
 
@@ -22,6 +24,9 @@ export interface LiveSpeakerItem {
   nickname: string;
   avatar: string;
   isMuted: boolean;
+  cameraApproved?: boolean;
+  cameraOn?: boolean;
+  agoraUid?: number;
   approvedAt?: Date | string;
 }
 
@@ -35,6 +40,12 @@ interface TopGifterSeatsProps {
   isSpeaker?: boolean;
   micRequestPending?: boolean;
   onRequestMic?: () => void;
+  cameraOn?: boolean;
+  cameraApproved?: boolean;
+  cameraRequestPending?: boolean;
+  onRequestCamera?: () => void;
+  onToggleCamera?: () => void;
+  onToggleSpeakerCamera?: (userId: string, cameraOn: boolean) => void;
   giftBurst?: {
     id: string;
     gift: any;
@@ -59,6 +70,9 @@ interface SlotData {
   totalGifts: number;
   isSpeaker?: boolean;
   isMuted?: boolean;
+  cameraApproved?: boolean;
+  cameraOn?: boolean;
+  agoraUid?: number;
 }
 
 export const TopGifterSeats = ({
@@ -71,6 +85,12 @@ export const TopGifterSeats = ({
   isSpeaker,
   micRequestPending,
   onRequestMic,
+  cameraOn = false,
+  cameraApproved = false,
+  cameraRequestPending = false,
+  onRequestCamera,
+  onToggleCamera,
+  onToggleSpeakerCamera,
   giftBurst,
   onViewProfile,
   onOpenGiftToUser,
@@ -130,6 +150,9 @@ export const TopGifterSeats = ({
         totalGifts: gifter.totalGifts || 0,
         isSpeaker: !!sp,
         isMuted: sp ? sp.isMuted : true,
+        cameraApproved: sp?.cameraApproved,
+        cameraOn: sp?.cameraOn,
+        agoraUid: sp?.agoraUid,
       };
     }
 
@@ -151,6 +174,9 @@ export const TopGifterSeats = ({
         totalGifts: 0, // No gifts yet -> by default NO gift box badge
         isSpeaker: true,
         isMuted: speaker.isMuted,
+        cameraApproved: speaker.cameraApproved,
+        cameraOn: speaker.cameraOn,
+        agoraUid: speaker.agoraUid,
       };
     }
 
@@ -214,20 +240,24 @@ export const TopGifterSeats = ({
 
   return (
     <>
-      {/* 5 Vertical Slots on the Right Side of the screen */}
-      <div className="absolute right-2.5 top-28 z-20 flex flex-col gap-2.5 pointer-events-auto select-none">
+      {/* 5 Vertical Square Video/Seat Tiles on the Right Side of the screen */}
+      <div className="absolute right-2 top-24 z-20 flex flex-col gap-2 pointer-events-auto select-none">
         {slots.map((slot, i) => {
           const isHostSlot = isHostEntity(slot.userId, slot.nickname);
           const hasOccupant = !!slot.userId && !isHostSlot;
           const hasGifts = (slot.totalGifts || 0) > 0 && !isHostSlot;
           const isSpeaking = slot.isSpeaker && !slot.isMuted && !isHostSlot;
+          const isCurrentUserSlot = Boolean(currentUserId && slot.userId && cleanId(slot.userId) === cleanId(currentUserId));
+          const isVideoActive = Boolean(
+            slot.isSpeaker && (isCurrentUserSlot ? (cameraOn || slot.cameraOn) : slot.cameraOn)
+          );
 
           // If the slot is empty or belongs to the host, make it completely transparent ("container gula thakbe but ei skull gula thakbe na")
           if (!hasOccupant) {
             return (
               <div
                 key={slot.index}
-                className="w-[50px] h-[64px] relative pointer-events-none select-none opacity-0"
+                className="w-[72px] h-[72px] sm:w-[78px] sm:h-[78px] relative pointer-events-none select-none opacity-0"
                 aria-hidden="true"
               >
                 {/* Floating gift particles specifically rising up from this seat slot if a gift hits it */}
@@ -255,7 +285,7 @@ export const TopGifterSeats = ({
           }
 
           const ringClass = isSpeaking
-            ? 'ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/40 animate-pulse'
+            ? 'ring-2 ring-emerald-400 shadow-lg shadow-emerald-500/40'
             : hasGifts && i === 0
             ? 'ring-2 ring-amber-400 shadow-md shadow-amber-500/20'
             : hasGifts && i === 1
@@ -275,7 +305,7 @@ export const TopGifterSeats = ({
               transition={{ type: 'spring', stiffness: 350, damping: 22 }}
               whileTap={{ scale: 0.92 }}
               onClick={() => setSelectedSlot(slot)}
-              className="flex flex-col items-center w-[50px] relative group pointer-events-auto"
+              className="flex flex-col items-center w-[72px] sm:w-[78px] relative group pointer-events-auto"
               aria-label={`Rank ${i + 1}: ${slot.nickname}`}
             >
               {/* Floating gift particles specifically rising up from this seat */}
@@ -299,9 +329,9 @@ export const TopGifterSeats = ({
                   ))}
               </AnimatePresence>
 
-              {/* Avatar Container with Gift Box */}
-              <div className="relative">
-                {/* Gift Box Badge at Top-Right ("box akare hobe and by default thakbe na kew gift korlei asbe") */}
+              {/* Square Video/Seat Container Wrapper (outside overflow-hidden so badges are never clipped) */}
+              <div className="relative w-[72px] h-[72px] sm:w-[78px] sm:h-[78px]">
+                {/* Gift Box Badge at Top-Right */}
                 <AnimatePresence>
                   {hasGifts && (
                     <motion.div
@@ -309,14 +339,14 @@ export const TopGifterSeats = ({
                       animate={{
                         scale: 1,
                         opacity: 1,
-                        y: [0, -2.5, 0], // Gentle perpetual hover float
+                        y: [0, -2.5, 0],
                       }}
                       exit={{ scale: 0, opacity: 0 }}
                       transition={{
                         y: { repeat: Infinity, duration: 2.2, ease: 'easeInOut' },
                         scale: { type: 'spring', stiffness: 400, damping: 20 },
                       }}
-                      className="absolute -top-2 -right-2 px-1.5 py-0.5 rounded-lg bg-gradient-to-r from-rose-500 via-pink-500 to-amber-400 flex items-center gap-0.5 shadow-md shadow-pink-500/30 border border-white/40 z-10 select-none"
+                      className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-lg bg-gradient-to-r from-rose-500 via-pink-500 to-amber-400 flex items-center gap-0.5 shadow-md shadow-pink-500/30 border border-white/40 z-20 select-none"
                     >
                       <GiftIcon className="w-2.5 h-2.5 text-white shrink-0 drop-shadow" />
                       <span className="text-[9px] font-black text-white leading-none tracking-tight">
@@ -326,39 +356,58 @@ export const TopGifterSeats = ({
                   )}
                 </AnimatePresence>
 
-                {/* Circular Avatar */}
+                {/* Rank 1 Crown icon indicator */}
+                {i === 0 && hasGifts && (
+                  <div className="absolute -top-2 left-0 w-3.5 h-3.5 text-amber-300 drop-shadow z-20">
+                    <Crown className="w-full h-full" />
+                  </div>
+                )}
+
+                {/* Square Tile Body (Avatar + Live Camera Feed + Bottom Overlay) */}
                 <div
-                  className={`w-11 h-11 rounded-full overflow-hidden bg-black/40 backdrop-blur-sm flex items-center justify-center transition-all ${ringClass}`}
+                  className={`relative w-full h-full rounded-xl overflow-hidden bg-black/60 backdrop-blur-sm flex items-center justify-center transition-all shadow-lg ${ringClass}`}
                 >
                   {slot.avatar ? (
                     <img src={slot.avatar} alt="" className="w-full h-full object-cover" />
                   ) : (
-                    <span className="text-white text-xs font-bold">
+                    <span className="text-white text-sm font-bold">
                       {initial(slot.nickname || 'G')}
                     </span>
                   )}
-                </div>
 
-                {/* Rank 1 Crown icon indicator (only if someone has gifted) */}
-                {i === 0 && hasGifts && (
-                  <div className="absolute -top-2 left-0 w-3.5 h-3.5 text-amber-300 drop-shadow">
-                    <Crown className="w-full h-full" />
+                  {/* Local Camera Video Stream (if this seat is the current user and camera is ON) */}
+                  {slot.isSpeaker && isCurrentUserSlot && isVideoActive && (
+                    <div
+                      id={`speaker-video-local-${slot.userId}`}
+                      className="absolute inset-0 w-full h-full z-[2] [&>div]:!w-full [&>div]:!h-full [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_video]:scale-x-[-1]"
+                    />
+                  )}
+
+                  {/* Remote Co-Speaker Video Stream (if remote speaker has camera ON) */}
+                  {slot.isSpeaker && !isCurrentUserSlot && isVideoActive && slot.agoraUid && (
+                    <div
+                      id={`speaker-video-uid-${slot.agoraUid}`}
+                      className="absolute inset-0 w-full h-full z-[2] [&>div]:!w-full [&>div]:!h-full [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover"
+                    />
+                  )}
+
+                  {/* Bottom Mic/Camera Status + Nickname Overlay */}
+                  <div className="absolute inset-x-0 bottom-0 z-[5] bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1 pt-2.5 pb-1 flex items-center justify-center gap-0.5">
+                    {isSpeaking ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    ) : slot.isSpeaker ? (
+                      <MicOff className="w-2.5 h-2.5 text-red-400 shrink-0" />
+                    ) : (
+                      <Mic className="w-2 h-2 text-white/60 shrink-0" />
+                    )}
+                    {isVideoActive && (
+                      <VideoOn className="w-2.5 h-2.5 text-cyan-300 shrink-0" />
+                    )}
+                    <span className="text-[9px] text-white font-semibold truncate max-w-[46px] leading-tight drop-shadow">
+                      {slot.nickname}
+                    </span>
                   </div>
-                )}
-              </div>
-
-              {/* Bottom Mic status + Nickname */}
-              <div className="flex items-center justify-center gap-0.5 w-full mt-1 bg-black/50 backdrop-blur-xs rounded-full px-1 py-0.5 shadow-sm">
-                {isSpeaking ? (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                ) : slot.isSpeaker ? (
-                  <MicOff className="w-2.5 h-2.5 text-red-400 shrink-0" />
-                ) : (
-                  <Mic className="w-2 h-2 text-white/50 shrink-0" />
-                )}
-                <span className="text-[9px] text-white/90 font-medium truncate max-w-[36px] leading-tight text-center">
-                  {slot.nickname}
-                </span>
+                </div>
               </div>
             </motion.button>
           );
@@ -394,7 +443,7 @@ export const TopGifterSeats = ({
               {selectedSlot.userId ? (
                 <>
                   <div className="relative">
-                    <div className="w-16 h-16 rounded-full overflow-hidden ring-4 ring-pink-500/40 bg-black/40 flex items-center justify-center">
+                    <div className="w-16 h-16 rounded-2xl overflow-hidden ring-4 ring-pink-500/40 bg-black/40 flex items-center justify-center">
                       {selectedSlot.avatar ? (
                         <img src={selectedSlot.avatar} alt="" className="w-full h-full object-cover" />
                       ) : (
@@ -431,30 +480,90 @@ export const TopGifterSeats = ({
                   </div>
 
                   {/* Speaker Status */}
-                  <div className="w-full p-2.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between text-xs">
-                    <span className="text-white/60">Mic Status:</span>
-                    <span className="font-semibold flex items-center gap-1">
-                      {selectedSlot.isSpeaker ? (
-                        selectedSlot.isMuted ? (
-                          <span className="text-red-400 flex items-center gap-1">
-                            <MicOff className="w-3.5 h-3.5" /> Muted
-                          </span>
+                  <div className="w-full p-2.5 rounded-2xl bg-white/5 border border-white/10 flex flex-col gap-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-white/60">Mic Status:</span>
+                      <span className="font-semibold flex items-center gap-1">
+                        {selectedSlot.isSpeaker ? (
+                          selectedSlot.isMuted ? (
+                            <span className="text-red-400 flex items-center gap-1">
+                              <MicOff className="w-3.5 h-3.5" /> Muted
+                            </span>
+                          ) : (
+                            <span className="text-emerald-400 flex items-center gap-1">
+                              <Mic className="w-3.5 h-3.5 animate-pulse" /> Speaking
+                            </span>
+                          )
                         ) : (
-                          <span className="text-emerald-400 flex items-center gap-1">
-                            <Mic className="w-3.5 h-3.5 animate-pulse" /> Speaking
-                          </span>
-                        )
-                      ) : (
-                        <span className="text-white/50">Viewer</span>
-                      )}
-                    </span>
+                          <span className="text-white/50">Viewer</span>
+                        )}
+                      </span>
+                    </div>
+                    {selectedSlot.isSpeaker && (
+                      <div className="flex items-center justify-between border-t border-white/5 pt-1.5">
+                        <span className="text-white/60">Camera Status:</span>
+                        <span className="font-semibold flex items-center gap-1">
+                          {(cleanId(selectedSlot.userId) === cleanId(currentUserId) ? (cameraOn || selectedSlot.cameraOn) : selectedSlot.cameraOn) ? (
+                            <span className="text-cyan-400 flex items-center gap-1">
+                              <VideoOn className="w-3.5 h-3.5" /> Camera On
+                            </span>
+                          ) : (
+                            <span className="text-white/50 flex items-center gap-1">
+                              <VideoOff className="w-3.5 h-3.5" /> Camera Off
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Actions */}
                   <div className="w-full flex flex-col gap-2 mt-1">
+                    {/* Self Co-Speaker Camera Control / Request */}
+                    {!isHost && selectedSlot.isSpeaker && cleanId(selectedSlot.userId) === cleanId(currentUserId) && (
+                      (cameraApproved || selectedSlot.cameraApproved) ? (
+                        onToggleCamera && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedSlot(null);
+                              onToggleCamera();
+                            }}
+                            className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all ${
+                              cameraOn
+                                ? 'bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30'
+                                : 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow'
+                            }`}
+                          >
+                            {cameraOn ? <VideoOff className="w-3.5 h-3.5" /> : <VideoOn className="w-3.5 h-3.5" />}
+                            {cameraOn ? 'Turn Camera Off' : 'Turn Camera On'}
+                          </button>
+                        )
+                      ) : (
+                        onRequestCamera && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedSlot(null);
+                              onRequestCamera();
+                            }}
+                            disabled={cameraRequestPending}
+                            className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                              cameraRequestPending
+                                ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40 cursor-not-allowed'
+                                : 'bg-gradient-to-r from-cyan-500 to-purple-600 text-white shadow active:scale-95'
+                            }`}
+                          >
+                            <VideoOn className="w-3.5 h-3.5" />
+                            {cameraRequestPending ? 'Camera Request Pending...' : 'Request Camera'}
+                          </button>
+                        )
+                      )
+                    )}
+
                     {/* Host controls for speaker */}
                     {isHost && selectedSlot.isSpeaker && selectedSlot.userId !== currentUserId && (
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         {onMuteSpeaker && (
                           <button
                             onClick={(e) => {
@@ -468,6 +577,20 @@ export const TopGifterSeats = ({
                           >
                             {selectedSlot.isMuted ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5 text-red-400" />}
                             {selectedSlot.isMuted ? 'Unmute' : 'Mute'}
+                          </button>
+                        )}
+                        {selectedSlot.cameraOn && onToggleSpeakerCamera && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const uid = selectedSlot.userId!;
+                              setSelectedSlot(null);
+                              onToggleSpeakerCamera(uid, false);
+                            }}
+                            className="flex-1 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 transition-colors text-xs font-semibold text-amber-300 flex items-center justify-center gap-1.5 active:scale-95"
+                          >
+                            <VideoOff className="w-3.5 h-3.5" />
+                            Turn Off Cam
                           </button>
                         )}
                         {onKickSpeaker && (

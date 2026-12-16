@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { PiMicrophoneFill as Mic, PiCheckBold as Check, PiXBold as X } from 'react-icons/pi';
+import { PiMicrophoneFill as Mic, PiVideoCameraFill as VideoIcon, PiCheckBold as Check, PiXBold as X } from 'react-icons/pi';
 import { initial } from '../../lib/time';
 
 export interface MicRequester {
@@ -11,15 +11,20 @@ export interface MicRequester {
 
 interface MicRequestBannerProps {
   requester: MicRequester | null;
+  mode?: 'mic' | 'camera';
+  className?: string;
   onAccept: (requester: MicRequester) => void;
   onDecline: (requester: MicRequester) => void;
 }
 
 export const MicRequestBanner = ({
   requester,
+  mode = 'mic',
+  className = '',
   onAccept,
   onDecline,
 }: MicRequestBannerProps) => {
+  const isCamera = mode === 'camera';
   return (
     <AnimatePresence>
       {requester && (
@@ -28,11 +33,11 @@ export const MicRequestBanner = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -30, scale: 0.95 }}
           transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-          className="absolute top-20 inset-x-4 max-w-sm mx-auto z-40 bg-[#161726]/95 border border-pink-500/40 backdrop-blur-2xl rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-3 text-white pointer-events-auto"
+          className={`absolute top-20 inset-x-4 max-w-sm mx-auto z-40 bg-[#161726]/95 border ${isCamera ? 'border-cyan-400/40' : 'border-pink-500/40'} backdrop-blur-2xl rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-3 text-white pointer-events-auto ${className}`}
         >
           {/* Avatar & User Details */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="relative w-10 h-10 rounded-full overflow-hidden bg-black/40 ring-2 ring-pink-500/50 shrink-0 flex items-center justify-center">
+            <div className={`relative w-10 h-10 rounded-full overflow-hidden bg-black/40 ring-2 ${isCamera ? 'ring-cyan-400/50' : 'ring-pink-500/50'} shrink-0 flex items-center justify-center`}>
               {requester.avatar ? (
                 <img src={requester.avatar} alt="" className="w-full h-full object-cover" />
               ) : (
@@ -40,8 +45,8 @@ export const MicRequestBanner = ({
                   {initial(requester.nickname || 'U')}
                 </span>
               )}
-              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-pink-500 flex items-center justify-center">
-                <Mic className="w-2 h-2 text-white" />
+              <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ${isCamera ? 'bg-cyan-500' : 'bg-pink-500'} flex items-center justify-center`}>
+                {isCamera ? <VideoIcon className="w-2 h-2 text-white" /> : <Mic className="w-2 h-2 text-white" />}
               </span>
             </div>
 
@@ -51,12 +56,14 @@ export const MicRequestBanner = ({
                   {requester.nickname}
                 </h5>
                 {requester.level && (
-                  <span className="px-1 py-0.2 rounded text-[8px] font-black bg-pink-500 text-white">
+                  <span className={`px-1 py-0.2 rounded text-[8px] font-black ${isCamera ? 'bg-cyan-500' : 'bg-pink-500'} text-white`}>
                     Lv.{requester.level}
                   </span>
                 )}
               </div>
-              <p className="text-[10px] text-white/60 truncate">Wants to speak on mic</p>
+              <p className="text-[10px] text-white/60 truncate">
+                {isCamera ? 'Wants to turn on camera' : 'Wants to speak on mic'}
+              </p>
             </div>
           </div>
 

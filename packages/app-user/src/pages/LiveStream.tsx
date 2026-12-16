@@ -5,8 +5,8 @@ import { gamesApi } from '../api/economy.api';
 import { transferApi } from '../api/transfer.api';
 import { useSocketStore, useAuthStore, useUIStore, useLivePlayerStore } from '../stores';
 import { motion, AnimatePresence } from 'framer-motion';
-import { GiftPanel } from '../components/stream';
-import { Modal } from '../components/ui';
+import { GiftBottomSheet } from '../components/stream';
+import type { GiftRecipientInfo } from '../components/stream';
 import { ReportModal } from '../components/report/ReportModal';
 import { LiveRoom, UserProfileModal, StreamEndedRecap } from '../components/live';
 import type { RoomMessage, RoomNotification, TopGifterItem, LiveSpeakerItem, MicRequester, GiftBurst } from '../components/live';
@@ -100,6 +100,9 @@ export const LiveStreamPage = ({
   const [isSpeaker, setIsSpeaker] = useState(false);
   const [micRequestPending, setMicRequestPending] = useState(false);
   const [pendingMicRequester, setPendingMicRequester] = useState<MicRequester | null>(null);
+  const [cameraApproved, setCameraApproved] = useState(false);
+  const [cameraRequestPending, setCameraRequestPending] = useState(false);
+  const [pendingCameraRequester, setPendingCameraRequester] = useState<MicRequester | null>(null);
   const [pendingMicInvite, setPendingMicInvite] = useState<{ streamId: string; hostId: string; hostNickname: string; hostAvatar?: string; streamTitle?: string } | null>(null);
   const [levelEntry, setLevelEntry] = useState<{ id: string; nickname: string; avatar?: string; level: number } | null>(null);
   const [customGiftReceiverId, setCustomGiftReceiverId] = useState<string | null>(null);
@@ -144,6 +147,7 @@ export const LiveStreamPage = ({
     joined,
     cameraOn,
     micOn,
+    remoteVideoVersion,
     error,
     joinChannel,
     playLocalVideo,
@@ -162,6 +166,16 @@ export const LiveStreamPage = ({
   useEffect(() => {
     micOnRef.current = micOn;
   }, [micOn]);
+
+  const cameraOnRef = useRef(cameraOn);
+  useEffect(() => {
+    cameraOnRef.current = cameraOn;
+  }, [cameraOn]);
+
+  const agoraUidRef = useRef<number | undefined>(agoraUid);
+  useEffect(() => {
+    agoraUidRef.current = agoraUid;
+  }, [agoraUid]);
 
   // Null-safe: hostId can be null (orphaned user ref), a string, or a populated object.
   const rawStreamHost = stream && stream.hostId && typeof stream.hostId !== 'string'
@@ -580,7 +594,7 @@ export const LiveStreamPage = ({
     } catch {}
   }, [joined, id, isHost, toggleMic]);
 
-  // Only refresh video tracks when window actually transitions between minimized and full-screen
+  // When window transitions between minimized and full-screen, or speakers/remote video updates, refresh video tracks
   const prevMinimizedRef = useRef(isMinimized);
   useEffect(() => {
     if (prevMinimizedRef.current === isMinimized) return;
@@ -595,6 +609,27 @@ export const LiveStreamPage = ({
       };
     }
   }, [joined, isMinimized, refreshVideoTracks]);
+
+  // Keep square co-speaker video tiles mounted/refreshed when speakers list or video tracks change
+  useEffect(() => {
+    if (!joined) return;
+    const t1 = setTimeout(() => {
+      refreshVideoTracks('agora-video-area');
+      if (!isHost && isSpeaker && cameraOn && user?._id) {
+        playLocalVideo(`speaker-video-local-${user._id}`);
+      }
+    }, 100);
+    const t2 = setTimeout(() => {
+      refreshVideoTracks('agora-video-area');
+      if (!isHost && isSpeaker && cameraOn && user?._id) {
+        playLocalVideo(`speaker-video-local-${user._id}`);
+      }
+    }, 450);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [joined, speakers, cameraOn, remoteVideoVersion, isHost, isSpeaker, user?._id, refreshVideoTracks, playLocalVideo]);
 
   // Socket setup
   useEffect(() => {
@@ -961,14 +996,23 @@ export const LiveStreamPage = ({
         if (meAsSpeaker) {
           setIsSpeaker(true);
           setMicRequestPending(false);
+          setCameraApproved(Boolean(meAsSpeaker.cameraApproved));
+          if (!meAsSpeaker.cameraApproved && cameraOnRef.current && !isHostRef.current) {
+            toggleCamera(false).catch(() => {});
+          }
           // Only mute if the host explicitly muted this speaker in room controls
           if (meAsSpeaker.isMuted && micOnRef.current) {
             toggleMic(false).catch(() => {});
           }
         } else if (!isHostRef.current) {
           setIsSpeaker(false);
+          setCameraApproved(false);
+          setCameraRequestPending(false);
           if (micOnRef.current) {
             toggleMic(false).catch(() => {});
+          }
+          if (cameraOnRef.current) {
+            toggleCamera(false).catch(() => {});
           }
         }
       }
@@ -999,8 +1043,51 @@ export const LiveStreamPage = ({
     };
     const onMicKicked = (data: any) => {
       setIsSpeaker(false);
+      setCameraApproved(false);
+      setCameraRequestPending(false);
       toggleMic(false).catch(() => {});
+      toggleCamera(false).catch(() => {});
       showToast(data.message || 'You left the microphone.', 'info');
+    };
+    const onCameraRequested = (data: any) => {
+      if (isHostRef.current && data?.requester) {
+        setPendingCameraRequester(data.requester);
+      }
+    };
+    const onCameraResponse = (data: any) => {
+      const myId = String(userRef.current?._id || (userRef.current as any)?.id || '');
+      const targetUserId = data?.requesterUserId || data?.requesterId;
+      if (targetUserId && myId && String(targetUserId) !== myId) {
+        return;
+      }
+      setCameraRequestPending(false);
+      if (data?.approved || data?.accepted) {
+        setCameraApproved(true);
+        showToast(data.message || 'The host approved your camera request!', 'success');
+        const seatId = myId ? `speaker-video-local-${myId}` : undefined;
+        toggleCamera(true, seatId).then((ok) => {
+          if (socket && id && ok) {
+            socket.emit('stream:camera:toggle', {
+              streamId: id,
+              cameraOn: true,
+              agoraUid: agoraUidRef.current,
+            });
+          }
+        }).catch(() => {});
+      } else {
+        setCameraApproved(false);
+        showToast(data.message || 'The host declined your camera request.', 'info');
+      }
+    };
+    const onForceCameraToggle = (data: any) => {
+      const myId = String(userRef.current?._id || (userRef.current as any)?.id || '');
+      if (data?.targetUserId && myId && String(data.targetUserId) !== myId) {
+        return;
+      }
+      if (!data?.cameraOn) {
+        toggleCamera(false).catch(() => {});
+        showToast('The host turned off your camera.', 'info');
+      }
     };
     const onForceMute = (data: any) => {
       const myId = String(userRef.current?._id || (userRef.current as any)?.id || '');
@@ -1135,6 +1222,9 @@ export const LiveStreamPage = ({
 
     socket.on('stream:mic:kicked', onMicKicked);
     socket.on('stream:mic:force-mute', onForceMute);
+    socket.on('stream:camera:requested', onCameraRequested);
+    socket.on('stream:camera:response', onCameraResponse);
+    socket.on('stream:camera:force-toggle', onForceCameraToggle);
     socket.on('stream:mic:invited', onMicInvited);
     socket.on('stream:mic:invite-sent', onMicInviteSent);
     socket.on('stream:mic:invite-declined', onMicInviteDeclined);
@@ -1225,6 +1315,9 @@ export const LiveStreamPage = ({
       socket.off('stream:mic:response', onMicResponse);
       socket.off('stream:mic:kicked', onMicKicked);
       socket.off('stream:mic:force-mute', onForceMute);
+      socket.off('stream:camera:requested', onCameraRequested);
+      socket.off('stream:camera:response', onCameraResponse);
+      socket.off('stream:camera:force-toggle', onForceCameraToggle);
       socket.off('stream:mic:invited', onMicInvited);
       socket.off('stream:mic:invite-sent', onMicInviteSent);
       socket.off('stream:mic:invite-declined', onMicInviteDeclined);
@@ -1267,7 +1360,7 @@ export const LiveStreamPage = ({
   const handleRequestMic = useCallback(() => {
     if (!socket || !id) return;
     setMicRequestPending(true);
-    socket.emit('stream:mic:request', { streamId: id });
+    socket.emit('stream:mic:request', { streamId: id, agoraUid: agoraUidRef.current });
     showToast('Mic request sent to the host', 'info');
   }, [socket, id, showToast]);
 
@@ -1320,6 +1413,69 @@ export const LiveStreamPage = ({
     }
     showToast(nextState ? 'Microphone unmuted' : 'Microphone muted', 'info');
   }, [micOn, toggleMic, socket, id, isSpeaker, isHost, showToast]);
+
+  const handleRequestCamera = useCallback(() => {
+    if (!socket || !id || !isSpeaker || isHost) return;
+    setCameraRequestPending(true);
+    socket.emit('stream:camera:request', { streamId: id, agoraUid: agoraUidRef.current });
+    showToast('Camera request sent to the host', 'info');
+  }, [socket, id, isSpeaker, isHost, showToast]);
+
+  const handleAcceptCameraRequest = useCallback((requester: MicRequester) => {
+    if (!socket || !id) return;
+    socket.emit('stream:camera:respond', {
+      streamId: id,
+      requesterUserId: requester.userId,
+      requesterId: requester.userId,
+      approved: true,
+      approve: true,
+    });
+    setPendingCameraRequester(null);
+    showToast(`Approved camera request from ${requester.nickname}`, 'success');
+  }, [socket, id, showToast]);
+
+  const handleDeclineCameraRequest = useCallback((requester: MicRequester) => {
+    if (!socket || !id) return;
+    socket.emit('stream:camera:respond', {
+      streamId: id,
+      requesterUserId: requester.userId,
+      requesterId: requester.userId,
+      approved: false,
+      approve: false,
+    });
+    setPendingCameraRequester(null);
+    showToast(`Declined camera request from ${requester.nickname}`, 'info');
+  }, [socket, id, showToast]);
+
+  const handleToggleCamera = useCallback(async () => {
+    const nextState = !cameraOn;
+    const myId = userRef.current?._id ? String(userRef.current._id) : '';
+    if (!isHost) {
+      if (!isSpeaker) return;
+      if (nextState && !cameraApproved) {
+        handleRequestCamera();
+        return;
+      }
+      const seatId = myId ? `speaker-video-local-${myId}` : undefined;
+      const ok = await toggleCamera(nextState, seatId);
+      if (socket && id) {
+        socket.emit('stream:camera:toggle', {
+          streamId: id,
+          cameraOn: nextState ? ok : false,
+          agoraUid: agoraUidRef.current,
+        });
+      }
+      showToast(nextState ? 'Camera turned on' : 'Camera turned off', 'info');
+      return;
+    }
+    await toggleCamera(nextState, 'agora-video-area');
+  }, [cameraOn, isHost, isSpeaker, cameraApproved, handleRequestCamera, toggleCamera, socket, id, showToast]);
+
+  const handleToggleSpeakerCamera = useCallback((targetUserId: string, targetCameraOn: boolean) => {
+    if (!socket || !id || !isHostRef.current) return;
+    socket.emit('stream:camera:toggle', { streamId: id, targetUserId, cameraOn: targetCameraOn });
+    showToast(targetCameraOn ? 'Speaker camera enabled' : 'Turned off speaker camera', 'info');
+  }, [socket, id, showToast]);
 
   const handleOpenGiftToUser = useCallback((targetUserId: string) => {
     setCustomGiftReceiverId(targetUserId);
@@ -1585,6 +1741,55 @@ export const LiveStreamPage = ({
     host?._id ||
     '';
 
+  const activeGiftReceiverId = customGiftReceiverId || giftReceiverId;
+  const giftRecipient: GiftRecipientInfo | undefined = (() => {
+    const targetId = activeGiftReceiverId ? String(activeGiftReceiverId) : '';
+    if (pkBattle && targetId) {
+      const hostAId = String(pkBattle.hostA?.userId || pkBattle.hostA?._id || '');
+      const hostBId = String(pkBattle.hostB?.userId || pkBattle.hostB?._id || '');
+      if (hostAId && hostAId === targetId) {
+        return {
+          nickname: pkBattle.hostA?.nickname || host?.nickname || 'Host',
+          avatar: pkBattle.hostA?.avatar || host?.avatar,
+          isHost: true,
+        };
+      }
+      if (hostBId && hostBId === targetId) {
+        return {
+          nickname: pkBattle.hostB?.nickname || 'Opponent',
+          avatar: pkBattle.hostB?.avatar,
+          isHost: true,
+        };
+      }
+    }
+    if (targetId) {
+      const matchedSpeaker = speakers.find((s) => String(s.userId) === targetId);
+      if (matchedSpeaker) {
+        return {
+          nickname: matchedSpeaker.nickname,
+          avatar: matchedSpeaker.avatar,
+          isHost: targetId === String(giftReceiverId),
+        };
+      }
+      const matchedGifter = topGifters.find((g) => String(g.userId) === targetId);
+      if (matchedGifter) {
+        return {
+          nickname: matchedGifter.nickname,
+          avatar: matchedGifter.avatar,
+          isHost: targetId === String(giftReceiverId),
+        };
+      }
+    }
+    if (host) {
+      return {
+        nickname: host.nickname,
+        avatar: host.avatar,
+        isHost: true,
+      };
+    }
+    return undefined;
+  })();
+
   // Follow state — explicit server-synced (never a blind local toggle).
   const hostTargetId = giftReceiverId || null;
   const { following: isFollowing, busy: followBusy, toggle: handleFollowToggle } = useFollow({
@@ -1772,7 +1977,7 @@ export const LiveStreamPage = ({
         giftBurst={giftBurst}
         onLeave={requestLeaveStream}
         onEnd={requestEndStream}
-        onToggleCamera={toggleCamera}
+        onToggleCamera={handleToggleCamera}
         onToggleMic={handleToggleMic}
         onSwitchCamera={switchCamera}
         onFollowToggle={handleFollowToggle}
@@ -1829,7 +2034,11 @@ export const LiveStreamPage = ({
         levelEntry={levelEntry}
         onAcceptMicInvite={() => {
           if (socket && pendingMicInvite) {
-            socket.emit('stream:mic:invite-respond', { streamId: pendingMicInvite.streamId, accepted: true });
+            socket.emit('stream:mic:invite-respond', {
+              streamId: pendingMicInvite.streamId,
+              accepted: true,
+              agoraUid: agoraUidRef.current,
+            });
             setPendingMicInvite(null);
           }
         }}
@@ -1842,6 +2051,13 @@ export const LiveStreamPage = ({
         pendingMicRequester={pendingMicRequester}
         onAcceptMicRequest={handleAcceptMicRequest}
         onDeclineMicRequest={handleDeclineMicRequest}
+        cameraApproved={cameraApproved}
+        cameraRequestPending={cameraRequestPending}
+        onRequestCamera={handleRequestCamera}
+        pendingCameraRequester={pendingCameraRequester}
+        onAcceptCameraRequest={handleAcceptCameraRequest}
+        onDeclineCameraRequest={handleDeclineCameraRequest}
+        onToggleSpeakerCamera={handleToggleSpeakerCamera}
         onOpenGiftToUser={handleOpenGiftToUser}
         filterCss={activeFilter.css !== 'none' ? activeFilter.css : undefined}
         activeFilterId={activeFilter.id}
@@ -1982,17 +2198,17 @@ export const LiveStreamPage = ({
         )}
       </AnimatePresence>
 
-      {/* Gift Modal */}
-      <Modal
+      {/* Gift Bottom Sheet */}
+      <GiftBottomSheet
         isOpen={showGift}
         onClose={() => {
           setShowGift(false);
           setCustomGiftReceiverId(null);
         }}
-        title="Send a Gift"
-      >
-        <GiftPanel receiverId={customGiftReceiverId || giftReceiverId} onSend={handleSendGift} />
-      </Modal>
+        receiverId={activeGiftReceiverId}
+        recipient={giftRecipient}
+        onSend={handleSendGift}
+      />
 
       {/* Report Modal */}
       {showReport && id && (

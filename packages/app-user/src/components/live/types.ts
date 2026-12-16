@@ -79,6 +79,13 @@ export interface LiveRoomProps {
   pendingMicRequester?: import('./MicRequestBanner').MicRequester | null;
   onAcceptMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
   onDeclineMicRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
+  cameraApproved?: boolean;
+  cameraRequestPending?: boolean;
+  onRequestCamera?: () => void;
+  pendingCameraRequester?: import('./MicRequestBanner').MicRequester | null;
+  onAcceptCameraRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
+  onDeclineCameraRequest?: (requester: import('./MicRequestBanner').MicRequester) => void;
+  onToggleSpeakerCamera?: (userId: string, cameraOn: boolean) => void;
   onOpenGiftToUser?: (userId: string) => void;
   /** Host camera enhancements */
   filterCss?: string;

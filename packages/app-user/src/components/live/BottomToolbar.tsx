@@ -6,6 +6,8 @@ import {
   PiCameraRotateFill as CameraRotate,
   PiSquaresFourFill as Grid,
   PiGameControllerFill as GameController,
+  PiVideoCameraFill as VideoOn,
+  PiVideoCameraSlashFill as VideoOff,
 } from 'react-icons/pi';
 import { MouthIcon, MouthOffIcon } from './MouthIcons';
 import { MessageInput } from './MessageInput';
@@ -17,6 +19,9 @@ interface BottomToolbarProps {
   micOn: boolean;
   isSpeaker?: boolean;
   micRequestPending?: boolean;
+  cameraApproved?: boolean;
+  cameraRequestPending?: boolean;
+  onRequestCamera?: () => void;
   isFollowing: boolean;
   likeCount: number;
   onLike: () => void;
@@ -126,6 +131,9 @@ export const BottomToolbar = ({
   micOn,
   isSpeaker = false,
   micRequestPending = false,
+  cameraApproved = false,
+  cameraRequestPending = false,
+  onRequestCamera,
   isFollowing,
   likeCount,
   onLike,
@@ -193,6 +201,37 @@ export const BottomToolbar = ({
               className={`w-4 h-4 sm:w-5 sm:h-5 ${micRequestPending ? 'text-amber-400' : 'text-white/90'}`}
             />
           </RoundBtn>
+        )}
+
+        {/* Camera toggle / request for seated co-speakers */}
+        {!isHost && isSpeaker && videoEnabled && (
+          cameraApproved ? (
+            <RoundBtn
+              label={cameraOn ? 'Turn Camera Off' : 'Turn Camera On'}
+              onClick={() => onToggleCamera()}
+              active={cameraOn}
+              activeClass="text-cyan-400"
+            >
+              {cameraOn ? (
+                <VideoOn className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
+              ) : (
+                <VideoOff className="w-4 h-4 sm:w-5 sm:h-5 text-white/90" />
+              )}
+            </RoundBtn>
+          ) : (
+            <RoundBtn
+              label={cameraRequestPending ? 'Camera Requested' : 'Request Camera'}
+              onClick={() => {
+                if (onRequestCamera) onRequestCamera();
+              }}
+              active={cameraRequestPending}
+              activeClass="text-amber-400 animate-pulse border-amber-400"
+            >
+              <VideoOn
+                className={`w-4 h-4 sm:w-5 sm:h-5 ${cameraRequestPending ? 'text-amber-400' : 'text-white/90'}`}
+              />
+            </RoundBtn>
+          )
         )}
 
         {/* PK Battle button (Host only) */}

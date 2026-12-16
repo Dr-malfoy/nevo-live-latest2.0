@@ -217,6 +217,7 @@ export const useAgora = () => {
   const switchingCameraRef = useRef(false);
   const joiningRef = useRef(false);
   const togglingMicRef = useRef(false);
+  const togglingCameraRef = useRef(false);
   const isLeavingRef = useRef(false);
   const networkLostRef = useRef(false);
   const joinedRoleRef = useRef<'host' | 'audience'>('audience');
@@ -227,8 +228,53 @@ export const useAgora = () => {
   const [micOn, setMicOn] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [remoteUsers, setRemoteUsers] = useState<UID[]>([]);
+  const [remoteVideoVersion, setRemoteVideoVersion] = useState(0);
   const [joined, setJoined] = useState(false);
   const [error, setError] = useState('');
+
+  const playRemoteVideoTrack = useCallback((remoteUser: any, hostContainerId: string = 'agora-video-area') => {
+    if (!remoteUser?.videoTrack) return;
+    const numericUid = Number(remoteUser.uid);
+
+    // Co-speaker guest video (>= 2000000 per stream.service.ts UID partitioning) renders inside their square seat tile
+    if (Number.isFinite(numericUid) && numericUid >= 2000000) {
+      const tryMountSeat = (attempt: number) => {
+        const seatEl = document.getElementById(`speaker-video-uid-${numericUid}`);
+        if (seatEl && remoteUser.videoTrack) {
+          const existingVid = seatEl.querySelector('video') as HTMLVideoElement | null;
+          if (!remoteUser.videoTrack.isPlaying || !existingVid || !existingVid.isConnected) {
+            try {
+              remoteUser.videoTrack.play(seatEl, { fit: 'cover' });
+            } catch {}
+          }
+          return;
+        }
+        if (attempt === 0) {
+          setTimeout(() => tryMountSeat(1), 350);
+          setTimeout(() => tryMountSeat(2), 900);
+        }
+      };
+      tryMountSeat(0);
+      return;
+    }
+
+    // Main host video renders inside the full-screen video area
+    const videoArea = document.getElementById(hostContainerId);
+    if (!videoArea) return;
+    let container = document.getElementById(`remote-container-${remoteUser.uid}`);
+    if (!container) {
+      container = document.createElement('div');
+      container.id = `remote-container-${remoteUser.uid}`;
+      container.className = 'absolute inset-0 w-full h-full';
+      videoArea.appendChild(container);
+    }
+    const existingVid = container.querySelector('video') as HTMLVideoElement | null;
+    if (!remoteUser.videoTrack.isPlaying || !existingVid || !existingVid.isConnected) {
+      try {
+        remoteUser.videoTrack.play(container);
+      } catch {}
+    }
+  }, []);
 
   // Setup WebRTC P2P fallback for host and viewers
   const setupFallbackP2P = (role: 'host' | 'audience', socket: any, streamId: string) => {
@@ -555,9 +601,13 @@ export const useAgora = () => {
               if (isEnded || wasHidden) {
                 await localVideoRef.current.setEnabled(false).catch(() => {});
                 await localVideoRef.current.setEnabled(true).catch(() => {});
-                const videoArea = document.getElementById('agora-video-area');
+                const localTarget =
+                  joinedRoleRef.current === 'host'
+                    ? 'agora-video-area'
+                    : (playedLocalContainerRef.current || '');
+                const videoArea = localTarget ? document.getElementById(localTarget) : null;
                 if (videoArea) {
-                  localVideoRef.current.play(videoArea);
+                  localVideoRef.current.play(videoArea, { fit: 'cover' });
                 }
               }
             } catch (camErr) {
@@ -565,19 +615,9 @@ export const useAgora = () => {
             }
           }
           if (clientRef.current) {
-            const videoArea = document.getElementById('agora-video-area');
             clientRef.current.remoteUsers.forEach((remoteUser) => {
-              if (remoteUser.videoTrack && videoArea) {
-                try {
-                  let container = document.getElementById(`remote-container-${remoteUser.uid}`);
-                  if (!container) {
-                    container = document.createElement('div');
-                    container.id = `remote-container-${remoteUser.uid}`;
-                    container.className = 'absolute inset-0 w-full h-full';
-                    videoArea.appendChild(container);
-                  }
-                  remoteUser.videoTrack.play(container);
-                } catch {}
+              if (remoteUser.videoTrack) {
+                playRemoteVideoTrack(remoteUser, 'agora-video-area');
               }
             });
           }
@@ -641,15 +681,8 @@ export const useAgora = () => {
         try {
           await client.subscribe(user, mediaType);
           if (mediaType === 'video') {
-            let container = document.getElementById(`remote-container-${user.uid}`);
-            if (!container) {
-              container = document.createElement('div');
-              container.id = `remote-container-${user.uid}`;
-              container.className = 'absolute inset-0 w-full h-full';
-              const videoArea = document.getElementById('agora-video-area');
-              if (videoArea) videoArea.appendChild(container);
-            }
-            user.videoTrack?.play(container);
+            playRemoteVideoTrack(user, 'agora-video-area');
+            setRemoteVideoVersion((v) => v + 1);
           }
           if (mediaType === 'audio') {
             try {
@@ -674,6 +707,9 @@ export const useAgora = () => {
       client.on('user-unpublished', (user, mediaType) => {
         if (!mediaType || mediaType === 'video') {
           document.getElementById(`remote-container-${user.uid}`)?.remove();
+          const seatEl = document.getElementById(`speaker-video-uid-${user.uid}`);
+          if (seatEl) seatEl.innerHTML = '';
+          setRemoteVideoVersion((v) => v + 1);
         }
         if (!user.hasAudio && !user.hasVideo) {
           setRemoteUsers((prev) => prev.filter((id) => id !== user.uid));
@@ -683,6 +719,9 @@ export const useAgora = () => {
       client.on('user-left', (user) => {
         setRemoteUsers((prev) => prev.filter((id) => id !== user.uid));
         document.getElementById(`remote-container-${user.uid}`)?.remove();
+        const seatEl = document.getElementById(`speaker-video-uid-${user.uid}`);
+        if (seatEl) seatEl.innerHTML = '';
+        setRemoteVideoVersion((v) => v + 1);
       });
 
       try {
@@ -871,27 +910,128 @@ export const useAgora = () => {
     tryPlay(0);
   }, []);
 
-  const toggleCamera = useCallback(async () => {
-    const next = !cameraOnRef.current;
-    console.log('[CAM-DEBUG] toggleCamera called:', { ts: Date.now(), prev: cameraOnRef.current, next });
-    cameraOnRef.current = next;
-    setCameraOn(next);
+  const toggleCamera = useCallback(async (desiredState?: boolean, targetContainerId?: string): Promise<boolean> => {
+    if (togglingCameraRef.current) return cameraOnRef.current;
+    togglingCameraRef.current = true;
 
-    // Agora track
-    if (localVideoRef.current) {
-      try {
-        await localVideoRef.current.setEnabled(next);
-        console.log('[CAM-DEBUG] localVideo.setEnabled completed:', { ts: Date.now(), next });
-      } catch (e) {
-        console.warn('[CAM-DEBUG] live camera toggle error:', e);
+    try {
+      const next = typeof desiredState === 'boolean' ? desiredState : !cameraOnRef.current;
+      console.log('[CAM-DEBUG] toggleCamera called:', { ts: Date.now(), prev: cameraOnRef.current, next, targetContainerId });
+
+      if (next) {
+        if (clientRef.current) {
+          try {
+            await clientRef.current.setClientRole('host');
+          } catch (roleErr) {
+            console.warn('[useAgora] setClientRole error in toggleCamera:', roleErr);
+          }
+
+          const isTrackEnded =
+            !localVideoRef.current ||
+            (localVideoRef.current as any)._mediaStreamTrack?.readyState === 'ended' ||
+            (localVideoRef.current as any).getMediaStreamTrack?.()?.readyState === 'ended';
+
+          if (isTrackEnded) {
+            if (localVideoRef.current) {
+              try {
+                localVideoRef.current.stop();
+                localVideoRef.current.close();
+              } catch {}
+            }
+            const targetDeviceId = await getOptimalCameraId(facingModeRef.current);
+            const videoTrack = await AgoraRTC.createCameraVideoTrack({
+              facingMode: facingModeRef.current,
+              cameraId: targetDeviceId,
+              encoderConfig:
+                joinedRoleRef.current === 'host'
+                  ? { width: 640, height: 480, frameRate: 30 }
+                  : { width: 320, height: 320, frameRate: 24 },
+              optimizationMode: 'motion',
+            });
+            localVideoRef.current = videoTrack;
+          }
+
+          if (localVideoRef.current) {
+            await localVideoRef.current.setEnabled(true);
+            if (!clientRef.current.localTracks.includes(localVideoRef.current)) {
+              await clientRef.current.publish([localVideoRef.current]);
+            }
+            const destId =
+              targetContainerId ||
+              (joinedRoleRef.current === 'host' ? 'agora-video-area' : playedLocalContainerRef.current);
+            if (destId) {
+              playedLocalContainerRef.current = destId;
+              const playIntoDest = () => {
+                const el = document.getElementById(destId);
+                if (el && localVideoRef.current) {
+                  try {
+                    localVideoRef.current.play(el, { fit: 'cover' });
+                  } catch {}
+                }
+              };
+              playIntoDest();
+              setTimeout(playIntoDest, 150);
+              setTimeout(playIntoDest, 400);
+            }
+          }
+        }
+
+        if (fallbackStreamRef.current) {
+          fallbackStreamRef.current.getVideoTracks().forEach((track) => {
+            track.enabled = true;
+          });
+        }
+
+        cameraOnRef.current = true;
+        setCameraOn(true);
+        return true;
+      } else {
+        if (localVideoRef.current) {
+          try {
+            await localVideoRef.current.setEnabled(false);
+          } catch (e) {
+            console.warn('[CAM-DEBUG] live camera disable error:', e);
+          }
+
+          if (joinedRoleRef.current !== 'host') {
+            if (clientRef.current) {
+              try {
+                if (clientRef.current.localTracks.includes(localVideoRef.current)) {
+                  await clientRef.current.unpublish([localVideoRef.current]);
+                }
+              } catch {}
+              if (!micOnRef.current) {
+                try {
+                  await clientRef.current.setClientRole('audience');
+                } catch {}
+              }
+            }
+            try {
+              localVideoRef.current.stop();
+              localVideoRef.current.close();
+            } catch {}
+            localVideoRef.current = null;
+            playedLocalContainerRef.current = null;
+          }
+        }
+
+        if (fallbackStreamRef.current) {
+          fallbackStreamRef.current.getVideoTracks().forEach((track) => {
+            track.enabled = false;
+          });
+        }
+
+        cameraOnRef.current = false;
+        setCameraOn(false);
+        return false;
       }
-    }
-
-    // Fallback stream
-    if (fallbackStreamRef.current) {
-      fallbackStreamRef.current.getVideoTracks().forEach((track) => {
-        track.enabled = next;
-      });
+    } catch (err: any) {
+      console.error('[useAgora] Camera toggle failed:', err);
+      cameraOnRef.current = false;
+      setCameraOn(false);
+      return false;
+    } finally {
+      togglingCameraRef.current = false;
     }
   }, []);
 
@@ -1022,7 +1162,7 @@ export const useAgora = () => {
             if (localAudioRef.current && clientRef.current.localTracks.includes(localAudioRef.current)) {
               await clientRef.current.unpublish([localAudioRef.current]);
             }
-            if (joinedRoleRef.current !== 'host') {
+            if (joinedRoleRef.current !== 'host' && !cameraOnRef.current) {
               await clientRef.current.setClientRole('audience');
             }
           } catch (roleErr) {
@@ -1407,42 +1547,34 @@ export const useAgora = () => {
 
   // Stable callbacks so host/room effects never re-run on score, chat, or 1s elapsed updates
   const refreshVideoTracks = useCallback((containerId: string = 'agora-video-area') => {
-    if (localVideoRef.current && cameraOnRef.current) {
-      const container = document.getElementById(containerId);
-      const existingVid = container?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
-      const needsPlay =
-        !localVideoRef.current.isPlaying ||
-        playedLocalContainerRef.current !== containerId ||
-        !existingVid ||
-        !existingVid.isConnected;
-      if (needsPlay) {
-        try {
-          console.log('[CAM-DEBUG] refreshVideoTracks re-playing localVideo:', { ts: Date.now(), containerId, isPlaying: localVideoRef.current.isPlaying });
-          localVideoRef.current.play(containerId);
-          playedLocalContainerRef.current = containerId;
-        } catch {}
+    const localTarget =
+      joinedRoleRef.current === 'host' ? containerId : playedLocalContainerRef.current;
+    if (localVideoRef.current && cameraOnRef.current && localTarget) {
+      const container = document.getElementById(localTarget);
+      if (container) {
+        const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+        const needsPlay =
+          !localVideoRef.current.isPlaying ||
+          playedLocalContainerRef.current !== localTarget ||
+          !existingVid ||
+          !existingVid.isConnected;
+        if (needsPlay) {
+          try {
+            console.log('[CAM-DEBUG] refreshVideoTracks re-playing localVideo:', { ts: Date.now(), localTarget, isPlaying: localVideoRef.current.isPlaying });
+            localVideoRef.current.play(container, { fit: 'cover' });
+            playedLocalContainerRef.current = localTarget;
+          } catch {}
+        }
       }
     }
     if (clientRef.current) {
-      const videoArea = document.getElementById(containerId);
       clientRef.current.remoteUsers.forEach((remoteUser) => {
-        if (remoteUser.videoTrack && videoArea) {
-          try {
-            let container = document.getElementById(`remote-container-${remoteUser.uid}`);
-            if (!container) {
-              container = document.createElement('div');
-              container.id = `remote-container-${remoteUser.uid}`;
-              container.className = 'absolute inset-0 w-full h-full';
-              videoArea.appendChild(container);
-            }
-            if (!remoteUser.videoTrack.isPlaying) {
-              remoteUser.videoTrack.play(container);
-            }
-          } catch {}
+        if (remoteUser.videoTrack) {
+          playRemoteVideoTrack(remoteUser, containerId);
         }
       });
     }
-  }, []);
+  }, [playRemoteVideoTrack]);
 
   const setMirror = useCallback((_mirror: boolean) => {}, []);
 
@@ -1487,6 +1619,7 @@ export const useAgora = () => {
     micOn,
     micOnRef,
     remoteUsers,
+    remoteVideoVersion,
     error,
     joinChannel,
     playLocalVideo,
