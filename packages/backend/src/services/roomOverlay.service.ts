@@ -3,6 +3,7 @@ import { Gift, GiftEconomyConfig, LiveStream, Room, RoomLevel, RoomWish, User } 
 import { AppError } from '../middleware/errorHandler';
 import { getIO } from '../socket';
 import { roomFeedService } from './roomFeed.service';
+import { calculateLiveLevel } from '../utils/userLevels';
 
 export interface TopGifterEntry {
   userId: string;
@@ -23,16 +24,19 @@ function getSessionKey(resetMode: 'never' | 'daily' | 'per_session', roomId?: st
 
 function computeLevelFromThresholds(
   totalXp: number,
-  thresholds: Array<{ level: number; xpRequired: number }>
+  _thresholds: Array<{ level: number; xpRequired: number }>
 ): { level: number; xp: number; nextLevelXp: number; progressPercent: number; totalXp: number } {
-  const sorted = [...thresholds].sort((a, b) => a.level - b.level);
-  let current = sorted[0] || { level: 1, xpRequired: 0 };
-  let next = sorted[1] || { level: 2, xpRequired: 1000 };
-
-  for (let i = 0; i < sorted.length; i++) {
-    if (totalXp >= sorted[i].xpRequired) {
-      current = sorted[i];
-      next = sorted[i + 1] || { level: current.level + 1, xpRequired: current.xpRequired + 50000 };
+  const info = calculateLiveLevel(totalXp);
+  const xpInLevel = Math.max(0, info.currentPoints - info.tierMin);
+  const span = Number.isFinite(info.tierNext) ? Math.max(1, info.tierNext - info.tierMin) : 1;
+  return {
+    level: info.level,
+    xp: xpInLevel,
+    nextLevelXp: span,
+    progressPercent: info.progress,
+    totalXp: info.currentPoints,
+  };
+}
     } else {
       break;
     }
