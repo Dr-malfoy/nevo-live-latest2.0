@@ -236,11 +236,11 @@ export const giftService = {
       agencyId: agency?._id,
     };
 
-    // 1. Host receives coins (1 diamond = 1 coin, 70% share) + Live EXP (100% of gift value)
+    // 1. Host receives coins (1 diamond = 1 coin, 70% share) + Live EXP (70% received amount)
     const updatedReceiver = await User.findOneAndUpdate(
       { _id: receiverId },
       {
-        $inc: { coins: hostCoins, liveExp: totalCost },
+        $inc: { coins: hostCoins, liveExp: hostCoins },
       },
       { new: true }
     );
@@ -549,7 +549,7 @@ export const giftService = {
             hostId: String(receiver._id),
             roomType,
             roomId,
-            xpDelta: totalCost,
+            xpDelta: hostCoins,
           })
           .catch(() => {});
         roomOverlayService

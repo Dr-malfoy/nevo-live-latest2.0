@@ -56,14 +56,12 @@ function computeLevelFromThresholds(
 }
 
 export const roomOverlayService = {
-  async getRoomLevel(hostId: string, roomId?: string) {
+  async getRoomLevel(hostId: string, _roomId?: string) {
     if (!mongoose.Types.ObjectId.isValid(hostId)) {
-      return { level: 1, xp: 0, nextLevelXp: 1000, progressPercent: 0, totalXp: 0 };
+      return computeLevelFromThresholds(0, []);
     }
-    const config = await GiftEconomyConfig.getConfig();
-    const sessionKey = getSessionKey(config.roomLevel?.resetMode || 'never', roomId);
-    const doc = await RoomLevel.findOne({ ownerId: hostId, sessionKey }).lean();
-    return computeLevelFromThresholds(doc?.totalXp || 0, config.roomLevel?.thresholds || []);
+    const host = await User.findById(hostId).select('liveExp').lean();
+    return computeLevelFromThresholds(host?.liveExp || 0, []);
   },
 
   async addRoomLevelXp(params: {
@@ -73,29 +71,12 @@ export const roomOverlayService = {
     xpDelta: number;
   }) {
     if (!mongoose.Types.ObjectId.isValid(params.hostId) || params.xpDelta <= 0) return null;
-    const config = await GiftEconomyConfig.getConfig();
-    const sessionKey = getSessionKey(config.roomLevel?.resetMode || 'never', params.roomId);
-
-    const existing = await RoomLevel.findOne({ ownerId: params.hostId, sessionKey }).lean();
-    const prevLevel = existing
-      ? computeLevelFromThresholds(existing.totalXp || 0, config.roomLevel?.thresholds || []).level
-      : 1;
-
-    const updated = await RoomLevel.findOneAndUpdate(
-      { ownerId: params.hostId, sessionKey },
-      { $inc: { totalXp: Math.floor(params.xpDelta) } },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
-    );
-
-    const state = computeLevelFromThresholds(updated.totalXp || 0, config.roomLevel?.thresholds || []);
+    const host = await User.findById(params.hostId).select('liveExp').lean();
+    const currentExp = host?.liveExp || 0;
+    const prevExp = Math.max(0, currentExp - Math.floor(params.xpDelta));
+    const prevLevel = computeLevelFromThresholds(prevExp, []).level;
+    const state = computeLevelFromThresholds(currentExp, []);
     const leveledUp = state.level > prevLevel;
-
-    if (updated.level !== state.level || updated.xp !== state.xp) {
-      await RoomLevel.updateOne(
-        { _id: updated._id },
-        { $set: { level: state.level, xp: state.xp } }
-      );
-    }
 
     const payload = { ...state, leveledUp };
     try {
