@@ -394,13 +394,30 @@ export const useAgora = () => {
       }
 
       const existingVid = container.querySelector('video') as HTMLVideoElement | null;
-      if (!remoteUser.videoTrack.isPlaying || !existingVid || !existingVid.isConnected) {
+      const needsPlay =
+        !remoteUser.videoTrack.isPlaying ||
+        !existingVid ||
+        !existingVid.isConnected ||
+        existingVid.readyState === 0;
+      if (needsPlay) {
         try {
           remoteUser.videoTrack.play(container, { fit: 'cover' });
+          setTimeout(() => {
+            const vid = container?.querySelector('video') as HTMLVideoElement | null;
+            if (vid) {
+              vid.muted = true;
+              vid.playsInline = true;
+              if (vid.paused) {
+                vid.play().catch(() => {});
+              }
+            }
+          }, 250);
         } catch (err) {
           console.warn('[useAgora] playRemoteVideoTrack error:', err);
         }
       } else if (existingVid.paused) {
+        existingVid.muted = true;
+        existingVid.playsInline = true;
         existingVid.play().catch(() => {
           try {
             remoteUser.videoTrack.play(container, { fit: 'cover' });
