@@ -166,7 +166,10 @@ export const CommentOverlay = ({ messages, currentUserId, hostId, hostNickname, 
   });
 
   return (
-    <div className="absolute bottom-[4.25rem] left-2.5 z-20 w-[min(320px,76vw)] max-w-[320px] pointer-events-none flex gap-1.5 items-end justify-start text-left">
+    <div
+      className="absolute left-2.5 z-20 w-[min(320px,76vw)] max-w-[320px] pointer-events-none flex gap-1.5 items-end justify-start text-left"
+      style={{ bottom: 'calc(5.25rem + env(safe-area-inset-bottom))' }}
+    >
       {/* ── Left vertical tabs ── */}
       <div className="flex flex-col gap-1 mb-1 pointer-events-auto shrink-0">
         <button

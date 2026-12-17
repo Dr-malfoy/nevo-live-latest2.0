@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { PiPaperPlaneRightFill as Send, PiSmileyFill as Smile, PiXBold as CloseIcon } from 'react-icons/pi';
 
@@ -11,19 +11,31 @@ const POPULAR_EMOJIS = [
 
 interface MessageInputProps {
   onSend: (message: string) => void;
+  autoFocus?: boolean;
+  onClose?: () => void;
 }
 
-export const MessageInput = ({ onSend }: MessageInputProps) => {
+export const MessageInput = ({ onSend, autoFocus = false, onClose }: MessageInputProps) => {
   const [input, setInput] = useState('');
   const [showEmoji, setShowEmoji] = useState(false);
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (autoFocus) {
+      const t = setTimeout(() => {
+        inputRef.current?.focus();
+      }, 40);
+      return () => clearTimeout(t);
+    }
+  }, [autoFocus]);
 
   const submit = () => {
     if (!input.trim()) return;
     onSend(input.trim());
     setInput('');
     setShowEmoji(false);
+    onClose?.();
   };
 
   const insertEmoji = (e: string) => {
@@ -54,7 +66,10 @@ export const MessageInput = ({ onSend }: MessageInputProps) => {
           onChange={(e) => setInput(e.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') submit();
+            else if (e.key === 'Escape') onClose?.();
+          }}
           placeholder="Say something..."
           aria-label="Message"
           className="flex-1 min-w-0 bg-transparent outline-none text-xs sm:text-sm placeholder-white/40 text-white"
