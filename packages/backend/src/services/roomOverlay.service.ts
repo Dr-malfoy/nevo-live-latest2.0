@@ -37,23 +37,6 @@ function computeLevelFromThresholds(
     totalXp: info.currentPoints,
   };
 }
-    } else {
-      break;
-    }
-  }
-
-  const span = Math.max(1, next.xpRequired - current.xpRequired);
-  const intoLevel = Math.max(0, totalXp - current.xpRequired);
-  const progressPercent = Number(Math.min(99.99, (intoLevel / span) * 100).toFixed(2));
-
-  return {
-    level: current.level,
-    xp: intoLevel,
-    nextLevelXp: span,
-    progressPercent: totalXp >= next.xpRequired ? 100 : progressPercent,
-    totalXp,
-  };
-}
 
 export const roomOverlayService = {
   async getRoomLevel(hostId: string, _roomId?: string) {
