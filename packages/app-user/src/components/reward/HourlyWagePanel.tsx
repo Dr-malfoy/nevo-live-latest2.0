@@ -14,6 +14,13 @@ interface HourlyWagePanelProps {
   onEligibilityChange?: (eligible: boolean) => void;
 }
 
+function formatMinSec(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) => {
   const navigate = useNavigate();
   const showToast = useUIStore((s) => s.showToast);
@@ -25,6 +32,9 @@ export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) =
   const [claiming, setClaiming] = useState(false);
   const [selectedThreshold, setSelectedThreshold] = useState<number | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [tickSeconds, setTickSeconds] = useState(0);
+  const fetchedAtRef = useRef<number>(Date.now());
+  const refreshedAtTargetRef = useRef<boolean>(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,12 +56,15 @@ export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) =
   }, [dropdownOpen]);
 
   const loadStatus = async () => {
-    setLoading(true);
+    if (!status) setLoading(true);
     setError(null);
     try {
       const res = await hostWageApi.getStatus();
       if (res.data?.success && res.data.data) {
         const data = res.data.data;
+        fetchedAtRef.current = Date.now();
+        refreshedAtTargetRef.current = false;
+        setTickSeconds(0);
         setStatus(data);
         onEligibilityChange?.(data.eligible);
         if (data.eligible && selectedThreshold === null) {
@@ -70,6 +83,29 @@ export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) =
   useEffect(() => {
     loadStatus();
   }, []);
+
+  useEffect(() => {
+    if (!status?.eligible || !status.isLive || status.maxHoursReached) {
+      setTickSeconds(0);
+      return;
+    }
+    const updateTick = () => {
+      setTickSeconds(Math.max(0, Math.floor((Date.now() - fetchedAtRef.current) / 1000)));
+    };
+    updateTick();
+    const timer = setInterval(updateTick, 1000);
+    return () => clearInterval(timer);
+  }, [status]);
+
+  useEffect(() => {
+    if (!status?.eligible || !status.isLive || status.maxHoursReached) return;
+    const baseSec = status.currentHourSeconds ?? status.currentHourMinutes * 60;
+    const targetSec = status.targetSecondsPerHour ?? status.targetMinutesPerHour * 60;
+    if (baseSec < targetSec && baseSec + tickSeconds >= targetSec && !refreshedAtTargetRef.current) {
+      refreshedAtTargetRef.current = true;
+      loadStatus();
+    }
+  }, [status, tickSeconds]);
 
   if (loading) {
     return (
@@ -105,10 +141,17 @@ export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) =
     status.tiers[0];
 
   const stillNeed = Math.max(0, selectedTier.threshold - status.countedCoins);
-  const progressPercent = Math.min(
-    100,
-    Math.round((status.currentHourMinutes / status.targetMinutesPerHour) * 100)
-  );
+  const baseHourSeconds = status.currentHourSeconds ?? status.currentHourMinutes * 60;
+  const targetHourSeconds = status.targetSecondsPerHour ?? status.targetMinutesPerHour * 60;
+  const displayHourSeconds = status.maxHoursReached
+    ? targetHourSeconds
+    : Math.min(
+        targetHourSeconds,
+        baseHourSeconds + (status.isLive ? tickSeconds : 0)
+      );
+  const progressPercent = status.maxHoursReached
+    ? 100
+    : Math.min(100, (displayHourSeconds / targetHourSeconds) * 100);
 
   const handleClaim = async () => {
     if (claiming || status.claimableHours <= 0) return;
@@ -212,9 +255,12 @@ export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) =
           <div className="flex items-center justify-between bg-gradient-to-r from-amber-50/70 via-white to-orange-50/70 border border-amber-200/60 rounded-xl px-4 py-3">
             <div className="text-center">
               <span className="block text-[10px] font-medium text-ink-faint uppercase">Base Rate</span>
-              <span className="text-sm font-bold text-ink-muted tabular-nums">
-                {status.baseRate.toLocaleString('en-US')}/h
-              </span>
+              <div className="inline-flex items-center justify-center gap-1 mt-0.5">
+                <CoinIcon className="w-3.5 h-3.5 text-coin shrink-0" />
+                <span className="text-sm font-extrabold bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 bg-clip-text text-transparent tabular-nums">
+                  {status.baseRate.toLocaleString('en-US')}/h
+                </span>
+              </div>
             </div>
 
             <div className="flex items-center justify-center w-8 h-8 rounded-full bg-amber-100/80 text-amber-600">
@@ -225,17 +271,23 @@ export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) =
               <span className="block text-[10px] font-medium text-amber-700/80 uppercase">
                 Target ({selectedTier.maxHoursPerDay}h/day)
               </span>
-              <span className="text-sm font-extrabold text-amber-600 tabular-nums">
-                {selectedTier.label}
-              </span>
+              <div className="inline-flex items-center justify-center gap-1 mt-0.5">
+                <CoinIcon className="w-3.5 h-3.5 text-coin shrink-0" />
+                <span className="text-sm font-extrabold bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 bg-clip-text text-transparent tabular-nums">
+                  {selectedTier.label}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Active tier summary */}
           <div className="flex items-center justify-between text-[11px] text-ink-muted px-1">
-            <span>
+            <span className="inline-flex items-center gap-1">
               Current rate:{' '}
-              <strong className="text-ink">{status.currentTier.label}</strong>
+              <CoinIcon className="w-3.5 h-3.5 text-coin shrink-0" />
+              <strong className="bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 bg-clip-text text-transparent font-extrabold">
+                {status.currentTier.label}
+              </strong>
             </span>
             <span className="tabular-nums">
               Claimed today: <strong className="text-ink">{status.claimedHours}/{status.maxHoursPerDay}h</strong>
@@ -249,8 +301,11 @@ export const HourlyWagePanel = ({ onEligibilityChange }: HourlyWagePanelProps) =
                 <p className="text-sm font-semibold text-ink leading-snug">
                   Daily live duration ≥ 60 minutes
                 </p>
-                <span className="text-xs font-bold text-ink-faint tabular-nums">
-                  ({status.currentHourMinutes}/{status.targetMinutesPerHour})
+                <span className="text-xs font-bold text-ink-faint tabular-nums inline-flex items-center gap-1">
+                  {status.isLive && !status.maxHoursReached && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  )}
+                  ({formatMinSec(displayHourSeconds)} / {formatMinSec(targetHourSeconds)})
                 </span>
               </div>
 

@@ -11,6 +11,23 @@ import {
   PiVideoCameraSlashFill as VideoOff,
 } from 'react-icons/pi';
 import { compactNumber, initial } from '../../lib/time';
+import { getMediaUrl } from '../../lib/media';
+
+const isGiftMediaUrl = (val?: string | null): boolean =>
+  Boolean(val && /^(https?:\/\/|data:|blob:|\/)/i.test(val.trim()));
+
+const FloatingGiftIcon = ({ icon }: { icon?: string }) => {
+  if (icon && isGiftMediaUrl(icon)) {
+    return (
+      <img
+        src={getMediaUrl(icon)}
+        alt="gift"
+        className="w-4 h-4 object-contain rounded shrink-0"
+      />
+    );
+  }
+  return <span className="text-xs leading-none">{icon || '🎁'}</span>;
+};
 
 export interface TopGifterItem {
   userId: string;
@@ -273,7 +290,7 @@ export const TopGifterSeats = ({
                         transition={{ duration: 1.8, ease: 'easeOut' }}
                         className="absolute -top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex items-center gap-1 bg-gradient-to-r from-pink-500 via-rose-500 to-amber-400 px-2 py-0.5 rounded-lg shadow-xl border border-white/40"
                       >
-                        <span className="text-xs">{p.icon}</span>
+                        <FloatingGiftIcon icon={p.icon} />
                         <span className="text-[10px] font-black text-white leading-none whitespace-nowrap">
                           +{p.count}
                         </span>
@@ -321,7 +338,7 @@ export const TopGifterSeats = ({
                       transition={{ duration: 1.8, ease: 'easeOut' }}
                       className="absolute -top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex items-center gap-1 bg-gradient-to-r from-pink-500 via-rose-500 to-amber-400 px-2 py-0.5 rounded-lg shadow-xl border border-white/40"
                     >
-                      <span className="text-xs">{p.icon}</span>
+                      <FloatingGiftIcon icon={p.icon} />
                       <span className="text-[10px] font-black text-white leading-none whitespace-nowrap">
                         +{p.count}
                       </span>
