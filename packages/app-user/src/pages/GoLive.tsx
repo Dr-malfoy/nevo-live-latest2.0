@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { WomenHostMissionWidget } from '../components/room-overlay/WomenHostMissionWidget';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   PiVideoCameraFill as Video,
@@ -23,11 +24,16 @@ import {
 import { VerificationGateModal } from '../components/ui';
 import { streamsApi, uploadApi } from '../api';
 import { roomsApi } from '../api/rooms.api';
-import { useAuthStore, useUIStore } from '../stores';
+import { useAuthStore, useUIStore, useBeautyStore } from '../stores';
 import { canUseLiveFeatures } from '../services/verification';
 import { getMediaUrl } from '../lib/media';
 import { GenderSelectionModal } from '../components/user';
 import { getOptimalCameraId } from '../hooks/useAgora';
+import {
+  DeepARBeautyPipeline,
+  AR_STICKER_OPTIONS,
+  DEEPAR_LICENSE_KEY,
+} from '../services/deepArBeautyPipeline';
 
 interface FilterPreset {
   id: string;
@@ -95,8 +101,21 @@ export const GoLive: React.FC = () => {
   const [hasCameraAccess, setHasCameraAccess] = useState<boolean | null>(null);
   const [activeFilterId, setActiveFilterId] = useState<string>('glow');
   const [showFilterPicker, setShowFilterPicker] = useState(false);
-  const [beautySmooth, setBeautySmooth] = useState<number>(0);
-  const [beautyBright, setBeautyBright] = useState<number>(0);
+  const previewPipelineRef = useRef<DeepARBeautyPipeline | null>(null);
+  const {
+    smoothness: beautySmooth,
+    whitening: beautyBright,
+    activeSticker,
+    setSmoothness: setBeautySmooth,
+    setWhitening: setBeautyBright,
+    setActiveSticker,
+  } = useBeautyStore();
+
+  // Party setup options (when type === 'voice')
+  const [partyMediaMode, setPartyMediaMode] = useState<'video' | 'voice'>('video');
+  const [partyLayout, setPartyLayout] = useState<'4' | '9' | 'featured' | '16'>('4');
+  const [partyPrivate, setPartyPrivate] = useState(false);
+  const [partyPassword, setPartyPassword] = useState('');
 
   useEffect(() => {
     const t = searchParams.get('type');
@@ -121,21 +140,32 @@ export const GoLive: React.FC = () => {
     }
   }, [type, user?.nickname]);
 
+  const releaseCameraPreview = useCallback(async () => {
+    if (previewPipelineRef.current) {
+      const pipe = previewPipelineRef.current;
+      previewPipelineRef.current = null;
+      await pipe.destroy().catch(() => {});
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
   // Manage camera preview stream
   useEffect(() => {
     let isCancelled = false;
 
     const stopExistingStream = () => {
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-        mediaStreamRef.current = null;
-      }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
+      void releaseCameraPreview();
     };
 
-    if (type === 'voice' || !cameraActive) {
+    const shouldShowCameraPreview = (type !== 'voice' || partyMediaMode === 'video') && cameraActive;
+
+    if (!shouldShowCameraPreview) {
       stopExistingStream();
       return;
     }
@@ -166,7 +196,28 @@ export const GoLive: React.FC = () => {
         }
 
         mediaStreamRef.current = stream;
-        if (videoRef.current) {
+        const { smoothness: s, whitening: w, activeSticker: st } = useBeautyStore.getState();
+        if (s > 0.001 || w > 0.001 || st !== 'none') {
+          try {
+            const pipeline = new DeepARBeautyPipeline(DEEPAR_LICENSE_KEY);
+            const processedTrack = await pipeline.start(stream, { smoothness: s, whitening: w, sticker: st });
+            if (isCancelled) {
+              await pipeline.destroy();
+              stream.getTracks().forEach((t) => t.stop());
+              return;
+            }
+            previewPipelineRef.current = pipeline;
+            if (videoRef.current) {
+              videoRef.current.srcObject = new MediaStream([processedTrack]);
+              videoRef.current.play().catch(() => {});
+            }
+          } catch {
+            if (videoRef.current) {
+              videoRef.current.srcObject = stream;
+              videoRef.current.play().catch(() => {});
+            }
+          }
+        } else if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().catch(() => {});
         }
@@ -185,7 +236,47 @@ export const GoLive: React.FC = () => {
       isCancelled = true;
       stopExistingStream();
     };
-  }, [type, cameraActive, facingMode]);
+  }, [type, partyMediaMode, cameraActive, facingMode]);
+
+  // Sync face-only beauty & AR stickers to GoLive preview pipeline in real-time
+  useEffect(() => {
+    const rawStream = mediaStreamRef.current;
+    if (!rawStream || !hasCameraAccess) return;
+
+    const needsPipeline = beautySmooth > 0.001 || beautyBright > 0.001 || activeSticker !== 'none';
+    if (previewPipelineRef.current) {
+      previewPipelineRef.current.setSmoothing(beautySmooth);
+      previewPipelineRef.current.setWhitening(beautyBright);
+      void previewPipelineRef.current.setSticker(activeSticker);
+      return;
+    }
+
+    if (!needsPipeline) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const pipeline = new DeepARBeautyPipeline(DEEPAR_LICENSE_KEY);
+        const processedTrack = await pipeline.start(rawStream, {
+          smoothness: beautySmooth,
+          whitening: beautyBright,
+          sticker: activeSticker,
+        });
+        if (cancelled) {
+          await pipeline.destroy();
+          return;
+        }
+        previewPipelineRef.current = pipeline;
+        if (videoRef.current) {
+          videoRef.current.srcObject = new MediaStream([processedTrack]);
+          videoRef.current.play().catch(() => {});
+        }
+      } catch {}
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [beautySmooth, beautyBright, activeSticker, hasCameraAccess]);
 
   const toggleCamera = () => {
     setCameraActive((prev) => !prev);
@@ -252,12 +343,36 @@ export const GoLive: React.FC = () => {
 
     try {
       if (type === 'voice') {
+        if (partyPrivate && !partyPassword.trim()) {
+          showToast('Please enter a password for the private party room', 'error');
+          setLoading(false);
+          setShowSettingsSheet(true);
+          return;
+        }
+        const seatCountMap: Record<'4' | '9' | 'featured' | '16', number> = {
+          '4': 4,
+          featured: 8,
+          '9': 9,
+          '16': 16,
+        };
+        const selectedCat = LIVE_CATEGORIES.find((c) => c.id === selectedCategoryId) || LIVE_CATEGORIES[0];
         const { data } = await roomsApi.create({
           name: title.trim(),
-          seatCount: 16,
+          seatCount: seatCountMap[partyLayout],
+          layout: partyLayout,
+          mode: partyMediaMode,
+          cover: coverUrl,
+          category: selectedCat.label,
+          isPrivate: partyPrivate,
+          password: partyPrivate ? partyPassword.trim() : undefined,
         });
         if (data.success && data.data?._id) {
+          if (partyPrivate && partyPassword.trim()) {
+            sessionStorage.setItem(`party_pwd_${data.data._id}`, partyPassword.trim());
+          }
           showToast('Party room created!', 'success');
+          await releaseCameraPreview();
+          await new Promise((r) => setTimeout(r, 150));
           navigate(`/party/${data.data._id}`, { replace: true });
           return;
         }
@@ -267,6 +382,8 @@ export const GoLive: React.FC = () => {
       const active = await streamsApi.getMyActiveStream();
       if (active.data.success && active.data.data?._id) {
         showToast('You are already live on another session', 'info');
+        await releaseCameraPreview();
+        await new Promise((r) => setTimeout(r, 150));
         navigate(`/live/${active.data.data._id}`, { replace: true });
         return;
       }
@@ -279,6 +396,8 @@ export const GoLive: React.FC = () => {
         cover: coverUrl,
       });
       if (data.success && data.data) {
+        await releaseCameraPreview();
+        await new Promise((r) => setTimeout(r, 150));
         navigate(`/live/${data.data._id}`, { replace: true });
       }
     } catch (err: any) {
@@ -290,13 +409,8 @@ export const GoLive: React.FC = () => {
   };
 
   const activeFilter = FILTER_PRESETS.find((f) => f.id === activeFilterId) || FILTER_PRESETS[0];
-  const combinedFilterCss = [
-    activeFilter.css !== 'none' ? activeFilter.css : '',
-    beautyBright > 0 ? `brightness(${(1 + beautyBright * 0.0025).toFixed(3)})` : '',
-    beautySmooth > 0 ? `contrast(${(1 - beautySmooth * 0.0012).toFixed(3)}) saturate(${(1 + beautySmooth * 0.0015).toFixed(3)})` : '',
-  ]
-    .filter(Boolean)
-    .join(' ') || 'none';
+  // Color preset only — face beauty & AR stickers are rendered into the video stream (zero background change)
+  const combinedFilterCss = activeFilter.css !== 'none' ? activeFilter.css : 'none';
 
   const coverSrc = thumbnailPreview
     ? getMediaUrl(thumbnailPreview)
@@ -317,7 +431,7 @@ export const GoLive: React.FC = () => {
 
       {/* ── Full-Screen Live Camera Background ────────────────────────── */}
       <div className="absolute inset-0 z-0 bg-[#0d0e15]">
-        {type !== 'voice' && cameraActive && hasCameraAccess !== false ? (
+        {(type !== 'voice' || partyMediaMode === 'video') && cameraActive && hasCameraAccess !== false ? (
           <video
             ref={videoRef}
             autoPlay
@@ -328,26 +442,36 @@ export const GoLive: React.FC = () => {
             }`}
             style={{ filter: combinedFilterCss }}
           />
-        ) : type === 'voice' ? (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-[#1a1530] via-[#10111d] to-[#080910] px-6">
-            <div className="relative mb-4">
-              <div className="w-24 h-24 rounded-full p-1 bg-gradient-to-tr from-[#5B52FF] via-[#ff4f7a] to-[#2AB6E4] shadow-[0_0_32px_rgba(91,82,255,0.45)]">
-                {user?.avatar ? (
+        ) : type === 'voice' && partyMediaMode === 'voice' ? (
+          <div className="w-full h-full relative flex flex-col items-center justify-center bg-gradient-to-b from-[#1e1638] via-[#120d26] to-[#080612] px-6">
+            {coverSrc && (
+              <img
+                src={coverSrc}
+                alt=""
+                className="absolute inset-0 w-full h-full object-cover opacity-25 blur-xl scale-110 pointer-events-none"
+                crossOrigin="anonymous"
+              />
+            )}
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="w-28 h-28 rounded-full p-1 bg-gradient-to-tr from-[#5B52FF] via-[#ff4f7a] to-[#2AB6E4] shadow-[0_0_36px_rgba(91,82,255,0.45)] mb-4">
+                {coverSrc ? (
                   <img
-                    src={getMediaUrl(user.avatar)}
+                    src={coverSrc}
                     alt=""
                     className="w-full h-full rounded-full object-cover"
                     crossOrigin="anonymous"
                   />
                 ) : (
                   <div className="w-full h-full rounded-full bg-black/50 flex items-center justify-center">
-                    <Mic className="w-9 h-9 text-white" />
+                    <Mic className="w-10 h-10 text-white" />
                   </div>
                 )}
               </div>
+              <p className="text-sm font-bold text-white/95">Voice Party Room Ready</p>
+              <p className="text-xs text-white/60 mt-1">
+                {partyLayout === '4' ? '4 Seats' : partyLayout === '9' ? '9 Seats' : partyLayout === 'featured' ? '8 Seats (Featured)' : '16 Seats'} · Audio Broadcast
+              </p>
             </div>
-            <p className="text-sm font-bold text-white/90">Voice Party Room Ready</p>
-            <p className="text-xs text-white/50 mt-1">16-Seat Audio Broadcast</p>
           </div>
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-[#161826] via-[#0e0f17] to-black px-6">
@@ -393,14 +517,17 @@ export const GoLive: React.FC = () => {
           className="flex items-center justify-between px-4 pb-2"
           style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
         >
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            aria-label="Close"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-white/15 active:scale-90 transition-all"
-          >
-            <CloseIcon className="w-6 h-6 drop-shadow" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              aria-label="Close"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-white/15 active:scale-90 transition-all"
+            >
+              <CloseIcon className="w-6 h-6 drop-shadow" />
+            </button>
+            <WomenHostMissionWidget />
+          </div>
 
           <div className="flex items-center gap-3">
             <button
@@ -421,7 +548,7 @@ export const GoLive: React.FC = () => {
               )}
             </button>
 
-            {type !== 'voice' && (
+            {(type !== 'voice' || partyMediaMode === 'video') && (
               <button
                 type="button"
                 onClick={flipCamera}
@@ -520,6 +647,119 @@ export const GoLive: React.FC = () => {
       {/* ── Open Center Camera Preview Spacer ─────────────────────────── */}
       <div className="flex-1 pointer-events-none" />
 
+      {/* ── Go Party Video/Voice Toggle & Seat Layout Selector (Reference 1) ── */}
+      {type === 'voice' && (
+        <div className="relative z-20 max-w-lg w-full mx-auto px-5 pb-2 flex flex-col items-center gap-4">
+          {/* Video / Voice Pill Toggle */}
+          <div className="inline-flex items-center p-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 shadow-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setPartyMediaMode('video');
+                setCameraActive(true);
+              }}
+              className={`px-6 py-1.5 rounded-full text-xs font-bold transition-all ${
+                partyMediaMode === 'video'
+                  ? 'bg-[#5B6BFF] text-white shadow-[0_2px_12px_rgba(91,107,255,0.5)]'
+                  : 'text-white/80 hover:text-white'
+              }`}
+            >
+              Video
+            </button>
+            <button
+              type="button"
+              onClick={() => setPartyMediaMode('voice')}
+              className={`px-6 py-1.5 rounded-full text-xs font-bold transition-all ${
+                partyMediaMode === 'voice'
+                  ? 'bg-[#5B6BFF] text-white shadow-[0_2px_12px_rgba(91,107,255,0.5)]'
+                  : 'text-white/80 hover:text-white'
+              }`}
+            >
+              Voice
+            </button>
+          </div>
+
+          {/* 4 Layout Selector Grid Icons */}
+          <div className="w-full max-w-[320px] grid grid-cols-4 gap-5 items-center justify-items-center">
+            {/* 1. 4-Seat (2x2) */}
+            <button
+              type="button"
+              onClick={() => setPartyLayout('4')}
+              aria-label="4 Seats Layout"
+              className={`p-1.5 rounded-xl transition-all active:scale-95 ${
+                partyLayout === '4'
+                  ? 'opacity-100 scale-105 drop-shadow-[0_0_10px_rgba(255,255,255,0.45)]'
+                  : 'opacity-45 hover:opacity-75'
+              }`}
+            >
+              <div className="w-11 h-11 grid grid-cols-2 grid-rows-2 gap-1">
+                <span className="rounded-[4px] bg-white" />
+                <span className="rounded-[4px] bg-white" />
+                <span className="rounded-[4px] bg-white" />
+                <span className="rounded-[4px] bg-white" />
+              </div>
+            </button>
+
+            {/* 2. 9-Seat (3x3) */}
+            <button
+              type="button"
+              onClick={() => setPartyLayout('9')}
+              aria-label="9 Seats Layout"
+              className={`p-1.5 rounded-xl transition-all active:scale-95 ${
+                partyLayout === '9'
+                  ? 'opacity-100 scale-105 drop-shadow-[0_0_10px_rgba(255,255,255,0.45)]'
+                  : 'opacity-45 hover:opacity-75'
+              }`}
+            >
+              <div className="w-11 h-11 grid grid-cols-3 grid-rows-3 gap-0.5">
+                {Array.from({ length: 9 }).map((_, idx) => (
+                  <span key={idx} className="rounded-[2.5px] bg-white" />
+                ))}
+              </div>
+            </button>
+
+            {/* 3. Featured 8-Seat (1 Tall Left + 1 Top Right + 6 Bottom Right) */}
+            <button
+              type="button"
+              onClick={() => setPartyLayout('featured')}
+              aria-label="Featured 8 Seats Layout"
+              className={`p-1.5 rounded-xl transition-all active:scale-95 ${
+                partyLayout === 'featured'
+                  ? 'opacity-100 scale-105 drop-shadow-[0_0_10px_rgba(255,255,255,0.45)]'
+                  : 'opacity-45 hover:opacity-75'
+              }`}
+            >
+              <div className="w-11 h-11 grid grid-cols-4 grid-rows-4 gap-0.5">
+                <span className="col-span-2 row-span-4 rounded-[3px] bg-white" />
+                <span className="col-span-2 row-span-2 rounded-[3px] bg-white" />
+                <span className="col-span-1 row-span-1 rounded-[2px] bg-white" />
+                <span className="col-span-1 row-span-1 rounded-[2px] bg-white" />
+                <span className="col-span-1 row-span-1 rounded-[2px] bg-white" />
+                <span className="col-span-1 row-span-1 rounded-[2px] bg-white" />
+              </div>
+            </button>
+
+            {/* 4. 16-Seat (4x4) */}
+            <button
+              type="button"
+              onClick={() => setPartyLayout('16')}
+              aria-label="16 Seats Layout"
+              className={`p-1.5 rounded-xl transition-all active:scale-95 ${
+                partyLayout === '16'
+                  ? 'opacity-100 scale-105 drop-shadow-[0_0_10px_rgba(255,255,255,0.45)]'
+                  : 'opacity-45 hover:opacity-75'
+              }`}
+            >
+              <div className="w-11 h-11 grid grid-cols-4 grid-rows-4 gap-0.5">
+                {Array.from({ length: 16 }).map((_, idx) => (
+                  <span key={idx} className="rounded-[2px] bg-white" />
+                ))}
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── Bottom Action Bar: Beauty/Filter | Go Live | 3 Dots ───────── */}
       <div
         className="relative z-20 max-w-lg w-full mx-auto px-5 pt-3 flex items-center justify-between gap-3.5"
@@ -552,7 +792,7 @@ export const GoLive: React.FC = () => {
               <span>Starting...</span>
             </>
           ) : (
-            <span>{type === 'voice' ? 'Start Party' : 'Go Live'}</span>
+            <span>{type === 'voice' ? 'Hold A Party' : 'Go Live'}</span>
           )}
         </motion.button>
 
@@ -626,35 +866,62 @@ export const GoLive: React.FC = () => {
                 </div>
               </div>
 
-              {/* Beauty Sliders */}
+              {/* Face-Only Beauty Sliders */}
               <div className="space-y-3">
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-white/75 font-medium">Softness</span>
-                    <span className="text-white/50 font-mono">{beautySmooth}%</span>
+                    <span className="text-white/75 font-medium">Face Smoothing (Skin Only)</span>
+                    <span className="text-white/50 font-mono">{Math.round(beautySmooth * 100)}%</span>
                   </div>
                   <input
                     type="range"
                     min={0}
                     max={100}
-                    value={beautySmooth}
-                    onChange={(e) => setBeautySmooth(Number(e.target.value))}
+                    value={Math.round(beautySmooth * 100)}
+                    onChange={(e) => setBeautySmooth(Number(e.target.value) / 100)}
                     className="w-full accent-[#5B52FF]"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-white/75 font-medium">Brightness</span>
-                    <span className="text-white/50 font-mono">{beautyBright}%</span>
+                    <span className="text-white/75 font-medium">Face Whitening (Skin Only)</span>
+                    <span className="text-white/50 font-mono">{Math.round(beautyBright * 100)}%</span>
                   </div>
                   <input
                     type="range"
                     min={0}
                     max={100}
-                    value={beautyBright}
-                    onChange={(e) => setBeautyBright(Number(e.target.value))}
+                    value={Math.round(beautyBright * 100)}
+                    onChange={(e) => setBeautyBright(Number(e.target.value) / 100)}
                     className="w-full accent-[#5B52FF]"
                   />
+                </div>
+              </div>
+
+              {/* Messenger-Style Animated AR Stickers */}
+              <div className="space-y-2">
+                <span className="text-[11px] font-semibold text-white/50 uppercase tracking-wider">
+                  AR Face Stickers
+                </span>
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {AR_STICKER_OPTIONS.map((item) => {
+                    const isSel = activeSticker === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveSticker(item.id)}
+                        className={`flex-shrink-0 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                          isSel
+                            ? 'bg-gradient-to-r from-pink-500 to-purple-600 text-white shadow-md'
+                            : 'bg-white/10 text-white/75 hover:bg-white/20'
+                        }`}
+                      >
+                        <span>{item.emoji}</span>
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </motion.div>
@@ -777,6 +1044,35 @@ export const GoLive: React.FC = () => {
               </div>
 
               {/* Extra Actions */}
+              {type === 'voice' && (
+                <div className="space-y-2.5 p-3 rounded-2xl bg-white/5 border border-white/10">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-white">Private Party Room</p>
+                      <p className="text-[11px] text-white/50">Require password to enter</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={partyPrivate}
+                      onChange={(e) => {
+                        setPartyPrivate(e.target.checked);
+                        if (!e.target.checked) setPartyPassword('');
+                      }}
+                      className="w-5 h-5 rounded accent-[#5B6BFF]"
+                    />
+                  </div>
+                  {partyPrivate && (
+                    <input
+                      type="password"
+                      value={partyPassword}
+                      onChange={(e) => setPartyPassword(e.target.value)}
+                      placeholder="Enter Room Password"
+                      className="w-full h-10 px-3 rounded-xl bg-black/40 border border-white/15 text-xs text-white placeholder:text-white/40 outline-none focus:border-[#5B6BFF]"
+                    />
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center gap-2">
                 {thumbnailPreview && (
                   <button

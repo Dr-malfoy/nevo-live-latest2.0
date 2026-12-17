@@ -2,9 +2,15 @@ import { useRef, useState, useCallback, useEffect } from 'react';
 import AgoraRTC, {
   IAgoraRTCClient,
   ILocalAudioTrack,
-  ICameraVideoTrack,
+  ILocalVideoTrack,
   UID,
 } from 'agora-rtc-sdk-ng';
+import {
+  DeepARBeautyPipeline,
+  DEEPAR_LICENSE_KEY,
+  type BeautyStateSnapshot,
+} from '../services/deepArBeautyPipeline';
+import { useBeautyStore, type ARStickerId } from '../stores/beautyStore';
 
 // Suppress unneeded Agora SDK background log uploads and console spam
 try {
@@ -17,9 +23,17 @@ try {
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun1.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
   ],
+};
+
+export const userIdToAgoraUid = (userId: string): number => {
+  let hash = 0;
+  for (let i = 0; i < userId.length; i++) {
+    hash = ((hash << 5) - hash + userId.charCodeAt(i)) | 0;
+  }
+  return 2000000 + (Math.abs(hash) % 90000000);
 };
 
 /**
@@ -194,8 +208,18 @@ const stopBgAudioKeepAlive = () => {
 export const useAgora = () => {
   const clientRef = useRef<IAgoraRTCClient | null>(null);
   const currentChannelRef = useRef<string | null>(null);
-  const localVideoRef = useRef<ICameraVideoTrack | null>(null);
+  const localVideoRef = useRef<ILocalVideoTrack | null>(null);
   const localAudioRef = useRef<ILocalAudioTrack | null>(null);
+
+  // DeepAR / Face-only Beauty & AR Sticker pipeline refs
+  const rawCameraStreamRef = useRef<MediaStream | null>(null);
+  const beautyPipelineRef = useRef<DeepARBeautyPipeline | null>(null);
+  const beautySettingsRef = useRef<BeautyStateSnapshot>({
+    smoothness: 0,
+    whitening: 0,
+    sticker: 'none',
+  });
+  const attachingBeautyRef = useRef(false);
 
   // Fallback MediaStream and elements
   const fallbackStreamRef = useRef<MediaStream | null>(null);
@@ -229,8 +253,100 @@ export const useAgora = () => {
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [remoteUsers, setRemoteUsers] = useState<UID[]>([]);
   const [remoteVideoVersion, setRemoteVideoVersion] = useState(0);
+  const [localVideoVersion, setLocalVideoVersion] = useState(0);
   const [joined, setJoined] = useState(false);
   const [error, setError] = useState('');
+
+  const stopBeautyPipeline = useCallback(async (stopRawTracks: boolean = true) => {
+    if (beautyPipelineRef.current) {
+      try {
+        await beautyPipelineRef.current.destroy();
+      } catch {}
+      beautyPipelineRef.current = null;
+    }
+    if (stopRawTracks && rawCameraStreamRef.current) {
+      rawCameraStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      rawCameraStreamRef.current = null;
+    }
+    useBeautyStore.getState().setEngineMode('idle');
+  }, []);
+
+  const createManagedLocalVideoTrack = useCallback(
+    async (
+      facing: 'user' | 'environment',
+      encoderConfig: { width: number; height: number; frameRate: number }
+    ): Promise<ILocalVideoTrack> => {
+      const targetDeviceId = await getOptimalCameraId(facing);
+      const store = useBeautyStore.getState();
+      beautySettingsRef.current = {
+        smoothness: store.smoothness,
+        whitening: store.whitening,
+        sticker: store.activeSticker,
+      };
+      const needsBeautyPipeline =
+        store.smoothness > 0.001 || store.whitening > 0.001 || store.activeSticker !== 'none';
+
+      if (needsBeautyPipeline && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const rawStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              deviceId: targetDeviceId ? { ideal: targetDeviceId } : undefined,
+              facingMode: facing,
+              width: { ideal: encoderConfig.width },
+              height: { ideal: encoderConfig.height },
+              frameRate: { ideal: encoderConfig.frameRate },
+            },
+            audio: false,
+          });
+          rawCameraStreamRef.current = rawStream;
+
+          const pipeline = new DeepARBeautyPipeline(DEEPAR_LICENSE_KEY);
+          const processedTrack = await pipeline.start(rawStream, beautySettingsRef.current);
+          beautyPipelineRef.current = pipeline;
+          useBeautyStore.getState().setEngineMode(pipeline.getEngineMode());
+
+          const customTrack = AgoraRTC.createCustomVideoTrack({
+            mediaStreamTrack: processedTrack,
+            optimizationMode: 'motion',
+          });
+          setLocalVideoVersion((v) => v + 1);
+          return customTrack;
+        } catch (pipeErr) {
+          console.warn('[useAgora] DeepARBeautyPipeline startup failed, falling back to camera track:', pipeErr);
+          await stopBeautyPipeline(true);
+        }
+      }
+
+      const retryDelays = [250, 450, 750];
+      for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        try {
+          return await AgoraRTC.createCameraVideoTrack({
+            facingMode: facing,
+            cameraId: attempt < retryDelays.length ? targetDeviceId : undefined,
+            encoderConfig,
+            optimizationMode: 'motion',
+          });
+        } catch (camErr: any) {
+          const msg = String(camErr?.message || camErr?.code || camErr || '');
+          const isDeviceBusy =
+            /NOT_READABLE|NotReadableError|Device in use|TrackStartError/i.test(msg);
+          if (!isDeviceBusy || attempt >= retryDelays.length) {
+            throw camErr;
+          }
+          console.warn(
+            `[useAgora] Camera busy (${msg}), retrying in ${retryDelays[attempt]}ms (attempt ${attempt + 1}/${retryDelays.length})`
+          );
+          await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+        }
+      }
+      throw new Error('Failed to acquire camera video track');
+    },
+    [stopBeautyPipeline]
+  );
 
   const playRemoteVideoTrack = useCallback((remoteUser: any, hostContainerId: string = 'agora-video-area') => {
     if (!remoteUser?.videoTrack) return;
@@ -602,9 +718,11 @@ export const useAgora = () => {
                 await localVideoRef.current.setEnabled(false).catch(() => {});
                 await localVideoRef.current.setEnabled(true).catch(() => {});
                 const localTarget =
-                  joinedRoleRef.current === 'host'
-                    ? 'agora-video-area'
-                    : (playedLocalContainerRef.current || '');
+                  (playedLocalContainerRef.current && document.getElementById(playedLocalContainerRef.current))
+                    ? playedLocalContainerRef.current
+                    : (joinedRoleRef.current === 'host'
+                      ? 'agora-video-area'
+                      : (playedLocalContainerRef.current || ''));
                 const videoArea = localTarget ? document.getElementById(localTarget) : null;
                 if (videoArea) {
                   localVideoRef.current.play(videoArea, { fit: 'cover' });
@@ -732,18 +850,12 @@ export const useAgora = () => {
           setFacingMode('user');
           videoTrackRestartCountRef.current = 0;
 
-          const targetDeviceId = await getOptimalCameraId('user');
-          console.log('[CAM-DEBUG] createCameraVideoTrack starting:', { ts: Date.now(), channel, targetDeviceId });
-          const videoTrack = await AgoraRTC.createCameraVideoTrack({
-            facingMode: 'user',
-            cameraId: targetDeviceId,
-            encoderConfig: { width: 640, height: 480, frameRate: 30 },
-            optimizationMode: 'motion',
-          });
+          console.log('[CAM-DEBUG] createManagedLocalVideoTrack starting:', { ts: Date.now(), channel });
+          const videoTrack = await createManagedLocalVideoTrack('user', { width: 640, height: 480, frameRate: 30 });
           localVideoRef.current = videoTrack;
           cameraOnRef.current = true;
           setCameraOn(true);
-          console.log('[CAM-DEBUG] createCameraVideoTrack created:', { ts: Date.now(), trackId: videoTrack.getTrackId?.() });
+          console.log('[CAM-DEBUG] createManagedLocalVideoTrack created:', { ts: Date.now(), trackId: videoTrack.getTrackId?.() });
 
           // Handle unexpected hardware track termination cleanly with a strict max of 3 retries
           videoTrack.on('track-ended', async () => {
@@ -768,12 +880,11 @@ export const useAgora = () => {
                 oldTrack?.stop();
                 oldTrack?.close();
               } catch {}
-              const camId = await getOptimalCameraId(facingModeRef.current);
-              const recoveredTrack = await AgoraRTC.createCameraVideoTrack({
-                facingMode: facingModeRef.current,
-                cameraId: camId,
-                encoderConfig: { width: 640, height: 480, frameRate: 30 },
-                optimizationMode: 'motion',
+              await stopBeautyPipeline(true);
+              const recoveredTrack = await createManagedLocalVideoTrack(facingModeRef.current, {
+                width: 640,
+                height: 480,
+                frameRate: 30,
               });
               if (isLeavingRef.current || !clientRef.current) {
                 recoveredTrack.stop();
@@ -910,7 +1021,7 @@ export const useAgora = () => {
     tryPlay(0);
   }, []);
 
-  const toggleCamera = useCallback(async (desiredState?: boolean, targetContainerId?: string): Promise<boolean> => {
+  const toggleCamera = useCallback(async (desiredState?: boolean, targetContainerId?: string, releaseOnOff: boolean = false): Promise<boolean> => {
     if (togglingCameraRef.current) return cameraOnRef.current;
     togglingCameraRef.current = true;
 
@@ -938,16 +1049,12 @@ export const useAgora = () => {
                 localVideoRef.current.close();
               } catch {}
             }
-            const targetDeviceId = await getOptimalCameraId(facingModeRef.current);
-            const videoTrack = await AgoraRTC.createCameraVideoTrack({
-              facingMode: facingModeRef.current,
-              cameraId: targetDeviceId,
-              encoderConfig:
-                joinedRoleRef.current === 'host'
-                  ? { width: 640, height: 480, frameRate: 30 }
-                  : { width: 320, height: 320, frameRate: 24 },
-              optimizationMode: 'motion',
-            });
+            const videoTrack = await createManagedLocalVideoTrack(
+              facingModeRef.current,
+              joinedRoleRef.current === 'host'
+                ? { width: 640, height: 480, frameRate: 30 }
+                : { width: 320, height: 320, frameRate: 24 }
+            );
             localVideoRef.current = videoTrack;
           }
 
@@ -993,7 +1100,7 @@ export const useAgora = () => {
             console.warn('[CAM-DEBUG] live camera disable error:', e);
           }
 
-          if (joinedRoleRef.current !== 'host') {
+          if (joinedRoleRef.current !== 'host' || releaseOnOff) {
             if (clientRef.current) {
               try {
                 if (clientRef.current.localTracks.includes(localVideoRef.current)) {
@@ -1012,6 +1119,7 @@ export const useAgora = () => {
             } catch {}
             localVideoRef.current = null;
             playedLocalContainerRef.current = null;
+            await stopBeautyPipeline(true);
           }
         }
 
@@ -1258,6 +1366,27 @@ export const useAgora = () => {
         return;
       }
 
+      // 0. If DeepAR / Beauty pipeline is active, feed the new raw camera stream directly into it
+      if (beautyPipelineRef.current && newStream) {
+        try {
+          if (rawCameraStreamRef.current) {
+            rawCameraStreamRef.current.getTracks().forEach((t) => {
+              try {
+                t.stop();
+              } catch {}
+            });
+          }
+          rawCameraStreamRef.current = newStream;
+          await beautyPipelineRef.current.updateInputStream(newStream);
+          facingModeRef.current = targetFacing;
+          setFacingMode(targetFacing);
+          console.log(`[useAgora] Beauty pipeline switched camera cleanly: now ${targetFacing}`);
+          return;
+        } catch (pipeSwitchErr) {
+          console.warn('[useAgora] Beauty pipeline camera switch failed, falling back:', pipeSwitchErr);
+        }
+      }
+
       // 1. Agora camera track: seamlessly replace underlying WebRTC track in-place!
       // This avoids unpublishing, re-publishing, destroying DOM video elements, and black screen / jumping!
       if (localVideoRef.current) {
@@ -1384,6 +1513,7 @@ export const useAgora = () => {
         localVideoRef.current = null;
         playedLocalContainerRef.current = null;
       }
+      await stopBeautyPipeline(true);
       if (localAudioRef.current) {
         localAudioRef.current.stop();
         localAudioRef.current.close();
@@ -1449,6 +1579,18 @@ export const useAgora = () => {
         localVideoRef.current.stop();
         localVideoRef.current.close();
         playedLocalContainerRef.current = null;
+      }
+      if (beautyPipelineRef.current) {
+        beautyPipelineRef.current.destroy().catch(() => {});
+        beautyPipelineRef.current = null;
+      }
+      if (rawCameraStreamRef.current) {
+        rawCameraStreamRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {}
+        });
+        rawCameraStreamRef.current = null;
       }
       if (localAudioRef.current) {
         localAudioRef.current.stop();
@@ -1548,7 +1690,9 @@ export const useAgora = () => {
   // Stable callbacks so host/room effects never re-run on score, chat, or 1s elapsed updates
   const refreshVideoTracks = useCallback((containerId: string = 'agora-video-area') => {
     const localTarget =
-      joinedRoleRef.current === 'host' ? containerId : playedLocalContainerRef.current;
+      (playedLocalContainerRef.current && document.getElementById(playedLocalContainerRef.current))
+        ? playedLocalContainerRef.current
+        : (joinedRoleRef.current === 'host' ? containerId : playedLocalContainerRef.current);
     if (localVideoRef.current && cameraOnRef.current && localTarget) {
       const container = document.getElementById(localTarget);
       if (container) {
@@ -1608,7 +1752,118 @@ export const useAgora = () => {
     return null;
   }, []);
 
-  const applyBeautyOptions = useCallback(async (_smoothness: number, _whitening: number) => {}, []);
+  const applyBeautyOptions = useCallback(
+    async (smoothness: number, whitening: number, sticker?: ARStickerId) => {
+      const s = smoothness > 1 ? Math.min(1, smoothness / 100) : Math.min(1, Math.max(0, smoothness));
+      const w = whitening > 1 ? Math.min(1, whitening / 100) : Math.min(1, Math.max(0, whitening));
+      const st: ARStickerId = sticker ?? beautySettingsRef.current.sticker ?? 'none';
+
+      beautySettingsRef.current = { smoothness: s, whitening: w, sticker: st };
+
+      // 1. Fast path: pipeline already attached — update uniforms & AR sticker with zero flicker
+      if (beautyPipelineRef.current) {
+        beautyPipelineRef.current.setSmoothing(s);
+        beautyPipelineRef.current.setWhitening(w);
+        await beautyPipelineRef.current.setSticker(st);
+        return;
+      }
+
+      const needsPipeline = s > 0.001 || w > 0.001 || st !== 'none';
+      if (!needsPipeline || attachingBeautyRef.current) return;
+
+      // 2. Attach DeepARBeautyPipeline to the live camera track without re-opening hardware camera
+      if (localVideoRef.current) {
+        attachingBeautyRef.current = true;
+        try {
+          const rawTrack = (localVideoRef.current as any)?.getMediaStreamTrack?.() as MediaStreamTrack | undefined;
+          if (!rawTrack || rawTrack.readyState !== 'live') return;
+
+          const rawStream = new MediaStream([rawTrack]);
+          rawCameraStreamRef.current = rawStream;
+
+          const pipeline = new DeepARBeautyPipeline(DEEPAR_LICENSE_KEY);
+          const processedTrack = await pipeline.start(rawStream, beautySettingsRef.current);
+          beautyPipelineRef.current = pipeline;
+          useBeautyStore.getState().setEngineMode(pipeline.getEngineMode());
+
+          let replaced = false;
+          if (typeof (localVideoRef.current as any).replaceTrack === 'function') {
+            try {
+              // stopOldTrack = false keeps rawTrack alive as the pipeline input source
+              await (localVideoRef.current as any).replaceTrack(processedTrack, false);
+              replaced = true;
+            } catch (repErr) {
+              console.warn('[useAgora] replaceTrack to processed beauty track failed:', repErr);
+            }
+          }
+
+          if (!replaced) {
+            const oldTrack = localVideoRef.current;
+            const customTrack = AgoraRTC.createCustomVideoTrack({
+              mediaStreamTrack: processedTrack,
+              optimizationMode: 'motion',
+            });
+            if (clientRef.current) {
+              try {
+                if (clientRef.current.localTracks.includes(oldTrack)) {
+                  await clientRef.current.unpublish([oldTrack]);
+                }
+              } catch {}
+              await clientRef.current.publish([customTrack]);
+            }
+            localVideoRef.current = customTrack;
+            const destId = playedLocalContainerRef.current;
+            if (destId && document.getElementById(destId)) {
+              try {
+                customTrack.play(destId, { fit: 'cover' });
+              } catch {}
+            }
+          }
+
+          setLocalVideoVersion((v) => v + 1);
+        } catch (err) {
+          console.warn('[useAgora] Failed to attach DeepARBeautyPipeline:', err);
+          await stopBeautyPipeline(false);
+        } finally {
+          attachingBeautyRef.current = false;
+        }
+        return;
+      }
+
+      // 3. WebRTC fallback stream mode
+      if (fallbackStreamRef.current) {
+        attachingBeautyRef.current = true;
+        try {
+          const rawTrack = fallbackStreamRef.current.getVideoTracks()[0];
+          if (!rawTrack || rawTrack.readyState !== 'live') return;
+
+          const rawStream = new MediaStream([rawTrack]);
+          rawCameraStreamRef.current = rawStream;
+          const pipeline = new DeepARBeautyPipeline(DEEPAR_LICENSE_KEY);
+          const processedTrack = await pipeline.start(rawStream, beautySettingsRef.current);
+          beautyPipelineRef.current = pipeline;
+          useBeautyStore.getState().setEngineMode(pipeline.getEngineMode());
+
+          fallbackStreamRef.current.removeTrack(rawTrack);
+          fallbackStreamRef.current.addTrack(processedTrack);
+          if (fallbackVideoElRef.current) {
+            fallbackVideoElRef.current.srcObject = fallbackStreamRef.current;
+          }
+          peerConnectionsRef.current.forEach((pc) => {
+            const sender = pc.getSenders().find((sd) => sd.track?.kind === 'video');
+            if (sender) sender.replaceTrack(processedTrack).catch(() => {});
+          });
+          setLocalVideoVersion((v) => v + 1);
+        } catch (err) {
+          console.warn('[useAgora] Fallback beauty pipeline attach failed:', err);
+          await stopBeautyPipeline(false);
+        } finally {
+          attachingBeautyRef.current = false;
+        }
+      }
+    },
+    [stopBeautyPipeline]
+  );
 
   return {
     clientRef,
@@ -1620,6 +1875,7 @@ export const useAgora = () => {
     micOnRef,
     remoteUsers,
     remoteVideoVersion,
+    localVideoVersion,
     error,
     joinChannel,
     playLocalVideo,
