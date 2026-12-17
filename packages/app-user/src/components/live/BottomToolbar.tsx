@@ -161,8 +161,7 @@ export const BottomToolbar = ({
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: 'easeOut', delay: 0.1 }}
-      className="absolute bottom-0 inset-x-0 z-30 px-2.5 sm:px-4 pt-2 pointer-events-none"
-      style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
+      className="relative z-30 w-full px-2.5 sm:px-4 pt-1 pb-2 pointer-events-none shrink-0"
     >
       {chatOpen ? (
         <>
