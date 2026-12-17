@@ -6,6 +6,16 @@ import { pushNotificationService } from './pushNotification.service';
 
 const CHAT_USER_FIELDS = 'uid nickname avatar level sellerType verification country role isAgent agencyId callPricePerMinute lastActiveAt equippedFrame equipped equippedBadge';
 
+const computeIsOnline = (userIdStr: string, lastActiveAt?: Date | null, isLive?: boolean): boolean => {
+  if (isLive) return true;
+  try {
+    if ((getIO()?.sockets?.adapter?.rooms?.get(`user:${userIdStr}`)?.size ?? 0) > 0) {
+      return true;
+    }
+  } catch {}
+  return Boolean(lastActiveAt && Date.now() - new Date(lastActiveAt).getTime() < 5 * 60 * 1000);
+};
+
 export const chatService = {
   async getOrCreateChat(userId: string, otherUserId: string) {
     if (userId === otherUserId) throw new AppError('Cannot chat with yourself', 400);
@@ -33,6 +43,7 @@ export const chatService = {
         .lean();
       otherData = {
         ...(otherDoc.toObject ? otherDoc.toObject() : otherDoc),
+        online: computeIsOnline(otherDoc._id.toString(), otherDoc.lastActiveAt, Boolean(activeStream)),
         equippedFrame: otherDoc.equippedFrame || (otherDoc as any).equipped?.avatar_frame || null,
         equippedBadge: otherDoc.equippedBadge || (otherDoc as any).equipped?.badge || null,
         isLive: Boolean(activeStream),
@@ -252,6 +263,7 @@ export const chatService = {
           .lean();
         otherData = {
           ...(otherDoc.toObject ? otherDoc.toObject() : otherDoc),
+          online: computeIsOnline(otherDoc._id.toString(), otherDoc.lastActiveAt, Boolean(activeStream)),
           equippedFrame: otherDoc.equippedFrame || (otherDoc as any).equipped?.avatar_frame || null,
           equippedBadge: otherDoc.equippedBadge || (otherDoc as any).equipped?.badge || null,
           isLive: Boolean(activeStream),
@@ -337,6 +349,15 @@ export const chatService = {
           else if (isFriend) category = 'friends';
           else if (isFollowing) category = 'following';
           else category = 'strangers';
+
+          // If this is a stranger/spam chat, check if the host (current user) has replied;
+          // if so, promote it to the main SMS list ('friends').
+          if (category === 'strangers') {
+            const hasReplied = await ChatMessage.exists({ chatId: chat._id, senderId: userId });
+            if (hasReplied) {
+              category = 'friends';
+            }
+          }
         }
 
         const otherStory = otherDoc ? storyUserMap.get(otherDoc._id.toString()) : undefined;
@@ -357,8 +378,11 @@ export const chatService = {
           };
           category = 'friends';
         } else if (otherDoc) {
+          const isOnline = computeIsOnline(otherDoc._id.toString(), otherDoc.lastActiveAt, Boolean(otherStream));
+
           other = {
             ...(otherDoc.toObject ? otherDoc.toObject() : otherDoc),
+            online: isOnline,
             equippedFrame: otherDoc.equippedFrame || (otherDoc as any).equipped?.avatar_frame || null,
             equippedBadge: otherDoc.equippedBadge || (otherDoc as any).equipped?.badge || null,
             isFriend,
@@ -532,7 +556,10 @@ export const chatService = {
     if (!message || !message.trim()) throw new AppError('Message is required', 400);
     const text = message.trim().slice(0, 2000);
 
-    const chat = await Chat.findOne({ _id: chatId, participants: senderId });
+    const [chat, senderDoc] = await Promise.all([
+      Chat.findOne({ _id: chatId, participants: senderId }),
+      User.findById(senderId).select('nickname avatar uid equippedFrame equipped equippedBadge').lean(),
+    ]);
     if (!chat) throw new AppError('Chat not found', 404);
 
     const recipientId = (chat.participants as any[])
@@ -603,7 +630,7 @@ export const chatService = {
     chat.lastMessage = extras.kind === 'gift' ? `Sent ${extras.giftCount || ''} ${extras.giftName || 'a gift'}` : extras.kind === 'voice' ? 'Voice message' : text;
     chat.lastMessageAt = now;
     chat.lastMessageBy = senderId as any;
-    await chat.save();
+    chat.save().catch(() => {});
 
     // Real-time delivery to other participants (1:1 or group)
     const otherParticipants = (chat.participants as any[])
@@ -611,7 +638,6 @@ export const chatService = {
 
     if (otherParticipants.length > 0) {
       try {
-        const senderDoc = await User.findById(senderId).select('nickname avatar uid equippedFrame equipped equippedBadge').lean();
         const senderName = senderDoc?.nickname || 'Someone';
 
         for (const p of otherParticipants) {
@@ -679,16 +705,22 @@ export const chatService = {
   /** Official inbox channel list */
   getOfficialChats() {
     return Promise.resolve([
-      { key: 'system',   label: 'System Notifications', icon: 'system'   },
-      { key: 'gifts',    label: 'Gift Notifications',   icon: 'gift'     },
-      { key: 'activity', label: 'Activity Updates',     icon: 'activity' },
+      { key: 'system',              label: 'Official Notification',    icon: 'system'   },
+      { key: 'wallet_transactions', label: 'Deposit & Withdraw',       icon: 'wallet'   },
+      { key: 'security_alerts',     label: 'Login & Security Alerts',  icon: 'security' },
     ]);
   },
 
   /** Messages for an official channel (uses Notification model, filtered by type) */
   async getOfficialChatMessages(key: string, userId: string, page: number, limit: number) {
     const { Notification } = await import('../models');
-    const filter = { userId, type: key };
+    const typeFilter =
+      key === 'wallet_transactions'
+        ? { $in: ['recharge', 'withdrawal', 'wallet_transactions'] }
+        : key === 'security_alerts'
+          ? { $in: ['security_alerts', 'login'] }
+          : key;
+    const filter = { userId, type: typeFilter };
     const total = await (Notification as any).countDocuments(filter);
     const messages = await (Notification as any).find(filter)
       .sort({ createdAt: -1 })
@@ -701,7 +733,13 @@ export const chatService = {
   /** Mark all official channel notifications as read */
   async markOfficialRead(key: string, userId: string) {
     const { Notification } = await import('../models');
-    await (Notification as any).updateMany({ userId, type: key, read: false }, { $set: { read: true } });
+    const typeFilter =
+      key === 'wallet_transactions'
+        ? { $in: ['recharge', 'withdrawal', 'wallet_transactions'] }
+        : key === 'security_alerts'
+          ? { $in: ['security_alerts', 'login'] }
+          : key;
+    await (Notification as any).updateMany({ userId, type: typeFilter, read: false }, { $set: { read: true } });
     return { success: true };
   },
 

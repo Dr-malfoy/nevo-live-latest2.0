@@ -2,6 +2,8 @@ import { Socket } from 'socket.io';
 import { getIO } from '.';
 import { User, Transaction, LiveStream } from '../models';
 import { streamService } from '../services/stream.service';
+import { roomFeedService } from '../services/roomFeed.service';
+import { roomOverlayService } from '../services/roomOverlay.service';
 
 /** Diamond cost of a highlighted (SMS) message in the live chat. */
 const HIGHLIGHT_COST = 100;
@@ -16,8 +18,14 @@ import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
  * identity must be resolved from the DB — otherwise nickname/avatar are
  * undefined and every receiving client crashes on render.
  */
+const userProfileCache = new Map<string, { data: any; expiresAt: number }>();
+
 const getUserProfile = async (userId?: string) => {
   if (!userId) return { userId: undefined as string | undefined, nickname: 'Guest', avatar: '', level: 1, wealthLevel: 1, liveLevel: 1, isVip: false, diamonds: 0, coins: 0 };
+  const cached = userProfileCache.get(userId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
   const u = await User.findById(userId).select('nickname avatar level wealthLevel liveLevel wealthExp liveExp liveStreamSeconds liveStreamMinutes isVip hasPurchasedDiamonds noble diamonds coins').lean();
   const isVip = Boolean(u?.isVip || u?.hasPurchasedDiamonds || u?.noble || (u?.diamonds && u.diamonds > 0));
   const wealthExp = Math.max(0, u?.wealthExp || 0);
@@ -25,7 +33,7 @@ const getUserProfile = async (userId?: string) => {
   const liveExp = Math.max(0, u?.liveExp || 0);
   const liveLevel = calculateLiveLevel(liveExp).level;
   const level = Math.max(wealthLevel, liveLevel, 1);
-  return {
+  const profile = {
     userId,
     nickname: u?.nickname || 'Guest',
     avatar: u?.avatar || '',
@@ -36,6 +44,8 @@ const getUserProfile = async (userId?: string) => {
     diamonds: u?.diamonds || 0,
     coins: u?.coins || 0,
   };
+  userProfileCache.set(userId, { data: profile, expiresAt: Date.now() + 30_000 });
+  return profile;
 };
 
 export interface StreamGifter {
@@ -174,6 +184,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
 
     getIO().to(`stream:${streamId}`).emit('stream:viewer-count', { count });
     syncPkViewerCount(streamId, count);
+    roomOverlayService.emitThrottledViewersUpdate('live', String(streamId)).catch(() => {});
 
     if (!isDuplicate) {
       socket.to(`stream:${streamId}`).emit('stream:viewer-joined', {
@@ -320,6 +331,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
 
     getIO().to(`stream:${streamId}`).emit('stream:viewer-count', { count });
     syncPkViewerCount(streamId, count);
+    roomOverlayService.emitThrottledViewersUpdate('live', String(streamId)).catch(() => {});
     socket.to(`stream:${streamId}`).emit('stream:viewer-left', {
       userId,
       viewerCount: count,
@@ -503,6 +515,16 @@ export const registerStreamHandlers = (socket: Socket): void => {
 
   socket.on('stream:chat', async ({ streamId, message }) => {
     const { userId, nickname, avatar, level, wealthLevel, liveLevel } = await getUserProfile(socket.data.user?.userId);
+    const cleanMsg = String(message ?? '').trim().slice(0, MAX_MESSAGE_LENGTH);
+    if (streamId && cleanMsg) {
+      roomFeedService.recordChat('live', String(streamId), {
+        userId: String(userId || ''),
+        nickname,
+        avatar,
+        level,
+        message: cleanMsg,
+      });
+    }
     // Emit to the whole room (including sender) so everyone, including the
     // sender, sees the message immediately.
     getIO().to(`stream:${streamId}`).emit('stream:chat-received', {
@@ -512,7 +534,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
       level,
       wealthLevel,
       liveLevel,
-      message: String(message ?? '').trim().slice(0, MAX_MESSAGE_LENGTH),
+      message: cleanMsg,
     });
   });
 

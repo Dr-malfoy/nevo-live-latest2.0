@@ -64,7 +64,7 @@ const TABS: { key: MessageTab; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'following', label: 'Following' },
   { key: 'friends', label: 'Friends' },
-  { key: 'strangers', label: 'Strangers' },
+  { key: 'strangers', label: 'Spam' },
   { key: 'agency', label: 'Agency' },
   { key: 'system', label: 'System' },
 ];
@@ -72,33 +72,25 @@ const TABS: { key: MessageTab; label: string }[] = [
 const DEFAULT_OFFICIALS: OfficialChatRow[] = [
   {
     key: 'system',
-    title: 'System Notice',
+    title: 'Official Notification',
     icon: '',
-    subtitle: 'Welcome to Navo Live! Enjoy live streaming and chatting.',
+    subtitle: 'Official platform notices, updates, and announcements.',
     unread: 0,
     time: new Date().toISOString(),
   },
   {
-    key: 'arrival_notice',
-    title: 'Arrival Notice',
+    key: 'wallet_transactions',
+    title: 'Deposit & Withdraw',
     icon: '',
-    subtitle: 'Discover trending streamers and friends in your area.',
+    subtitle: 'Deposit & withdrawal alerts with time, date, device & location.',
     unread: 0,
     time: new Date().toISOString(),
   },
   {
-    key: 'new_followers',
-    title: 'Followers',
+    key: 'security_alerts',
+    title: 'Login & Security Alerts',
     icon: '',
-    subtitle: 'Check out who followed you and send a greeting.',
-    unread: 0,
-    time: new Date().toISOString(),
-  },
-  {
-    key: 'income_reminder',
-    title: 'Income Reminder',
-    icon: '',
-    subtitle: 'Daily settlement and reward points update.',
+    subtitle: 'Account login alerts with device info & security notices.',
     unread: 0,
     time: new Date().toISOString(),
   },
@@ -260,7 +252,7 @@ export const Chats = () => {
     if (!socket) return;
     const refresh = () => {
       if (debounce.current) clearTimeout(debounce.current);
-      debounce.current = setTimeout(load, 350);
+      debounce.current = setTimeout(load, 50);
     };
     socket.on('chat:message', refresh);
     socket.on('chat:read', refresh);
@@ -623,6 +615,7 @@ export const Chats = () => {
 
       // 2. Tab Filter (The 6 Tabs)
       const cat = c.category || c.other?.category;
+      if (currentTab === 'all' && cat === 'strangers') return false;
       if (currentTab === 'following' && cat !== 'following' && !c.other?.isFollowing) return false;
       if (currentTab === 'friends' && cat !== 'friends' && !c.other?.isFriend) return false;
       if (
@@ -998,6 +991,29 @@ export const Chats = () => {
                               {u.bio || (u.online ? 'Online now' : 'Active user')}
                             </p>
                           </div>
+
+                          {((u.isLive && u.liveStreamId) || (u.isInParty && u.partyRoomId)) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (u.isLive && u.liveStreamId) {
+                                  navigate(`/live/${u.liveStreamId}`);
+                                } else if (u.isInParty && u.partyRoomId) {
+                                  navigate(`/party/${u.partyRoomId}`);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 border border-purple-200/80 text-[#5E5A75] text-xs font-semibold shrink-0 shadow-2xs active:scale-95 transition-transform"
+                              title={u.isLive && u.liveStreamId ? 'Tap to join live stream' : 'Tap to join party room'}
+                            >
+                              <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
+                                <span className="w-[2.5px] h-1.5 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '0ms' }} />
+                                <span className="w-[2.5px] h-3 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '180ms' }} />
+                                <span className="w-[2.5px] h-2 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '360ms' }} />
+                              </span>
+                              <span className="leading-none">{u.isLive && u.liveStreamId ? 'Live' : 'Party'}</span>
+                            </button>
+                          )}
 
                           <button
                             onClick={() => handleStartChatWithUser(u._id)}
