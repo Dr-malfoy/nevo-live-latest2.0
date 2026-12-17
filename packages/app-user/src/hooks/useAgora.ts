@@ -375,21 +375,40 @@ export const useAgora = () => {
     }
 
     // Main host video renders inside the full-screen video area
-    const videoArea = document.getElementById(hostContainerId);
-    if (!videoArea) return;
-    let container = document.getElementById(`remote-container-${remoteUser.uid}`);
-    if (!container) {
-      container = document.createElement('div');
-      container.id = `remote-container-${remoteUser.uid}`;
-      container.className = 'absolute inset-0 w-full h-full';
-      videoArea.appendChild(container);
-    }
-    const existingVid = container.querySelector('video') as HTMLVideoElement | null;
-    if (!remoteUser.videoTrack.isPlaying || !existingVid || !existingVid.isConnected) {
-      try {
-        remoteUser.videoTrack.play(container);
-      } catch {}
-    }
+    const tryMountHostVideo = (attempt: number) => {
+      const videoArea = document.getElementById(hostContainerId);
+      if (!videoArea) {
+        if (attempt < 15) {
+          setTimeout(() => tryMountHostVideo(attempt + 1), 200);
+        }
+        return;
+      }
+      let container = document.getElementById(`remote-container-${remoteUser.uid}`);
+      if (!container) {
+        container = document.createElement('div');
+        container.id = `remote-container-${remoteUser.uid}`;
+        container.className = 'absolute inset-0 w-full h-full z-0 overflow-hidden';
+        videoArea.appendChild(container);
+      } else if (container.parentElement !== videoArea) {
+        videoArea.appendChild(container);
+      }
+
+      const existingVid = container.querySelector('video') as HTMLVideoElement | null;
+      if (!remoteUser.videoTrack.isPlaying || !existingVid || !existingVid.isConnected) {
+        try {
+          remoteUser.videoTrack.play(container, { fit: 'cover' });
+        } catch (err) {
+          console.warn('[useAgora] playRemoteVideoTrack error:', err);
+        }
+      } else if (existingVid.paused) {
+        existingVid.play().catch(() => {
+          try {
+            remoteUser.videoTrack.play(container, { fit: 'cover' });
+          } catch {}
+        });
+      }
+    };
+    tryMountHostVideo(0);
   }, []);
 
   // Setup WebRTC P2P fallback for host and viewers
@@ -844,6 +863,28 @@ export const useAgora = () => {
 
       try {
         await client.join(appId, channel, token, uid ?? 0);
+
+        // Ensure any already-published remote users in the channel are subscribed and played immediately
+        for (const ru of client.remoteUsers) {
+          if (ru.hasVideo && !ru.videoTrack) {
+            client
+              .subscribe(ru, 'video')
+              .then(() => playRemoteVideoTrack(ru, 'agora-video-area'))
+              .catch(() => {});
+          } else if (ru.videoTrack) {
+            playRemoteVideoTrack(ru, 'agora-video-area');
+          }
+          if (ru.hasAudio && !ru.audioTrack) {
+            client
+              .subscribe(ru, 'audio')
+              .then(() => {
+                try {
+                  ru.audioTrack?.play();
+                } catch {}
+              })
+              .catch(() => {});
+          }
+        }
 
         if (role === 'host' && videoEnabled) {
           facingModeRef.current = 'user';
@@ -1636,10 +1677,12 @@ export const useAgora = () => {
         }
       } catch {}
 
-      // 3. Ensure local mic track remains enabled and transmitting
+      // 3. Ensure local mic track remains enabled and transmitting (only poke setEnabled when actually disabled)
       if (micOnRef.current && localAudioRef.current) {
         try {
-          localAudioRef.current.setEnabled(true).catch(() => {});
+          if (localAudioRef.current.enabled === false) {
+            localAudioRef.current.setEnabled(true).catch(() => {});
+          }
           const mediaTrack = (localAudioRef.current as any)?._mediaStreamTrack ||
                              (localAudioRef.current as any)?.getMediaStreamTrack?.();
           if (mediaTrack && !mediaTrack.enabled) {
@@ -1695,7 +1738,8 @@ export const useAgora = () => {
         : (joinedRoleRef.current === 'host' ? containerId : playedLocalContainerRef.current);
     if (localVideoRef.current && cameraOnRef.current && localTarget) {
       const container = document.getElementById(localTarget);
-      if (container) {
+      // Do not wake up/re-play #agora-video-area while hidden behind active PKBattleView
+      if (container && container.style.visibility !== 'hidden') {
         const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
         const needsPlay =
           !localVideoRef.current.isPlaying ||
