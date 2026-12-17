@@ -88,6 +88,8 @@ export const LiveStreamPage = ({
   const [channel, setChannel] = useState('');
   const [agoraUid, setAgoraUid] = useState<number | undefined>(undefined);
   const [showGift, setShowGift] = useState(false);
+  const [giftInitialTab, setGiftInitialTab] = useState<string | undefined>(undefined);
+  const [giftPreselectId, setGiftPreselectId] = useState<string | undefined>(undefined);
   const [chatMessages, setChatMessages] = useState<RoomMessage[]>([]);
   const [joining, setJoining] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -148,6 +150,7 @@ export const LiveStreamPage = ({
     cameraOn,
     micOn,
     remoteVideoVersion,
+    localVideoVersion,
     error,
     joinChannel,
     playLocalVideo,
@@ -1103,8 +1106,26 @@ export const LiveStreamPage = ({
       }
     };
 
+    const onGlobalLevelUp = (payload: any) => {
+      const notifId = payload.id || `lvlup-${Date.now()}-${Math.random()}`;
+      setNotifications((prev) => [
+        ...prev.slice(-3),
+        {
+          id: notifId,
+          kind: 'reward',
+          text: payload.text || `${payload.nickname} reached Level ${payload.level}!`,
+          avatar: payload.avatar,
+          durationMs: 7000,
+        },
+      ]);
+      setTimeout(() => {
+        setNotifications((prev) => prev.filter((n) => n.id !== notifId));
+      }, 7000);
+    };
+
     socket.on('stream:chat-received', onChat);
     socket.on('stream:gift-received', onGift);
+    socket.on('global_level_up', onGlobalLevelUp);
     socket.on('stream:ended', onEnded);
     socket.on('stream:like-received', onLike);
     socket.on('stream:like-count', onLikeCount);
@@ -1301,6 +1322,7 @@ export const LiveStreamPage = ({
       socket.off('connect', onSocketConnect);
       socket.off('stream:chat-received', onChat);
       socket.off('stream:gift-received', onGift);
+      socket.off('global_level_up', onGlobalLevelUp);
       socket.off('stream:ended', onEnded);
       socket.off('stream:like-received', onLike);
       socket.off('stream:like-count', onLikeCount);
@@ -1482,7 +1504,11 @@ export const LiveStreamPage = ({
     setShowGift(true);
   }, []);
 
-  const handleSendGift = async (gift: GiftType, quantity: number) => {
+  const handleSendGift = async (
+    gift: GiftType,
+    quantity: number,
+    meta?: { idempotencyKey?: string; comboCount?: number; roomType?: 'live' | 'party' | 'pk' | 'other'; roomId?: string; pkBattleId?: string }
+  ) => {
     // Block double-send while a request is in flight
     if (sendingGiftRef.current) return;
     sendingGiftRef.current = true;
@@ -1498,16 +1524,28 @@ export const LiveStreamPage = ({
       return;
     }
     try {
-      const { data } = await giftsApi.send(receiverId, gift._id, quantity);
-      // Reflect the sender's updated coin balance immediately
+      const { data } = await giftsApi.send(receiverId, gift._id, quantity, 'live', {
+        idempotencyKey: meta?.idempotencyKey,
+        comboCount: meta?.comboCount,
+        roomType: pkBattle ? 'pk' : 'live',
+        roomId: id,
+        pkBattleId: pkBattle?.battleId,
+      });
+      // Reflect the sender's updated coin balance & wealth level immediately
       if (data.success) {
-        if (data.data?.senderCoins != null) {
-          updateUser({
-            coins: data.data.senderCoins,
-            diamonds: data.data.senderDiamonds ?? user?.diamonds,
-          });
-        } else if (data.data?.senderBalance != null) {
-          updateUser({ coins: data.data.senderBalance });
+        const d = data.data || {};
+        const patch: Record<string, any> = {};
+        if (d.senderCoins != null) {
+          patch.coins = d.senderCoins;
+          patch.diamonds = d.senderDiamonds ?? user?.diamonds;
+        } else if (d.senderBalance != null) {
+          patch.coins = d.senderBalance;
+        }
+        if (d.senderWealthLevel != null) patch.wealthLevel = d.senderWealthLevel;
+        if (d.senderWealthExp != null) patch.wealthExp = d.senderWealthExp;
+        if (d.senderLevel != null) patch.level = d.senderLevel;
+        if (Object.keys(patch).length > 0) {
+          updateUser(patch);
         }
       }
       const currentUser = userRef.current;
@@ -1578,7 +1616,6 @@ export const LiveStreamPage = ({
 
       const costDiamonds = (gift.priceDiamonds || 0) * quantity;
       showToast(`Sent ${quantity}x ${gift.name}! (-${costDiamonds.toLocaleString()} Diamonds)`, 'success');
-      setShowGift(false);
     } catch (err: any) {
       showToast(err.response?.data?.error || 'Failed to send gift', 'error');
       throw err; // rethrow so the panel can show inline feedback
@@ -1984,6 +2021,14 @@ export const LiveStreamPage = ({
         onChatSend={handleChat}
         onOpenGift={() => {
           setCustomGiftReceiverId(null);
+          setGiftInitialTab(undefined);
+          setGiftPreselectId(undefined);
+          setShowGift(true);
+        }}
+        onOpenGiftWithPreselect={(tabSlug, preselectGiftId) => {
+          setCustomGiftReceiverId(null);
+          setGiftInitialTab(tabSlug);
+          setGiftPreselectId(preselectGiftId);
           setShowGift(true);
         }}
         onReport={() => setShowReport(true)}
@@ -2077,7 +2122,7 @@ export const LiveStreamPage = ({
         onRewardAudienceUser={handleRewardAudienceUser}
         socket={socket}
         currentStreamId={id}
-        localMediaStream={getLocalStream?.()}
+        localMediaStream={localVideoVersion >= 0 ? getLocalStream?.() : null}
       />
 
       {/* In-Room User Profile Modal (Keeps live stream running) */}
@@ -2207,6 +2252,11 @@ export const LiveStreamPage = ({
         }}
         receiverId={activeGiftReceiverId}
         recipient={giftRecipient}
+        roomType={pkBattle ? 'pk' : 'live'}
+        roomId={id}
+        pkBattleId={pkBattle?.battleId}
+        initialTab={giftInitialTab}
+        preselectGiftId={giftPreselectId}
         onSend={handleSendGift}
       />
 
