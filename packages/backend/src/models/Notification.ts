@@ -4,6 +4,8 @@ export type NotificationType =
   | 'rate_updated'
   | 'order'
   | 'withdrawal'
+  | 'wallet_transactions'
+  | 'security_alerts'
   | 'agent_linked'
   | 'recharge'
   | 'system'

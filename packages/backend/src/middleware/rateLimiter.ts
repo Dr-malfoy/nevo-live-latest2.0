@@ -100,6 +100,32 @@ export const adminSensitiveRateLimiter = (
   };
 };
 
+// Per-user gift send rate limiter (protects against abusive flooding while allowing rapid combos)
+const giftSendAttempts = new Map<string, { count: number; resetTime: number }>();
+
+export const giftSendLimiter = (maxRequests: number = 60, windowMs: number = 10000) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (process.env.NODE_ENV === 'test') {
+      next();
+      return;
+    }
+    const actor = req.user?.userId || req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const record = giftSendAttempts.get(actor);
+    if (!record || now > record.resetTime) {
+      giftSendAttempts.set(actor, { count: 1, resetTime: now + windowMs });
+      next();
+      return;
+    }
+    if (record.count >= maxRequests) {
+      sendError(res, 'Sending gifts too fast. Please pause briefly.', 429);
+      return;
+    }
+    record.count++;
+    next();
+  };
+};
+
 // Cleanup old entries every 5 minutes
 setInterval(() => {
   const now = Date.now();
@@ -116,6 +142,11 @@ setInterval(() => {
   for (const [key, value] of adminSensitiveAttempts.entries()) {
     if (now > value.resetTime) {
       adminSensitiveAttempts.delete(key);
+    }
+  }
+  for (const [key, value] of giftSendAttempts.entries()) {
+    if (now > value.resetTime) {
+      giftSendAttempts.delete(key);
     }
   }
 }, 300000);

@@ -103,33 +103,63 @@ export const hostWageService = {
   },
 
   /**
-   * Computes real, completed live minutes for a host within [dayStart, dayEnd).
-   * Only counts ended streams (`status === 'ended'` with `endedAt`), overlapping the day window.
+   * Computes real live duration (in seconds & minutes) for a host within [dayStart, dayEnd).
+   * Counts both ended streams and currently active (`status === 'live'`) streams up to `now`.
    */
-  async computeCompletedLiveMinutes(userId: string, dayStart: Date, dayEnd: Date): Promise<number> {
+  async computeLiveProgress(
+    userId: string,
+    dayStart: Date,
+    dayEnd: Date,
+    now: Date = new Date()
+  ): Promise<{ totalSeconds: number; totalMinutes: number; isLive: boolean }> {
     const streams = await LiveStream.find({
       hostId: userId,
-      status: 'ended',
       startedAt: { $lt: dayEnd },
-      endedAt: { $gt: dayStart },
+      $or: [
+        { status: 'ended', endedAt: { $gt: dayStart } },
+        { status: 'live' },
+      ],
     })
-      .select('startedAt endedAt')
+      .select('status startedAt endedAt')
       .lean();
 
     let totalMs = 0;
+    let isLive = false;
     const startMs = dayStart.getTime();
     const endMs = dayEnd.getTime();
+    const nowMs = now.getTime();
 
     for (const s of streams) {
-      if (!s.startedAt || !s.endedAt) continue;
+      if (!s.startedAt) continue;
+      if (s.status === 'live') isLive = true;
+      const streamEndMs =
+        s.status === 'live'
+          ? nowMs
+          : s.endedAt
+          ? new Date(s.endedAt).getTime()
+          : 0;
       const overlapStart = Math.max(new Date(s.startedAt).getTime(), startMs);
-      const overlapEnd = Math.min(new Date(s.endedAt).getTime(), endMs);
+      const overlapEnd = Math.min(streamEndMs, endMs);
       if (overlapEnd > overlapStart) {
         totalMs += overlapEnd - overlapStart;
       }
     }
 
-    return Math.floor(totalMs / 60000);
+    return {
+      totalSeconds: Math.floor(totalMs / 1000),
+      totalMinutes: Math.floor(totalMs / 60000),
+      isLive,
+    };
+  },
+
+  async computeCompletedLiveMinutes(
+    userId: string,
+    dayStart: Date,
+    dayEnd: Date,
+    now: Date = new Date()
+  ): Promise<number> {
+    const { totalMinutes } = await this.computeLiveProgress(userId, dayStart, dayEnd, now);
+    return totalMinutes;
   },
 
   async getStatus(userId: string) {
@@ -150,18 +180,23 @@ export const hostWageService = {
 
     const tier = computeTier(countedCoins);
     const day = getBangladeshDayBounds(now);
-    const liveMinutes = await this.computeCompletedLiveMinutes(userId, day.start, day.end);
+    const { totalSeconds: liveSeconds, totalMinutes: liveMinutes, isLive } =
+      await this.computeLiveProgress(userId, day.start, day.end, now);
 
     const daily = await HostWageDaily.findOne({ userId, date: day.dateKey }).lean();
     const claimedHours = daily?.claimedHours || 0;
     const rewardEarnedToday = daily?.rewardEarned || 0;
 
+    const secondsPerHour = MINUTES_PER_HOUR * 60;
     const completedHours = Math.floor(liveMinutes / MINUTES_PER_HOUR);
     const claimableHours = Math.max(0, Math.min(completedHours, tier.maxHoursPerDay) - claimedHours);
     const maxHoursReached = claimedHours >= tier.maxHoursPerDay;
     const currentHourMinutes = maxHoursReached
       ? MINUTES_PER_HOUR
       : Math.max(0, Math.min(MINUTES_PER_HOUR, liveMinutes - claimedHours * MINUTES_PER_HOUR));
+    const currentHourSeconds = maxHoursReached
+      ? secondsPerHour
+      : Math.max(0, Math.min(secondsPerHour, liveSeconds - claimedHours * secondsPerHour));
 
     return {
       eligible: true as const,
@@ -174,13 +209,17 @@ export const hostWageService = {
       currentTier: tier,
       tiers: HOST_WAGE_TIERS,
       liveMinutes,
+      liveSeconds,
+      isLive,
       completedHours,
       claimedHours,
       maxHoursPerDay: tier.maxHoursPerDay,
       claimableHours,
       maxHoursReached,
       currentHourMinutes,
+      currentHourSeconds,
       targetMinutesPerHour: MINUTES_PER_HOUR,
+      targetSecondsPerHour: secondsPerHour,
       rewardEarnedToday,
     };
   },

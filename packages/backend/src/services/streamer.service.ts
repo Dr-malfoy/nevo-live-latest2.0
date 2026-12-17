@@ -1,6 +1,7 @@
 import { LiveStream, Transaction, User, Moment } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { getBangladeshDayBounds, getBangladeshMonthBounds, getRewardCycleBounds } from '../utils/date';
+import { calculateLiveLevel } from '../utils/userLevels';
 import mongoose from 'mongoose';
 
 export const streamerService = {
@@ -433,10 +434,11 @@ export const streamerService = {
 
   async getMilestones(userId: string) {
     const user = await User.findById(userId).lean();
-    const liveLevel = user?.liveLevel || user?.level || 1;
-    const currentExp = user?.exp || 0;
-    const nextLevelExp = liveLevel * 1000;
-    const progressPercent = Math.min(100, Math.round((currentExp % 1000) / 10));
+    const liveInfo = calculateLiveLevel(Math.max(0, user?.liveExp || 0));
+    const liveLevel = liveInfo.level;
+    const currentExp = liveInfo.currentPoints;
+    const nextLevelExp = liveInfo.tierNext === Infinity ? liveInfo.tierMin : liveInfo.tierNext;
+    const progressPercent = Math.round(liveInfo.progress);
 
     return {
       currentLevel: liveLevel,

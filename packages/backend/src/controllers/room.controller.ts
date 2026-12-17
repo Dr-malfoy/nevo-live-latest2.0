@@ -4,6 +4,14 @@ import { sendSuccess, sendPaginated, sendError } from '../utils/response';
 import { generateAgoraToken } from '../config/agora';
 import { notificationService } from '../services/notification.service';
 
+export const userIdToAgoraUid = (userId: string): number => {
+  let hash = 0;
+  for (let i = 0; i < userId.length; i++) {
+    hash = ((hash << 5) - hash + userId.charCodeAt(i)) | 0;
+  }
+  return 2000000 + (Math.abs(hash) % 90000000);
+};
+
 export const roomController = {
   async getFeed(req: Request, res: Response, next: NextFunction) {
     try {
@@ -69,12 +77,12 @@ export const roomController = {
           _id: room._id,
           name: room.name,
           description: room.description,
-          thumbnail: owner?.avatar || '',
+          thumbnail: (room as any).cover || owner?.avatar || '',
           owner,
           memberCount: activeSeats.length,
           viewerCount: Math.max(room.viewerCount || 0, activeSeats.length, 1),
           memberAvatars,
-          tag: { type: 'chat', label: room.isPrivate ? 'Private' : 'Party' },
+          tag: { type: 'chat', label: room.isPrivate ? 'Private' : ((room as any).category || 'Chatting') },
           followingInside,
           isPrivate: room.isPrivate || false,
         };
@@ -118,8 +126,39 @@ export const roomController = {
         return;
       }
 
-      const { name, description, seatCount = 8, isPrivate, password } = req.body;
-      const parsedSeatCount = Number(seatCount) === 16 ? 16 : 8;
+      const { name, description, seatCount, layout, mode, cover, category, isPrivate, password } = req.body;
+      let parsedLayout: '4' | '9' | 'featured' | '16' = '4';
+      let parsedSeatCount = 4;
+      if (layout === '4') {
+        parsedLayout = '4';
+        parsedSeatCount = 4;
+      } else if (layout === '9') {
+        parsedLayout = '9';
+        parsedSeatCount = 9;
+      } else if (layout === 'featured') {
+        parsedLayout = 'featured';
+        parsedSeatCount = 8;
+      } else if (layout === '16') {
+        parsedLayout = '16';
+        parsedSeatCount = 16;
+      } else {
+        const sc = Number(seatCount);
+        if (sc === 4) {
+          parsedLayout = '4';
+          parsedSeatCount = 4;
+        } else if (sc === 9) {
+          parsedLayout = '9';
+          parsedSeatCount = 9;
+        } else if (sc === 16) {
+          parsedLayout = '16';
+          parsedSeatCount = 16;
+        } else {
+          parsedLayout = 'featured';
+          parsedSeatCount = 8;
+        }
+      }
+
+      const parsedMode: 'video' | 'voice' = mode === 'video' ? 'video' : 'voice';
       const roomIsPrivate = Boolean(isPrivate);
       const roomPassword = roomIsPrivate && password ? String(password).trim() : undefined;
 
@@ -131,17 +170,23 @@ export const roomController = {
       // Clean up any previous rooms created by this user
       await Room.deleteMany({ ownerId: req.user!.userId });
 
+      const hostAgoraUid = userIdToAgoraUid(req.user!.userId);
       const seats = Array.from({ length: parsedSeatCount }, (_, i) => ({
         index: i + 1,
-        userId: null,
+        userId: i === 0 ? (req.user!.userId as any) : null,
         isLocked: i === 0, // First seat is host seat
+        videoEnabled: i === 0 ? parsedMode === 'video' : false,
+        agoraUid: i === 0 ? hostAgoraUid : null,
       }));
-      seats[0].userId = req.user!.userId as any; // Host takes seat 1
 
       const room = await Room.create({
         ownerId: req.user!.userId,
         name: name || 'Party Room',
         description: description || '',
+        cover: typeof cover === 'string' ? cover : '',
+        category: typeof category === 'string' && category.trim() ? category.trim() : 'Chatting',
+        layout: parsedLayout,
+        mode: parsedMode,
         seats,
         seatCount: parsedSeatCount,
         isPrivate: roomIsPrivate,
@@ -314,7 +359,8 @@ export const roomController = {
       }
 
       const channelName = `room_${room._id}`;
-      const token = generateAgoraToken(channelName, 0, 'publisher');
+      const callerAgoraUid = callerId ? userIdToAgoraUid(callerId) : 0;
+      const token = generateAgoraToken(channelName, callerAgoraUid, 'publisher');
 
       const io = req.app.get('io');
       let liveViewerCount = room.viewerCount || 0;
@@ -328,14 +374,29 @@ export const roomController = {
         liveViewerCount = Math.max(room.viewerCount || 0, activeSeatsCount, 1);
       }
 
-      const data = room.toObject();
+      const data = room.toObject() as any;
       delete data.password;
+      if (Array.isArray(data.seats)) {
+        data.seats = data.seats.map((s: any) => {
+          if (s.userId) {
+            const uidStr = typeof s.userId === 'object' && '_id' in s.userId
+              ? s.userId._id.toString()
+              : s.userId.toString();
+            return {
+              ...s,
+              agoraUid: s.agoraUid || userIdToAgoraUid(uidStr),
+            };
+          }
+          return s;
+        });
+      }
 
       sendSuccess(res, {
         ...data,
         viewerCount: liveViewerCount,
         agoraChannel: channelName,
         agoraToken: token,
+        agoraUid: callerAgoraUid,
       });
     } catch (error) {
       next(error);
@@ -476,6 +537,8 @@ export const roomController = {
 
       if (seat) {
         seat.userId = undefined;
+        (seat as any).videoEnabled = false;
+        (seat as any).agoraUid = null;
         await room.save();
         const populated = await room.populate('seats.userId', 'uid nickname avatar');
         const io = req.app.get('io');
@@ -514,6 +577,8 @@ export const roomController = {
       const kickedUserId = seat.userId.toString();
       seat.userId = undefined;
       (seat as any).isMuted = false;
+      (seat as any).videoEnabled = false;
+      (seat as any).agoraUid = null;
       await room.save();
 
       const populated = await room.populate('seats.userId', 'uid nickname avatar');
@@ -573,9 +638,13 @@ export const roomController = {
       room.seats.forEach(s => {
         if (s.userId?.toString() === req.user!.userId) {
           s.userId = undefined;
+          (s as any).videoEnabled = false;
+          (s as any).agoraUid = null;
         }
       });
       seat.userId = req.user!.userId as any;
+      (seat as any).videoEnabled = false;
+      (seat as any).agoraUid = userIdToAgoraUid(req.user!.userId);
       await room.save();
 
       const populated = await room.populate('seats.userId', 'uid nickname avatar');
@@ -612,6 +681,8 @@ export const roomController = {
       const standingUserId = seat.userId?.toString();
       seat.userId = undefined;
       (seat as any).isMuted = false;
+      (seat as any).videoEnabled = false;
+      (seat as any).agoraUid = null;
       await room.save();
 
       const populated = await room.populate('seats.userId', 'uid nickname avatar');

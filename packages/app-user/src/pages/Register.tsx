@@ -40,6 +40,7 @@ export const Register = () => {
   const navigate = useNavigate();
   const params = useParams<{ inviteCode?: string }>();
   const [searchParams] = useSearchParams();
+  const isAddAccount = searchParams.get('addAccount') === '1';
   const showToast = useUIStore((s) => s.showToast);
   const { register, loginWithGoogle, loginWithFacebook, isLoading: storeLoading, error: storeError, clearError } = useAuthStore();
 
@@ -231,7 +232,7 @@ export const Register = () => {
         deviceId: getDeviceId(),
       });
       showToast('Account created successfully! Welcome to Navo Live.', 'success');
-      navigate('/', { replace: true });
+      navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
       console.error('Registration error:', err);
       const msg =
@@ -347,7 +348,7 @@ export const Register = () => {
       });
 
       showToast('Account created successfully! Welcome to Navo Live.', 'success');
-      navigate('/', { replace: true });
+      navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
       console.error('Registration error:', err);
       const msg =
@@ -417,11 +418,11 @@ export const Register = () => {
         if (pendingSocialAuth.provider === 'Google' && pendingSocialAuth.idToken) {
           await loginWithGoogle(pendingSocialAuth.idToken, countryToUse);
           showToast('Account created & signed in with Google!', 'success');
-          navigate('/', { replace: true });
+          navigate(isAddAccount ? '/profile' : '/', { replace: true });
         } else if (pendingSocialAuth.provider === 'Facebook') {
           await loginWithFacebook(pendingSocialAuth.idToken, pendingSocialAuth.accessToken, countryToUse);
           showToast('Account created & signed in with Facebook!', 'success');
-          navigate('/', { replace: true });
+          navigate(isAddAccount ? '/profile' : '/', { replace: true });
         }
       } catch (err: any) {
         console.error('Social sign up completion error:', err);
@@ -462,7 +463,7 @@ export const Register = () => {
                 setStep('details');
                 setLocalError(null);
               } else {
-                navigate('/login');
+                navigate(isAddAccount ? '/login?addAccount=1' : '/login');
               }
             }}
             className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md text-white flex items-center justify-center active:scale-95 transition-transform hover:bg-white/30"

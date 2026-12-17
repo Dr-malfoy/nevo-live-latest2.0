@@ -31,11 +31,14 @@ const fileFilter = (
   const isAudio =
     mime.startsWith('audio/') ||
     /\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(name);
+  const isAnimation =
+    mime === 'application/json' ||
+    /\.(json|svga)$/i.test(name);
 
-  if (isImage || isVideo || isAudio) {
+  if (isImage || isVideo || isAudio || isAnimation) {
     cb(null, true);
   } else {
-    cb(new Error('Unsupported file format. Please upload an image, video, or audio file.'));
+    cb(new Error('Unsupported file format. Please upload an image, video, audio, Lottie JSON, or SVGA file.'));
   }
 };
 

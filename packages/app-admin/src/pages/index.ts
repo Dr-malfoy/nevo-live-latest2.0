@@ -4,6 +4,8 @@ export { Users } from './Users';
 export { Streams } from './Streams';
 export { Transactions } from './Transactions';
 export { Gifts } from './Gifts';
+export { GiftCategories } from './GiftCategories';
+export { LuckyConfig } from './LuckyConfig';
 export { Agents } from './Agents';
 export { PurchaseOrders } from './PurchaseOrders';
 export { PaymentConfig } from './PaymentConfig';

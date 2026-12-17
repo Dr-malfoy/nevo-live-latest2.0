@@ -7,6 +7,8 @@ import type {
   ProfileVisitor,
   PublicProfile,
   Gender,
+  ContributionPeriod,
+  ContributionRankingResponse,
 } from '../types';
 
 export interface UpdateProfileInput {
@@ -79,6 +81,16 @@ export const usersApi = {
   /** Clear visitor history so old ones are removed and count resets to 0. */
   clearVisitors: (id?: string) =>
     client.delete<ApiResponse<{ cleared: boolean }>>(`/users/${id || 'me'}/visitors`),
+
+  /** Fans Contribution Ranking (Today / Last 7 Days / Monthly) for any user profile. */
+  getContributionRanking: (
+    id?: string,
+    params?: { period?: ContributionPeriod; limit?: number }
+  ) =>
+    client.get<ApiResponse<ContributionRankingResponse>>(
+      `/users/${id || 'me'}/contribution-ranking`,
+      { params }
+    ),
 
   /* ── Blacklist / Blocked Users ─────────────────────────────────── */
   getBlacklist: () => client.get<ApiResponse<UserPublic[]>>('/users/me/blacklist'),

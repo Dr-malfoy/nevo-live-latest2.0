@@ -151,8 +151,28 @@ async function settleRound() {
       });
       // Push the real updated balance (avoids briefly zeroing the client display).
       const field = bet.currency === 'diamond' ? 'diamonds' : 'coins';
-      const updated = await User.findById(bet.userId).select(field).lean();
+      const updated = await User.findById(bet.userId).select(`${field} nickname`).lean();
       pushBalance(bet.userId, bet.currency, updated ? (updated as any)[field] : 0);
+      if (payout > 0) {
+        Promise.all([
+          import('../models').then((m) => m.GiftEconomyConfig.getConfig()),
+          import('./roomFeed.service'),
+        ])
+          .then(([cfg, { roomFeedService }]) => {
+            const threshold = cfg.globalFeed?.gameWinThreshold ?? 1000;
+            if (payout >= threshold) {
+              roomFeedService.emitGlobalFeedEvent({
+                source: 'roulette',
+                highlightName: updated?.nickname || 'Player',
+                amount: payout,
+                message: `${updated?.nickname || 'Player'} won ${payout.toLocaleString()} in Roulette`,
+                ctaLabel: 'Go and see >>',
+                ctaTarget: '/game/roulette',
+              });
+            }
+          })
+          .catch(() => {});
+      }
     } else {
       await RouletteBet.updateOne({ _id: bet._id }, { $set: { status: 'lost', winAmount: 0 } });
     }

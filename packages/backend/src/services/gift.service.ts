@@ -1,21 +1,57 @@
 import mongoose from 'mongoose';
-import { Gift, User, Transaction, PlatformWallet, Agency, LiveStream } from '../models';
+import crypto from 'crypto';
+import { Gift, GiftCategory, GiftEconomyConfig, LuckyPayout, PkBattle, Room, User, Transaction, PlatformWallet, Agency, LiveStream } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { getIO } from '../socket';
 import { notificationService } from './notification.service';
-import { calculateWealthLevel } from '../utils/userLevels';
+import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
 import {
-  calculateGiftCoinDistribution,
   getAgencyCommissionByLevel,
   getCurrentMonthCycle,
   getAgencyCommissionByMonthlyCoins,
 } from '../utils/agencyTiers';
 import { calculateAgencyLevel } from './agency.service';
 import { referralService } from './referral.service';
+import { calculateRevenueSplit } from './revenueSplit.service';
+import { ensureGiftEconomySeeded } from './giftMigration.service';
+import { luckyGiftService, type LuckyEvaluationResult } from './luckyGift.service';
+import { roomFeedService } from './roomFeed.service';
+import { roomOverlayService } from './roomOverlay.service';
+
+export interface SendGiftOptions {
+  idempotencyKey?: string;
+  roomType?: 'live' | 'party' | 'pk' | 'other';
+  roomId?: string;
+  pkBattleId?: string;
+  comboCount?: number;
+}
+
+const inFlightGiftKeys = new Set<string>();
 
 export const giftService = {
   async listActiveGifts() {
-    return Gift.find({ isActive: true }).sort({ order: 1 });
+    return Gift.find({ isActive: true, deletedAt: null }).sort({ order: 1 });
+  },
+
+  async getCatalog(): Promise<any> {
+    await ensureGiftEconomySeeded();
+    const [categories, gifts, economyConfig, globalLucky] = await Promise.all([
+      GiftCategory.find({ isActive: true }).sort({ sortOrder: 1, createdAt: 1 }).lean(),
+      Gift.find({ isActive: true, deletedAt: null })
+        .populate('categoryId', 'slug name isLuckyCategory isActive')
+        .sort({ order: 1, createdAt: -1 })
+        .lean(),
+      GiftEconomyConfig.getConfig(),
+      luckyGiftService.getGlobalConfig(),
+    ]);
+
+    return {
+      categories,
+      gifts: gifts.map((g: any) => ({ ...g, isNew: Boolean(g.isNewGift) })),
+      quantityPresets: economyConfig.quantityPresets || [1, 10, 55, 99],
+      maxComboBurst: economyConfig.maxComboBurst || 50,
+      luckyEnabled: !globalLucky.killSwitch,
+    };
   },
 
   async sendGift(
@@ -24,8 +60,56 @@ export const giftService = {
     giftId: string,
     quantity: number = 1,
     /** §4.1 — which surface the gift came from, so income can split live vs party. */
-    sourceType: 'live' | 'party' | 'call' | 'other' = 'other'
-  ) {
+    sourceType: 'live' | 'party' | 'call' | 'other' = 'other',
+    options: SendGiftOptions = {}
+  ): Promise<any> {
+    const cleanIdemKey = options.idempotencyKey ? String(options.idempotencyKey).trim() : '';
+    const scopedIdemKey = cleanIdemKey ? `gift:${senderId}:${cleanIdemKey}` : '';
+
+    if (scopedIdemKey) {
+      if (inFlightGiftKeys.has(scopedIdemKey)) {
+        throw new AppError('Duplicate gift request in progress', 409);
+      }
+      const existingTx = await Transaction.findOne({ idempotencyKey: scopedIdemKey }).lean();
+      if (existingTx) {
+        const [senderDoc, receiverDoc, giftDoc, existingLucky] = await Promise.all([
+          User.findById(senderId).select('coins diamonds').lean(),
+          User.findById(receiverId).select('coins diamonds').lean(),
+          Gift.findById(giftId).lean(),
+          LuckyPayout.findOne({ idempotencyKey: scopedIdemKey }).lean(),
+        ]);
+        return {
+          gift: giftDoc,
+          quantity,
+          totalCost: existingTx.amount,
+          payCurrency: 'diamond',
+          senderCoins: senderDoc?.coins ?? 0,
+          senderDiamonds: senderDoc?.diamonds ?? 0,
+          senderBalance: senderDoc?.coins ?? 0,
+          receiverEarned: existingTx.split?.hostShare ?? 0,
+          receiverCoins: receiverDoc?.coins ?? 0,
+          receiverDiamonds: receiverDoc?.diamonds ?? 0,
+          agencyEarned: existingTx.split?.agencyShare ?? 0,
+          adminEarned: existingTx.split?.platformShare ?? 0,
+          hostPercent: existingTx.split?.hostPercent ?? 70,
+          agencyPercent: existingTx.split?.agencyPercent ?? 20,
+          adminPercent: existingTx.split?.platformPercent ?? 10,
+          split: existingTx.split,
+          idempotentReplay: true,
+          luckyWin: existingLucky
+            ? {
+                drops: existingLucky.drops,
+                totalPayout: existingLucky.totalPayout,
+                currency: 'coin',
+                isBigWin: existingLucky.isBigWin,
+              }
+            : null,
+        };
+      }
+      inFlightGiftKeys.add(scopedIdemKey);
+    }
+
+    try {
     const receiverObjId = mongoose.Types.ObjectId.isValid(receiverId) ? new mongoose.Types.ObjectId(receiverId) : receiverId;
 
     // Auto-detect if receiver is currently live hosting a live stream
@@ -40,7 +124,7 @@ export const giftService = {
     }
 
     const gift = await Gift.findById(giftId);
-    if (!gift || !gift.isActive) throw new AppError('Gift not found', 404);
+    if (!gift || !gift.isActive || gift.deletedAt) throw new AppError('Gift not found', 404);
 
     const sender = await User.findById(senderId);
     if (!sender) throw new AppError('Sender not found', 404);
@@ -53,19 +137,40 @@ export const giftService = {
       throw new AppError('Insufficient diamonds to send gift', 400);
     }
 
+    // Evaluate Lucky gift rules (kill switch, per-gift enabled, server RNG) BEFORE deducting
+    let luckyEval: LuckyEvaluationResult | null = null;
+    if (gift.isLucky) {
+      luckyEval = await luckyGiftService.evaluateForSend({
+        senderId,
+        giftId: gift._id.toString(),
+        totalCost,
+      });
+    }
+
     const payCurrency: 'diamond' = 'diamond';
 
-    // Atomic deduction from sender — prevents double-spend
+    // Atomic deduction from sender + Wealth EXP gain — prevents double-spend
     const updatedSender = await User.findOneAndUpdate(
       { _id: senderId, diamonds: { $gte: totalCost } },
-      { $inc: { diamonds: -totalCost } },
+      { $inc: { diamonds: -totalCost, wealthExp: totalCost } },
       { new: true }
     );
     if (!updatedSender) {
       throw new AppError('Insufficient diamonds to send gift', 400);
     }
+    const senderNewWealthLevel = calculateWealthLevel(updatedSender.wealthExp || 0).level;
+    const senderNewLevel = Math.max(senderNewWealthLevel, updatedSender.liveLevel || 1, 1);
+    if (senderNewWealthLevel !== updatedSender.wealthLevel || senderNewLevel !== updatedSender.level) {
+      await User.updateOne(
+        { _id: senderId },
+        { $set: { wealthLevel: senderNewWealthLevel, level: senderNewLevel } }
+      );
+    }
     sender.coins = updatedSender.coins;
     sender.diamonds = updatedSender.diamonds;
+    sender.wealthExp = updatedSender.wealthExp;
+    sender.wealthLevel = senderNewWealthLevel;
+    sender.level = senderNewLevel;
 
     // Resolve agency & agent if receiver is associated with an agency
     let agency: any = null;
@@ -110,23 +215,62 @@ export const giftService = {
       }
     }
 
-    // Calculate coin distribution based on monthly targets (1 diamond = 1 coin)
-    // Host: 70% in coins
-    // Agency (Agent): 4% to 20% target-wise directly to agent account (refreshes monthly)
-    // Admin: Remainder (10% to 26%, or 30% if no agency)
-    const distribution = calculateGiftCoinDistribution(totalCost, agency);
-    const { hostCoins, agencyCoins, adminCoins, agencyTier, tierConfig, agencyShareRate, adminShareRate } = distribution;
+    // Configurable integer-math revenue split (default Host 70%, Agency 20%, Platform 10%)
+    const economyConfig = await GiftEconomyConfig.getConfig();
+    const splitResult = calculateRevenueSplit(totalCost, Boolean(agency && agentUser), economyConfig.revenueSplit);
+    const hostCoins = splitResult.hostShare;
+    const agencyCoins = splitResult.agencyShare;
+    const adminCoins = splitResult.platformShare;
+    const agencyTier = agency?.tier;
+    const tierConfig = null as { label?: string } | null;
+    const agencyShareRate = splitResult.agencyPercent / 100;
+    const adminShareRate = splitResult.platformPercent / 100;
+    const splitMetadata = {
+      grossAmount: splitResult.grossAmount,
+      hostShare: splitResult.hostShare,
+      agencyShare: splitResult.agencyShare,
+      platformShare: splitResult.platformShare,
+      hostPercent: splitResult.hostPercent,
+      agencyPercent: splitResult.agencyPercent,
+      platformPercent: splitResult.platformPercent,
+      agencyId: agency?._id,
+    };
 
-    // 1. Host receives coins (1 diamond = 1 coin, 70% share)
+    // 1. Host receives coins (1 diamond = 1 coin, 70% share) + Live EXP (100% of gift value)
     const updatedReceiver = await User.findOneAndUpdate(
       { _id: receiverId },
       {
-        $inc: { coins: hostCoins },
+        $inc: { coins: hostCoins, liveExp: totalCost },
       },
       { new: true }
     );
     if (updatedReceiver) {
+      const oldReceiverLiveLevel = receiver.liveLevel || 1;
+      const receiverNewLiveLevel = calculateLiveLevel(updatedReceiver.liveExp || 0).level;
+      const receiverNewLevel = Math.max(updatedReceiver.wealthLevel || 1, receiverNewLiveLevel, 1);
+      if (receiverNewLiveLevel !== updatedReceiver.liveLevel || receiverNewLevel !== updatedReceiver.level) {
+        await User.updateOne(
+          { _id: receiverId },
+          { $set: { liveLevel: receiverNewLiveLevel, level: receiverNewLevel } }
+        );
+        if (receiverNewLiveLevel > oldReceiverLiveLevel) {
+          try {
+            getIO().emit('global_level_up', {
+              id: `lvlup-host-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              userId: receiverId,
+              nickname: receiver.nickname,
+              avatar: receiver.avatar,
+              level: receiverNewLiveLevel,
+              type: 'host',
+              text: `🎉 ${receiver.nickname} reached Host Live Level ${receiverNewLiveLevel}!`,
+            });
+          } catch {}
+        }
+      }
       receiver.coins = updatedReceiver.coins;
+      receiver.liveExp = updatedReceiver.liveExp;
+      receiver.liveLevel = receiverNewLiveLevel;
+      receiver.level = receiverNewLevel;
     }
 
     // 1b. If gift is sent in a live stream, increment live stream earnings
@@ -209,16 +353,39 @@ export const giftService = {
     }
 
     // Build transactions
+    const roomType = options.roomType || (sourceType === 'live' || sourceType === 'party' ? sourceType : 'other');
+    const roomId = options.roomId;
+
+    // Credit Lucky gift coin payback to SENDER (100% to sender, never split, strictly <= totalCost)
+    if (gift.isLucky && luckyEval) {
+      if (luckyEval.totalPayout > 0) {
+        const creditedSender = await User.findByIdAndUpdate(
+          senderId,
+          { $inc: { coins: luckyEval.totalPayout } },
+          { new: true }
+        );
+        if (creditedSender) {
+          sender.coins = creditedSender.coins;
+        }
+      }
+    }
+
     const transactionsToCreate: any[] = [
       {
         userId: senderId,
         type: 'gift_send',
         amount: totalCost,
         currency: payCurrency,
+        sourceType,
         targetId: receiverId,
         targetModel: 'User',
         giftId: gift._id,
         status: 'completed',
+        idempotencyKey: scopedIdemKey || undefined,
+        roomType,
+        roomId,
+        split: splitMetadata,
+        luckyPayout: luckyEval ? { drops: luckyEval.drops, totalPayout: luckyEval.totalPayout } : undefined,
         description: `Sent ${quantity}x ${gift.name} to ${receiver.nickname} (${totalCost} ${payCurrency}s)`,
       },
       {
@@ -231,7 +398,8 @@ export const giftService = {
         targetModel: 'User',
         giftId: gift._id,
         status: 'completed',
-        description: `Received ${quantity}x ${gift.name} from ${sender.nickname} (70% host share: ${hostCoins} coins)`,
+        split: splitMetadata,
+        description: `Received ${quantity}x ${gift.name} from ${sender.nickname} (${splitResult.hostPercent}% host share: ${hostCoins} coins)`,
       },
     ];
 
@@ -247,6 +415,7 @@ export const giftService = {
         targetModel: 'User',
         giftId: gift._id,
         status: 'completed',
+        split: splitMetadata,
         description: `Agency commission (${tierLabel} ${(agencyShareRate * 100).toFixed(0)}%): ${agencyCoins} coins from ${sender.nickname}'s gift to ${receiver.nickname}`,
       });
     }
@@ -261,10 +430,52 @@ export const giftService = {
       targetModel: 'User',
       giftId: gift._id,
       status: 'completed',
+      split: splitMetadata,
       description: `Admin cut (${(adminShareRate * 100).toFixed(0)}% share: ${adminCoins} coins) from ${quantity}x ${gift.name}`,
     });
 
-    await Transaction.create(transactionsToCreate);
+    const createdTransactions = await Transaction.create(transactionsToCreate);
+    const sendTx = createdTransactions[0];
+
+    // Record Lucky win transaction + immutable LuckyPayout log for RTP reporting
+    if (gift.isLucky && luckyEval) {
+      if (luckyEval.totalPayout > 0) {
+        await Transaction.create({
+          userId: senderId,
+          type: 'lucky_gift_win',
+          amount: luckyEval.totalPayout,
+          currency: 'coin',
+          sourceType,
+          targetId: receiverId,
+          targetModel: 'User',
+          giftId: gift._id,
+          status: 'completed',
+          roomType,
+          roomId,
+          luckyPayout: { drops: luckyEval.drops, totalPayout: luckyEval.totalPayout },
+          description: `Lucky gift payback: won ${luckyEval.totalPayout} coins from ${gift.name}`,
+        });
+      }
+
+      const dateKey = new Date().toISOString().slice(0, 10);
+      await LuckyPayout.create({
+        idempotencyKey: scopedIdemKey || `lucky:${sendTx?._id || crypto.randomUUID()}`,
+        giftTransactionId: sendTx?._id,
+        senderId,
+        receiverId,
+        giftId: gift._id,
+        roomType,
+        roomId,
+        quantity,
+        wagerAmount: totalCost,
+        drops: luckyEval.drops,
+        totalPayout: luckyEval.totalPayout,
+        payoutCurrency: 'coin',
+        targetRtpPercent: luckyEval.targetRtpPercent,
+        isBigWin: luckyEval.isBigWin,
+        dateKey,
+      });
+    }
 
     // Distribute 10% Lifetime Referral Commission to inviter if qualified (25+ invites)
     referralService.distributeInviterLifetimeCommission(
@@ -273,10 +484,156 @@ export const giftService = {
       `Stream gift: ${quantity}x ${gift.name}`
     ).catch((err) => console.error('[Referral] Lifetime commission distribution error:', err));
 
-    // Push real-time balance updates to parties (per-user socket rooms)
+    // If party gift to a seated user, increment seat giftValue
+    if (roomType === 'party' && roomId && mongoose.Types.ObjectId.isValid(roomId)) {
+      Room.updateOne(
+        { _id: roomId, 'seats.userId': receiverObjId },
+        { $inc: { 'seats.$.giftValue': totalCost } }
+      ).catch(() => {});
+    }
+
+    // Push real-time balance updates & room gift pop-ups
     try {
       const io = getIO();
       const isSelfAgent = agentUser && receiverId.toString() === agentUser._id.toString();
+
+      // Emit server-authoritative gift:popup and gift:lucky-win to the room
+      if (roomId && (roomType === 'live' || roomType === 'party' || roomType === 'pk')) {
+        const targetRooms: string[] = [roomType === 'party' ? `room:${roomId}` : `stream:${roomId}`];
+        if (options.pkBattleId && mongoose.Types.ObjectId.isValid(options.pkBattleId)) {
+          const battle = await PkBattle.findById(options.pkBattleId).select('streamIdA streamIdB').lean();
+          if (battle) {
+            const sA = battle.streamIdA ? `stream:${battle.streamIdA}` : '';
+            const sB = battle.streamIdB ? `stream:${battle.streamIdB}` : '';
+            if (sA && !targetRooms.includes(sA)) targetRooms.push(sA);
+            if (sB && !targetRooms.includes(sB)) targetRooms.push(sB);
+          }
+        }
+
+        const nowTs = Date.now();
+        const popupPayload = {
+          id: `gp_${sendTx?._id || crypto.randomUUID()}`,
+          roomType,
+          roomId,
+          sender: {
+            _id: String(sender._id),
+            nickname: sender.nickname,
+            avatar: sender.avatar,
+            level: sender.level,
+          },
+          receiver: {
+            _id: String(receiver._id),
+            nickname: receiver.nickname,
+          },
+          gift: {
+            _id: String(gift._id),
+            giftId: gift.giftId,
+            name: gift.name,
+            icon: gift.icon,
+            priceDiamonds: gift.priceDiamonds,
+            isLucky: Boolean(gift.isLucky),
+          },
+          quantity,
+          comboCount: options.comboCount || quantity,
+          totalCost,
+          timestamp: nowTs,
+        };
+
+        for (const r of targetRooms) {
+          io.to(r).emit('gift:popup', popupPayload);
+        }
+
+        // Update Room Level XP, Wish Progress, and Top Gifters in real time
+        roomOverlayService
+          .addRoomLevelXp({
+            hostId: String(receiver._id),
+            roomType,
+            roomId,
+            xpDelta: totalCost,
+          })
+          .catch(() => {});
+        roomOverlayService
+          .incrementWishIfMatched({
+            roomType,
+            roomId,
+            giftId: String(gift._id),
+            quantity,
+          })
+          .catch(() => {});
+        roomOverlayService.recordTopGifter({
+          roomType,
+          roomId,
+          sender: {
+            userId: String(sender._id),
+            nickname: sender.nickname,
+            avatar: sender.avatar,
+            level: sender.level,
+          },
+          diamonds: totalCost,
+        });
+
+        if (gift.isLucky && luckyEval && luckyEval.totalPayout > 0) {
+          const luckyPayload = {
+            id: `lw_${sendTx?._id || crypto.randomUUID()}`,
+            roomType,
+            roomId,
+            sender: {
+              _id: String(sender._id),
+              nickname: sender.nickname,
+              avatar: sender.avatar,
+            },
+            gift: {
+              _id: String(gift._id),
+              name: gift.name,
+              icon: gift.icon,
+            },
+            drops: luckyEval.drops,
+            totalWin: luckyEval.totalPayout,
+            currency: 'coin' as const,
+            isBigWin: luckyEval.isBigWin,
+            timestamp: nowTs,
+          };
+          for (const r of targetRooms) {
+            io.to(r).emit('gift:lucky-win', luckyPayload);
+          }
+
+          // Room tab system event
+          roomFeedService.emitRoomSystemEvent(roomType, roomId, {
+            kind: 'lucky_win',
+            userId: String(sender._id),
+            nickname: sender.nickname,
+            avatar: sender.avatar,
+            amount: luckyEval.totalPayout,
+            message: `${sender.nickname} sent ${receiver.nickname} ${gift.name}, won ${luckyEval.totalPayout} coins!`,
+          });
+
+          // Global "All" tab announcement for lucky payback wins
+          const luckyThreshold = economyConfig.globalFeed?.luckyGiftWinThreshold ?? 1;
+          if (luckyEval.totalPayout >= luckyThreshold) {
+            roomFeedService.emitGlobalFeedEvent({
+              source: 'lucky_gift',
+              highlightName: sender.nickname,
+              amount: luckyEval.totalPayout,
+              message: `${sender.nickname} sent ${receiver.nickname} ${gift.name}, won ${luckyEval.totalPayout} coins.`,
+              ctaLabel: 'Send gifts>>>',
+              ctaTarget: roomType === 'party' ? `/party/${roomId}` : `/live/${roomId}`,
+              roomType,
+              roomId,
+              giftId: String(gift._id),
+            });
+          }
+        } else {
+          // Normal gift event in Room tab
+          roomFeedService.emitRoomSystemEvent(roomType, roomId, {
+            kind: 'gift',
+            userId: String(sender._id),
+            nickname: sender.nickname,
+            avatar: sender.avatar,
+            amount: totalCost,
+            message: `${sender.nickname} sent ${quantity}x ${gift.name} to ${receiver.nickname}`,
+          });
+        }
+      }
 
       // Receiver (Host) balance update
       io.to(`user:${receiverId}`).emit('balance:update', {
@@ -284,6 +641,8 @@ export const giftService = {
         diamonds: receiver.diamonds,
         wealthExp: receiver.wealthExp,
         wealthLevel: receiver.wealthLevel,
+        liveExp: receiver.liveExp,
+        liveLevel: receiver.liveLevel,
         deltaCoins: isSelfAgent ? hostCoins + agencyCoins : hostCoins,
       });
 
@@ -293,6 +652,8 @@ export const giftService = {
         diamonds: sender.diamonds,
         wealthExp: sender.wealthExp,
         wealthLevel: sender.wealthLevel,
+        liveExp: sender.liveExp,
+        liveLevel: sender.liveLevel,
       });
 
       // Agency Agent balance update (when distinct from host)
@@ -347,9 +708,23 @@ export const giftService = {
       agencyEarned: agencyCoins,
       adminEarned: adminCoins,
       agencyTier,
-      agencyPercent: Math.round(agencyShareRate * 100),
-      adminPercent: Math.round(adminShareRate * 100),
-      hostPercent: 70,
+      agencyPercent: splitResult.agencyPercent,
+      adminPercent: splitResult.platformPercent,
+      hostPercent: splitResult.hostPercent,
+      split: splitMetadata,
+      luckyWin: luckyEval
+        ? {
+            drops: luckyEval.drops,
+            totalPayout: luckyEval.totalPayout,
+            currency: 'coin',
+            isBigWin: luckyEval.isBigWin,
+          }
+        : null,
     };
+    } finally {
+      if (scopedIdemKey) {
+        inFlightGiftKeys.delete(scopedIdemKey);
+      }
+    }
   },
 };

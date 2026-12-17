@@ -1,7 +1,28 @@
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/auth.service';
 import { auditService } from '../services/audit.service';
+import { notificationService } from '../services/notification.service';
 import { sendSuccess, sendError } from '../utils/response';
+
+function sendLoginAlert(userId: string, req: Request, method: string) {
+  try {
+    const ua = String(req.headers['user-agent'] || 'Unknown Device').slice(0, 150);
+    const ip = String(req.headers['x-forwarded-for'] || req.ip || 'Unknown IP').split(',')[0].trim();
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    notificationService
+      .createNotification({
+        userId,
+        type: 'security_alerts',
+        title: 'New Account Login Detected',
+        message: `Your ID logged in via ${method} on ${dateStr} at ${timeStr}.\nDevice: ${ua}\nLocation/IP: ${ip}`,
+        targetUrl: '/messages/official/security_alerts',
+        data: { method, device: ua, ip, date: dateStr, time: timeStr },
+      })
+      .catch(() => {});
+  } catch {}
+}
 
 export const authController = {
   async sendOtp(req: Request, res: Response, next: NextFunction) {
@@ -33,7 +54,10 @@ export const authController = {
         sendSuccess(res, result, 'Phone number verified successfully');
       } else {
         const result = await authService.verifyOtpAndLogin(phone, code, idToken, purpose || 'login', deviceId);
-        sendSuccess(res, result, 'Login successful');
+        if (result?.user?._id) {
+        sendLoginAlert(String(result.user._id), req, 'Password');
+      }
+      sendSuccess(res, result, 'Login successful');
       }
     } catch (error) {
       next(error);
@@ -65,6 +89,9 @@ export const authController = {
           })
           .catch(() => {});
       }
+      if (result?.user?._id) {
+        sendLoginAlert(String(result.user._id), req, 'Password');
+      }
       sendSuccess(res, result, 'Login successful');
     } catch (error) {
       next(error);
@@ -94,6 +121,9 @@ export const authController = {
             userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
           })
           .catch(() => {});
+      }
+      if (result?.user?._id) {
+        sendLoginAlert(String(result.user._id), req, 'Password');
       }
       sendSuccess(res, result, 'Login successful');
     } catch (error) {

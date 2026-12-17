@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { PiCaretLeftBold as ChevronLeft, PiQuestionBold as QuestionMark, PiXBold as CloseIcon, PiSparkleFill as Sparkle, PiGiftFill as Gift, PiCrownFill as Crown, PiShieldCheckFill as Shield, PiFireFill as Fire } from 'react-icons/pi';
-import { calculateWealthLevel, calculateLiveLevel, formatLiveTime } from '../../lib/userLevels';
+import { calculateWealthLevel, calculateLiveLevel } from '../../lib/userLevels';
 
 interface LevelDetailSheetProps {
   isOpen: boolean;
   onClose: () => void;
   defaultTab?: 'wealth' | 'live';
+  initialTab?: 'wealth' | 'live';
+  userWealthExp?: number;
+  userLiveExp?: number;
   userDiamonds?: number;
   userCoins?: number;
   userLiveTimeMinutes?: number;
@@ -206,21 +209,20 @@ export const LiveMedal3D = ({ className = 'w-24 h-24' }: { className?: string })
 export const LevelDetailSheet: React.FC<LevelDetailSheetProps> = ({
   isOpen,
   onClose,
-  defaultTab = 'wealth',
+  defaultTab,
+  initialTab,
+  userWealthExp,
+  userLiveExp,
   userDiamonds = 0,
-  userCoins = 0,
-  userLiveTimeMinutes = 0,
-  userWealthLevel,
-  userLiveLevel,
-  userLevel = 1,
 }) => {
-  const [activeTab, setActiveTab] = useState<'wealth' | 'live'>(defaultTab);
+  const resolvedDefaultTab = defaultTab || initialTab || 'wealth';
+  const [activeTab, setActiveTab] = useState<'wealth' | 'live'>(resolvedDefaultTab);
   const [showHelp, setShowHelp] = useState(false);
 
   // Synchronize initial tab if changed from outside
   React.useEffect(() => {
-    setActiveTab(defaultTab);
-  }, [defaultTab, isOpen]);
+    setActiveTab(resolvedDefaultTab);
+  }, [resolvedDefaultTab, isOpen]);
 
   // Lock background body scroll while the sheet is open
   React.useEffect(() => {
@@ -236,8 +238,8 @@ export const LevelDetailSheet: React.FC<LevelDetailSheetProps> = ({
 
   if (!isOpen) return null;
 
-  const wealthInfo = calculateWealthLevel(userDiamonds, userWealthLevel ?? userLevel);
-  const liveInfo = calculateLiveLevel(userLiveTimeMinutes, userLiveLevel);
+  const wealthInfo = calculateWealthLevel(userWealthExp ?? userDiamonds ?? 0);
+  const liveInfo = calculateLiveLevel(userLiveExp ?? 0);
 
   const currentInfo = activeTab === 'wealth' ? wealthInfo : liveInfo;
 
@@ -330,11 +332,11 @@ export const LevelDetailSheet: React.FC<LevelDetailSheetProps> = ({
               </div>
               {activeTab === 'wealth' ? (
                 <p className="leading-relaxed">
-                  Wealth Level is determined solely by your diamond top-up count. Progress smoothly from Level 1 up to Level 100 (Max Level reached at 100 Million Diamonds top-up). As your wealth level increases, you unlock exclusive prestige medals, luxury status badges, and animated entrance effects.
+                  Wealth Level increases as you send gifts to users or hosts and spend coins/diamonds across the platform. Reach Level 100 at 100 Million EXP to unlock supreme prestige badges, luxury frames, and entrance effects.
                 </p>
               ) : (
                 <p className="leading-relaxed">
-                  Live Level is upgraded based on your live broadcast streaming time. The more time you spend streaming live on the platform, the higher your live level grows, unlocking creator medals, broadcast privileges, and live room exposure.
+                  Live Level increases as you receive gifts from fans and supporters. The more gifts you receive, the higher your Live Level grows up to Level 100 (100 Million Gift EXP), unlocking exclusive host badges and privileges.
                 </p>
               )}
             </div>
@@ -368,8 +370,8 @@ export const LevelDetailSheet: React.FC<LevelDetailSheetProps> = ({
                       }`}
                     >
                       {activeTab === 'wealth'
-                        ? `${currentInfo.currentPoints.toLocaleString()} Diamonds`
-                        : `${formatLiveTime(currentInfo.currentPoints)} Streamed`}
+                        ? `${currentInfo.currentPoints.toLocaleString()} EXP`
+                        : `${currentInfo.currentPoints.toLocaleString()} Gift EXP`}
                       {/* Downward triangle pointer */}
                       <div
                         className={`absolute -bottom-1 w-0 h-0 border-x-[4px] border-x-transparent border-t-[4px] ${
@@ -404,8 +406,8 @@ export const LevelDetailSheet: React.FC<LevelDetailSheetProps> = ({
                 <div className="flex items-center justify-between text-xs text-white/80 font-bold mb-1 tabular-nums">
                   <span>
                     {activeTab === 'wealth'
-                      ? `${currentInfo.currentPoints.toLocaleString()} / ${currentInfo.tierNext === Infinity ? '100M (MAX)' : `${currentInfo.tierNext.toLocaleString()} Diamonds`}`
-                      : `${formatLiveTime(currentInfo.currentPoints)} / ${currentInfo.tierNext === Infinity ? 'MAX' : formatLiveTime(currentInfo.tierNext)} Live Time`}
+                      ? `${currentInfo.currentPoints.toLocaleString()} / ${currentInfo.tierNext === Infinity ? '100M (MAX)' : `${currentInfo.tierNext.toLocaleString()} EXP`}`
+                      : `${currentInfo.currentPoints.toLocaleString()} / ${currentInfo.tierNext === Infinity ? '100M (MAX)' : `${currentInfo.tierNext.toLocaleString()} Gift EXP`}`}
                   </span>
                   <span className={activeTab === 'wealth' ? 'text-amber-300 font-extrabold' : 'text-lime-300 font-extrabold'}>
                     {currentInfo.progress}%
@@ -416,11 +418,11 @@ export const LevelDetailSheet: React.FC<LevelDetailSheetProps> = ({
                 <p className="text-[11px] text-white/60 font-medium">
                   {currentInfo.remaining > 0
                     ? activeTab === 'wealth'
-                      ? `Remaining to upgrade: ${currentInfo.remaining.toLocaleString()} Diamonds`
-                      : `Remaining live time to upgrade: ${formatLiveTime(currentInfo.remaining)}`
+                      ? `Remaining to upgrade: ${currentInfo.remaining.toLocaleString()} EXP`
+                      : `Remaining to upgrade: ${currentInfo.remaining.toLocaleString()} Gift EXP`
                     : activeTab === 'wealth'
-                    ? 'Level 100 Max Wealth reached (100 Million Diamonds)!'
-                    : 'Top level reached!'}
+                    ? 'Level 100 Max Wealth reached (100 Million EXP)!'
+                    : 'Level 100 Max Live Level reached (100 Million Gift EXP)!'}
                 </p>
               </div>
 

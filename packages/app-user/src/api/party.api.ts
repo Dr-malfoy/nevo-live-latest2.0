@@ -17,12 +17,18 @@ export interface RoomSeat {
   /** The number shown under each seat. */
   giftValue?: number;
   crown?: boolean;
+  videoEnabled?: boolean;
+  agoraUid?: number | null;
 }
 
 export interface PartyRoomDetail {
   _id: string;
   name: string;
   description?: string;
+  cover?: string;
+  category?: string;
+  layout?: '4' | '9' | 'featured' | '16';
+  mode?: 'video' | 'voice';
   ownerId: UserPublic;
   theme?: string;
   announcement?: string;
@@ -33,6 +39,7 @@ export interface PartyRoomDetail {
   isPrivate?: boolean;
   agoraChannel?: string;
   agoraToken?: string;
+  agoraUid?: number;
 }
 
 export interface PartyListItem {

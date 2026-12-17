@@ -4,6 +4,7 @@ import {
   PiChatCircleDotsFill as MessageIcon,
   PiGiftFill as GiftIcon,
   PiUserMinusFill as KickIcon,
+  PiMicrophoneSlashFill as MuteIcon,
   PiXBold as CloseIcon,
 } from 'react-icons/pi';
 import { Avatar } from '../user';
@@ -34,6 +35,8 @@ interface SeatedUserOptionsSheetProps {
   onSendMessage: (userId: string) => void;
   onSendGift: (userId: string) => void;
   isHost?: boolean;
+  isSeatMuted?: boolean;
+  onToggleMute?: (seatIndex: number, muted: boolean) => void;
   onKick?: (seatIndex: number, nickname: string) => void;
   extraOptions?: SeatedUserOption[];
 }
@@ -45,6 +48,8 @@ export const SeatedUserOptionsSheet: React.FC<SeatedUserOptionsSheetProps> = ({
   onSendMessage,
   onSendGift,
   isHost = false,
+  isSeatMuted = false,
+  onToggleMute,
   onKick,
   extraOptions = [],
 }) => {
@@ -81,6 +86,16 @@ export const SeatedUserOptionsSheet: React.FC<SeatedUserOptionsSheetProps> = ({
       },
     },
     ...extraOptions,
+    {
+      key: 'toggle_mute',
+      label: isSeatMuted ? 'Unmute Seat' : 'Mute Seat',
+      icon: <MuteIcon className="w-5 h-5 text-amber-400" />,
+      visible: isHost && Boolean(onToggleMute),
+      onClick: () => {
+        onClose();
+        onToggleMute?.(seatIndex, !isSeatMuted);
+      },
+    },
     {
       key: 'kick',
       label: 'Kick from Seat',

@@ -36,6 +36,8 @@ export const UserListRow = ({
 }: UserListRowProps) => {
   const navigate = useNavigate();
   const open = onClick ?? (() => navigate(`/user/${user._id}`));
+  const activeLiveId = user.isLive && user.liveStreamId ? user.liveStreamId : null;
+  const activePartyId = !activeLiveId && user.isInParty && user.partyRoomId ? user.partyRoomId : null;
 
   return (
     <div
@@ -58,6 +60,29 @@ export const UserListRow = ({
           <p className="text-xs text-ink-muted mt-0.5 truncate">{user.bio}</p>
         )}
       </div>
+
+      {(activeLiveId || activePartyId) && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (activeLiveId) {
+              navigate(`/live/${activeLiveId}`);
+            } else if (activePartyId) {
+              navigate(`/party/${activePartyId}`);
+            }
+          }}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 border border-purple-200/80 text-[#5E5A75] text-xs font-semibold shrink-0 shadow-2xs active:scale-95 transition-transform"
+          title={activeLiveId ? 'Tap to join live stream' : 'Tap to join party room'}
+        >
+          <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
+            <span className="w-[2.5px] h-1.5 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '0ms' }} />
+            <span className="w-[2.5px] h-3 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '180ms' }} />
+            <span className="w-[2.5px] h-2 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '360ms' }} />
+          </span>
+          <span className="leading-none">{activeLiveId ? 'Live' : 'Party'}</span>
+        </button>
+      )}
 
       {right}
 

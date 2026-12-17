@@ -371,8 +371,8 @@ export const ReelsViewer: React.FC<ReelsViewerProps> = ({
           const resolveLevel = (u?: any): number => {
             if (!u) return 1;
             const rawLvl = Number(u.level) || 0;
-            const wLvl = u.wealthLevel && u.wealthLevel > 1 ? u.wealthLevel : calculateWealthLevel(u.wealthExp || u.diamonds, u.wealthLevel || rawLvl).level;
-            const lLvl = u.liveLevel && u.liveLevel > 1 ? u.liveLevel : calculateLiveLevel(u.liveStreamMinutes || Math.floor((u.liveStreamSeconds || 0) / 60), rawLvl).level;
+            const wLvl = u.wealthLevel && u.wealthLevel > 1 ? u.wealthLevel : calculateWealthLevel(u.wealthExp || 0).level;
+            const lLvl = u.liveLevel && u.liveLevel > 1 ? u.liveLevel : calculateLiveLevel(u.liveExp || 0).level;
             return Math.max(1, rawLvl, wLvl, lLvl);
           };
           const authorName = isCurrentUser ? (currentUser.nickname || author?.nickname || 'User') : (author?.nickname || 'User');

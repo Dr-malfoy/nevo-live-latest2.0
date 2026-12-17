@@ -70,7 +70,8 @@ const PAYOUT_METHODS: PayoutMethodItem[] = [
   },
 ];
 
-const PRESET_AMOUNTS = [1300, 6500, 13000, 65000, 130000];
+const MIN_WITHDRAWAL_COINS = 100000;
+const PRESET_AMOUNTS = [100000, 130000, 260000, 650000, 1300000];
 
 export const Withdraw = () => {
   const navigate = useNavigate();
@@ -148,6 +149,10 @@ export const Withdraw = () => {
   const handleInitiateWithdrawal = () => {
     if (!amount || parsedAmount <= 0) {
       setError('Please enter a valid withdrawal amount');
+      return;
+    }
+    if (parsedAmount < MIN_WITHDRAWAL_COINS) {
+      setError(`Minimum withdrawal limit is ${MIN_WITHDRAWAL_COINS.toLocaleString()} coins`);
       return;
     }
     if (parsedAmount > currentBalance) {
@@ -505,12 +510,15 @@ export const Withdraw = () => {
                 <div className="relative mb-2.5">
                   <input
                     type="number"
-                    min="1"
-                    placeholder="Enter amount of coins"
+                    min={MIN_WITHDRAWAL_COINS}
+                    placeholder={`Minimum ${MIN_WITHDRAWAL_COINS.toLocaleString()} coins`}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900"
                   />
+                  <p className={`mt-1 text-[11px] font-medium ${parsedAmount > 0 && parsedAmount < MIN_WITHDRAWAL_COINS ? 'text-rose-600' : 'text-slate-500'}`}>
+                    Minimum withdrawal limit: {MIN_WITHDRAWAL_COINS.toLocaleString()} coins
+                  </p>
                 </div>
 
                 {/* Quick Presets */}

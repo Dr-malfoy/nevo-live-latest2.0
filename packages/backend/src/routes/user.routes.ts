@@ -23,6 +23,7 @@ router.get('/me/following', authenticate, userController.getFollowing);
 router.get('/me/followers', authenticate, userController.getFollowers);
 // Requirement #2 — the four profile counts and their lists.
 router.get('/me/stats', authenticate, userController.getStats);
+router.get('/me/contribution-ranking', authenticate, userController.getContributionRanking);
 router.get('/me/friends', authenticate, userController.getFriends);
 router.get('/me/visitors', authenticate, userController.getVisitors);
 router.delete('/me/visitors', authenticate, userController.clearVisitors);
@@ -57,6 +58,7 @@ router.get('/search', authenticate, userController.searchUsers);
 router.get('/:id', optionalAuth, userController.getPublicProfile);
 router.get('/:id/follow-status', authenticate, userController.followStatus);
 router.get('/:id/stats', userController.getStats);
+router.get('/:id/contribution-ranking', optionalAuth, userController.getContributionRanking);
 router.get('/:id/following', userController.getFollowing);
 router.get('/:id/followers', userController.getFollowers);
 router.get('/:id/friends', userController.getFriends);

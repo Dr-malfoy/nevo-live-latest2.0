@@ -539,4 +539,18 @@
     overflow: hidden !important;
     background-color: #000000 !important;
   }
+
+  @keyframes live-eq-bar {
+    0%, 100% {
+      transform: scaleY(0.35);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+
+  .live-eq-bar {
+    transform-origin: bottom;
+    animation: live-eq-bar 0.9s ease-in-out infinite;
+  }
 }

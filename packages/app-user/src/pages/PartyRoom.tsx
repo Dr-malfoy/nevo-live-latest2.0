@@ -9,33 +9,45 @@ import {
   PiXBold as X,
   PiMicrophoneFill,
   PiMicrophoneSlashFill,
-  PiSlidersFill,
+  PiVideoCameraFill,
+  PiVideoCameraSlashFill,
+  PiCameraRotateBold,
+  PiChatCircleDotsFill,
+  PiSquaresFourFill,
+  PiGameControllerFill,
   PiLockKeyFill as LockIcon,
   PiCaretDownBold as MinimizeIcon,
   PiArrowsOutSimpleBold as MaximizeIcon,
+  PiMagicWandFill,
 } from 'react-icons/pi';
 import { partyApi, type PartyRoomDetail, type RoomSeat } from '../api/party.api';
 import { giftsApi } from '../api/gifts.api';
 import { optional } from '../api/pending';
-import { useAuthStore, useSocketStore, useUIStore, usePartyPlayerStore } from '../stores';
+import { useAuthStore, useSocketStore, useUIStore, usePartyPlayerStore, useBeautyStore } from '../stores';
 import { startNativeParty, stopNativeParty } from '../services/nativeParty';
-import { SeatBoard } from '../components/party/SeatBoard';
+import { SeatBoard, type PartyLayoutType } from '../components/party/SeatBoard';
 import { SeatRequestBanner, type SeatRequester } from '../components/party/SeatRequestBanner';
 import { SeatedUserOptionsSheet, type SeatedUserTarget } from '../components/party/SeatedUserOptionsSheet';
+import { EmptySeatActionSheet } from '../components/party/EmptySeatActionSheet';
 import { RoomViewersSheet, type RoomViewerItem } from '../components/party/RoomViewersSheet';
 import { SeatInviteBanner, type SeatInvitePayload } from '../components/party/SeatInviteBanner';
 import { PartyFloatingWidget } from '../components/party/PartyFloatingWidget';
-import { HostToolsSheet, PARTY_BOTTOM_ICONS } from '../components/party/HostToolsSheet';
+import { HostToolsSheet } from '../components/party/HostToolsSheet';
 import { PkTypesSheet } from '../components/party/PkTypesSheet';
 import { useFloatingGifts, FloatingGifts } from '../components/party/FloatingGifts';
+import { SharedRoomOverlay } from '../components/room-overlay/SharedRoomOverlay';
+import { MakeAWishModal } from '../components/room-overlay/MakeAWishModal';
+import { useRoomSwipeScroll } from '../hooks/useRoomSwipeScroll';
 import { Loading } from '../components/ui';
 import { GenderSelectionModal } from '../components/user';
 import { MessageInput, GiftOverlay, NotificationOverlay } from '../components/live';
+import { BeautyModal } from '../components/live/BeautyModal';
 import type { RoomNotification } from '../components/live/types';
-import { GiftPanel } from '../components/stream';
+import { GiftBottomSheet } from '../components/stream';
 import type { GiftBurst } from '../components/live/GiftOverlay';
 import { compactNumber, initial } from '../lib/time';
-import { useAgora } from '../hooks/useAgora';
+import { getMediaUrl } from '../lib/media';
+import { useAgora, userIdToAgoraUid } from '../hooks/useAgora';
 
 const AGORA_APP_ID = import.meta.env.VITE_AGORA_APP_ID || '920b9d6ba006455f84f6a7106ea67a98';
 
@@ -43,6 +55,7 @@ type ChatFilter = 'all' | 'room' | 'chat';
 
 interface RoomMessage {
   id: string;
+  userId?: string;
   kind: 'join' | 'chat' | 'win';
   nickname: string;
   level?: number;
@@ -112,12 +125,30 @@ export const PartyRoom = ({
   // Seat request state for locked seats
   const [pendingSeatRequest, setPendingSeatRequest] = useState<SeatRequester | null>(null);
   const [selectedSeatedUser, setSelectedSeatedUser] = useState<SeatedUserTarget | null>(null);
+  const [emptySeatAction, setEmptySeatAction] = useState<{ seatIndex: number; isLocked: boolean } | null>(null);
+  const [wishModalOpen, setWishModalOpen] = useState(false);
+  const [giftInitialTab, setGiftInitialTab] = useState<string | undefined>(undefined);
+  const [giftPreselectId, setGiftPreselectId] = useState<string | undefined>(undefined);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewersList, setViewersList] = useState<RoomViewerItem[]>([]);
   const [viewersLoading, setViewersLoading] = useState(false);
   const [pendingSeatInvite, setPendingSeatInvite] = useState<SeatInvitePayload | null>(null);
   const [showHostCloseConfirm, setShowHostCloseConfirm] = useState(false);
   const [roomClosedPopupMessage, setRoomClosedPopupMessage] = useState<string | null>(null);
+  const [showChatInput, setShowChatInput] = useState(false);
+  const [gamesSheetOpen, setGamesSheetOpen] = useState(false);
+  const [showBeauty, setShowBeauty] = useState(false);
+  const {
+    smoothness: beautySmoothness,
+    whitening: beautyWhitening,
+    activeSticker,
+    engineMode: beautyEngineMode,
+    setSmoothness: setBeautySmoothness,
+    setWhitening: setBeautyWhitening,
+    setActiveSticker,
+    resetBeauty,
+  } = useBeautyStore();
+  const hasActiveBeauty = beautySmoothness > 0.001 || beautyWhitening > 0.001 || activeSticker !== 'none';
   const [pendingRequestedSeatIndex, setPendingRequestedSeatIndex] = useState<number | null>(null);
   const pendingRequestedSeatIndexRef = useRef<number | null>(null);
   const seatRequestTimerRef = useRef<any>(null);
@@ -157,6 +188,24 @@ export const PartyRoom = ({
 
   const isSeated = isHost || Boolean(mySeat);
   const isMySeatMuted = Boolean(!isHost && mySeat?.isMuted);
+
+  const { swipeHandlers } = useRoomSwipeScroll({
+    roomType: 'party',
+    currentId: id || '',
+    disabled:
+      isHost ||
+      isMinimized ||
+      giftPanelOpen ||
+      toolsOpen ||
+      pkOpen ||
+      gamesSheetOpen ||
+      viewersOpen ||
+      wishModalOpen ||
+      Boolean(emptySeatAction) ||
+      Boolean(selectedSeatedUser) ||
+      showChatInput ||
+      showBeauty,
+  });
 
   const areSeatsLocked = useMemo(() => {
     if (!room?.seats) return false;
@@ -234,7 +283,40 @@ export const PartyRoom = ({
 
   const leavingRoomRef = useRef(false);
   const joinedAgoraChannelRef = useRef<string | null>(null);
-  const { joinChannel, toggleMic, micOn, error: agoraError, leaveChannel, remoteUsers } = useAgora();
+  const {
+    joinChannel,
+    toggleMic,
+    micOn,
+    toggleCamera,
+    cameraOn,
+    playLocalVideo,
+    refreshVideoTracks,
+    switchCamera,
+    applyBeautyOptions,
+    error: agoraError,
+    leaveChannel,
+    remoteUsers,
+    remoteVideoVersion,
+    clientRef,
+  } = useAgora();
+
+  const myId = String(user?._id || (user as any)?.id || '');
+  const myAgoraUid = useMemo(() => {
+    if (room?.agoraUid) return Number(room.agoraUid);
+    return myId ? userIdToAgoraUid(myId) : 0;
+  }, [room?.agoraUid, myId]);
+
+  const remoteVideoUids = useMemo(() => {
+    const set = new Set<number>();
+    const remotes = clientRef.current?.remoteUsers || [];
+    remotes.forEach((ru) => {
+      if (ru.videoTrack || ru.hasVideo) {
+        const num = Number(ru.uid);
+        if (Number.isFinite(num)) set.add(num);
+      }
+    });
+    return set;
+  }, [clientRef, remoteUsers, remoteVideoVersion]);
 
   useEffect(() => {
     if (agoraError && !leavingRoomRef.current) {
@@ -249,16 +331,59 @@ export const PartyRoom = ({
       }
       joinedAgoraChannelRef.current = room.agoraChannel;
       startNativeParty(room.name || 'Party Room');
+      const hostStartsWithVideo = Boolean(isHost && room.mode === 'video');
       joinChannel({
         appId: AGORA_APP_ID,
         channel: room.agoraChannel,
         token: room.agoraToken,
+        uid: myAgoraUid || undefined,
         role: isHost ? 'host' : 'audience',
-        videoEnabled: false,
+        videoEnabled: hostStartsWithVideo,
         initialMicOn: isHost ? true : false,
-      }).catch(console.error);
+      })
+        .then(() => {
+          if (hostStartsWithVideo && myId) {
+            setTimeout(() => {
+              playLocalVideo(`party-video-local-${myId}`);
+            }, 250);
+            if (socket && id) {
+              socket.emit('room:video-toggle', {
+                roomId: id,
+                enabled: true,
+                agoraUid: myAgoraUid,
+              });
+            }
+          }
+        })
+        .catch(console.error);
     }
-  }, [room?.agoraChannel, room?.agoraToken, isHost, joinChannel]);
+  }, [room?.agoraChannel, room?.agoraToken, room?.mode, room?.name, isHost, myAgoraUid, myId, socket, id, joinChannel, playLocalVideo]);
+
+  // Keep local & remote seat video mounted after layout switches or restore from minimize
+  useEffect(() => {
+    if (isMinimized || !myId) return;
+    if (cameraOn) {
+      const containerId = `party-video-local-${myId}`;
+      const t = setTimeout(() => {
+        if (document.getElementById(containerId)) {
+          refreshVideoTracks(containerId);
+        }
+      }, 150);
+      return () => clearTimeout(t);
+    } else {
+      const t = setTimeout(() => {
+        refreshVideoTracks('agora-video-area');
+      }, 150);
+      return () => clearTimeout(t);
+    }
+  }, [cameraOn, isMinimized, remoteVideoVersion, room?.seats, myId, refreshVideoTracks]);
+
+  // Sync persistent face-only beauty & AR stickers to Agora track whenever camera is active in Party Room
+  useEffect(() => {
+    if (cameraOn) {
+      applyBeautyOptions(beautySmoothness, beautyWhitening, activeSticker);
+    }
+  }, [cameraOn, beautySmoothness, beautyWhitening, activeSticker, applyBeautyOptions]);
 
   // Clean up Agora audio session only on unmount of PartyRoom
   useEffect(() => {
@@ -267,7 +392,7 @@ export const PartyRoom = ({
     };
   }, [leaveChannel]);
 
-  // Force mic off if user is not host and not seated, or if their seat is muted by the host
+  // Force mic & camera off if user is not host and not seated, or if their seat is muted by the host
   useEffect(() => {
     if (!room || !room.seats) return;
     if (!isHost) {
@@ -279,8 +404,14 @@ export const PartyRoom = ({
           }
         }
       }
+      if (!isSeated && cameraOn) {
+        toggleCamera(false, undefined, true).catch(console.error);
+        if (socket && id) {
+          socket.emit('room:video-toggle', { roomId: id, enabled: false, agoraUid: myAgoraUid });
+        }
+      }
     }
-  }, [room, isSeated, isMySeatMuted, isHost, micOn, socket, id, toggleMic]);
+  }, [room, isSeated, isMySeatMuted, isHost, micOn, cameraOn, myAgoraUid, socket, id, toggleMic, toggleCamera]);
 
   // Use remoteUsers to reflect active voice speakers in UI if needed
   useEffect(() => {
@@ -351,6 +482,7 @@ export const PartyRoom = ({
 
         if (!foundSeat) {
           toggleMic(false).catch(console.error);
+          toggleCamera(false, undefined, true).catch(console.error);
         } else if (foundSeat.isMuted) {
           toggleMic(false).catch(console.error);
         }
@@ -361,8 +493,10 @@ export const PartyRoom = ({
       if (p?.userId && String(p.userId) === myId) {
         showToast('You were kicked from the seat by the host', 'info');
         toggleMic(false).catch(console.error);
+        toggleCamera(false, undefined, true).catch(console.error);
         if (socket && id) {
           socket.emit('room:mic-toggle', { roomId: id, enabled: false });
+          socket.emit('room:video-toggle', { roomId: id, enabled: false, agoraUid: myAgoraUid });
         }
       }
     };
@@ -370,8 +504,10 @@ export const PartyRoom = ({
       const myId = String(user?._id || (user as any)?.id || '');
       if (p?.userId && String(p.userId) === myId) {
         toggleMic(false).catch(console.error);
+        toggleCamera(false, undefined, true).catch(console.error);
         if (socket && id) {
           socket.emit('room:mic-toggle', { roomId: id, enabled: false });
+          socket.emit('room:video-toggle', { roomId: id, enabled: false, agoraUid: myAgoraUid });
         }
       }
     };
@@ -502,7 +638,27 @@ export const PartyRoom = ({
       showToastRef.current(p?.message || 'Seat invite failed', 'error');
     };
 
+    const onVideoChanged = (p: any) => {
+      if (!p?.userId) return;
+      setRoom((prev) => {
+        if (!prev) return prev;
+        const updatedSeats = prev.seats.map((s) => {
+          const sUid = typeof s.userId === 'object' && s.userId !== null ? String((s.userId as any)._id || (s.userId as any).id || '') : String(s.userId || '');
+          if (sUid === String(p.userId)) {
+            return {
+              ...s,
+              videoEnabled: Boolean(p.enabled),
+              agoraUid: p.agoraUid ? Number(p.agoraUid) : s.agoraUid,
+            };
+          }
+          return s;
+        });
+        return { ...prev, seats: updatedSeats };
+      });
+    };
+
     socket.on('room:mic-changed', onMicChanged);
+    socket.on('room:video-changed', onVideoChanged);
     socket.on('room:viewer-count', onViewerCount);
     socket.on('room:gift', onGift);
     socket.on('notification:new', onGiftNotif);
@@ -525,6 +681,7 @@ export const PartyRoom = ({
       socket.off('room:user-kicked', onUserKicked);
       socket.off('room:user-stand', onUserStand);
       socket.off('room:mic-changed', onMicChanged);
+      socket.off('room:video-changed', onVideoChanged);
       socket.off('room:viewer-count', onViewerCount);
       socket.off('room:gift', onGift);
       socket.off('notification:new', onGiftNotif);
@@ -590,8 +747,12 @@ export const PartyRoom = ({
         const res = await optional(partyApi.stand(id, seat.index)).catch(() => null);
         if (res?.success) {
           await toggleMic(false).catch(console.error);
+          if (cameraOn) {
+            await toggleCamera(false, undefined, true).catch(console.error);
+          }
           if (socket && id) {
             socket.emit('room:mic-toggle', { roomId: id, enabled: false });
+            socket.emit('room:video-toggle', { roomId: id, enabled: false, agoraUid: myAgoraUid });
           }
           showToast('Left seat', 'info');
         } else {
@@ -611,9 +772,13 @@ export const PartyRoom = ({
       return;
     }
 
-    // Seat is empty. Host always stays on the host seat.
+    // Seat is empty. Host can lock/unlock or invite a viewer to this guest seat.
     if (isHost) {
-      showToast('Host stays on the host seat', 'info');
+      if (seat.index === 1) {
+        showToast('Host stays on seat #1', 'info');
+        return;
+      }
+      setEmptySeatAction({ seatIndex: seat.index, isLocked: Boolean(seat.isLocked) });
       return;
     }
 
@@ -787,9 +952,26 @@ export const PartyRoom = ({
   }, [id, isHost, isMinimized, confirmHostCloseParty, closeParty, onCloseProp, navigate]);
 
   const handleTool = (key: string, label: string) => {
+    if (key === 'beauty') {
+      setToolsOpen(false);
+      if (!isSeated) {
+        showToast('Take a seat on the board to use Beauty & AR Stickers', 'info');
+        return;
+      }
+      if (!cameraOn) {
+        showToast('Turn on your camera to see Face Beauty & AR Stickers', 'info');
+      }
+      setShowBeauty(true);
+      return;
+    }
     if (key === 'pk') {
       setToolsOpen(false);
       setPkOpen(true);
+      return;
+    }
+    if (key === 'wish') {
+      setToolsOpen(false);
+      setWishModalOpen(true);
       return;
     }
     if (key === 'gift' || key === 'gift_center') {
@@ -898,6 +1080,41 @@ export const PartyRoom = ({
     }
   };
 
+  const handleToggleCamera = async () => {
+    if (!isSeated) {
+      showToast('Take a seat on the board to turn on your camera', 'info');
+      return;
+    }
+
+    try {
+      const nextState = !cameraOn;
+      const containerId = myId ? `party-video-local-${myId}` : 'agora-video-area';
+      const isEnabled = await toggleCamera(nextState, containerId, true);
+      if (socket && id) {
+        socket.emit('room:video-toggle', {
+          roomId: id,
+          enabled: isEnabled,
+          agoraUid: myAgoraUid,
+        });
+      }
+      if (user && room) {
+        setRoom((prev) => {
+          if (!prev) return prev;
+          const updatedSeats = prev.seats.map((s) => {
+            const sUid = typeof s.userId === 'object' && s.userId !== null ? String((s.userId as any)._id || (s.userId as any).id || '') : String(s.userId || '');
+            if ((isHost && s.index === 1) || (myId && sUid === myId)) {
+              return { ...s, videoEnabled: isEnabled, agoraUid: myAgoraUid };
+            }
+            return s;
+          });
+          return { ...prev, seats: updatedSeats };
+        });
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to toggle camera', 'error');
+    }
+  };
+
   const handleSendMessage = (text: string) => {
     if (!id || !socket) return;
     socket.emit('room:message', { roomId: id, message: text });
@@ -909,7 +1126,11 @@ export const PartyRoom = ({
     }]);
   };
 
-  const handleSendGift = async (gift: any, quantity: number = 1) => {
+  const handleSendGift = async (
+    gift: any,
+    quantity: number = 1,
+    meta?: { idempotencyKey?: string; comboCount?: number }
+  ) => {
     const receiverId = room?.ownerId?._id;
     if (!receiverId) {
       showToast('Party host unavailable', 'error');
@@ -921,7 +1142,12 @@ export const PartyRoom = ({
     }
 
     try {
-      const { data } = await giftsApi.send(receiverId, gift._id, quantity, 'party');
+      const { data } = await giftsApi.send(receiverId, gift._id, quantity, 'party', {
+        idempotencyKey: meta?.idempotencyKey,
+        comboCount: meta?.comboCount,
+        roomType: 'party',
+        roomId: id,
+      });
       if (data.success) {
         if (data.data?.senderCoins != null) {
           updateUser({
@@ -1053,8 +1279,30 @@ export const PartyRoom = ({
     );
   }
 
+  const resolvedSeatCount =
+    room?.seatCount && room.seatCount <= 16
+      ? room.seats && room.seats.length > 0
+        ? Math.min(room.seatCount, room.seats.length)
+        : room.seatCount
+      : room?.seats && room.seats.length > 0
+      ? room.seats.length
+      : 8;
+
+  const resolvedLayout: PartyLayoutType =
+    room?.layout ||
+    (resolvedSeatCount <= 4
+      ? '4'
+      : resolvedSeatCount === 8
+      ? 'featured'
+      : resolvedSeatCount === 9
+      ? '9'
+      : '16');
+
   return (
-    <div className="h-[100dvh] max-h-[100dvh] bg-[#150B2E] flex flex-col relative overflow-hidden">
+    <div
+      {...swipeHandlers}
+      className="h-[100dvh] max-h-[100dvh] bg-[#130926] flex flex-col relative overflow-hidden"
+    >
       {/* Locked Seat Join Request Banner for Host */}
       <SeatRequestBanner
         requester={pendingSeatRequest}
@@ -1062,266 +1310,247 @@ export const PartyRoom = ({
         onDecline={handleDeclineSeatRequest}
       />
 
-      {/* ── Header (#17.1) ─────────────────────────────────────── */}
-      <header className="px-3 pt-3 pb-2">
-        <div className="flex items-center gap-2">
-          {/* #18 — the host's own picture, never a fixed logo */}
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-              if (room?.ownerId?._id) {
-                navigate(room.ownerId._id === user?._id ? '/profile' : `/user/${room.ownerId._id}`);
-              }
-            }}
-            className="flex items-center gap-2 cursor-pointer active:opacity-80 transition-opacity min-w-0"
-            title="View Host Profile"
-          >
-            <span className="w-9 h-9 rounded-full overflow-hidden bg-white/10 flex items-center justify-center shrink-0 ring-1 ring-white/20">
-              {room?.ownerId?.avatar ? (
-                <img src={room.ownerId.avatar} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-white text-xs font-bold">
-                  {initial(room?.ownerId?.nickname)}
-                </span>
-              )}
-            </span>
-
-            <div className="min-w-0">
-              <p className="text-white text-sm font-bold truncate hover:underline">
-                {room?.ownerId?.nickname ?? room?.name ?? 'Party'}
-              </p>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setLoveCount((c) => c + 1);
-                  setLovedByMe(true);
-                  if (socket && id) {
-                    socket.emit('room:love', { roomId: id });
-                  }
-                }}
-                aria-label="Send Love React"
-                title="Tap to send Love"
-                className={`text-[10px] flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-all active:scale-125 ${
-                  lovedByMe
-                    ? 'text-pink-400 bg-pink-500/20 font-bold'
-                    : 'text-white/70 hover:text-pink-400 bg-white/5'
-                }`}
-              >
-                <Heart className={`w-3 h-3 ${lovedByMe ? 'text-pink-500' : ''}`} />
-                {compactNumber(loveCount)}
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setViewersOpen(true);
-              if (socket && id) {
-                setViewersLoading(true);
-                socket.emit('room:viewers', { roomId: id });
-              }
-            }}
-            aria-label="View party viewers"
-            title="View party viewers"
-            className="ml-auto h-8 px-2.5 rounded-full bg-white/10 text-white text-xs font-semibold flex items-center gap-1 shrink-0 hover:bg-white/20 active:scale-95 transition"
-          >
-            <Users className="w-3.5 h-3.5" />
-            {compactNumber(room?.viewerCount ?? 0)}
-          </button>
-
-          <button
-            onClick={handleMinimize}
-            aria-label="Minimize party room"
-            title="Minimize to floating window"
-            className="w-8 h-8 rounded-full bg-white/10 text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform hover:bg-white/20"
-          >
-            <MinimizeIcon className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={handleCloseParty}
-            aria-label="Close party room"
-            title="Leave party"
-            className="w-8 h-8 rounded-full bg-white/10 text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform hover:bg-red-500/30"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Second line — hour progress + rule + id */}
-        <div className="flex items-center gap-2 mt-2">
-          <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
-            <div className="h-full w-[8%] rounded-full bg-gradient-to-r from-[#F5C518] to-[#FF8A2A]" />
-          </div>
-          <button className="h-6 px-2 rounded-full bg-white/10 text-white/80 text-[10px] font-semibold">
-            Rule
-          </button>
-          <span className="text-[10px] text-white/50">ID {room?._id?.slice(-8) ?? '—'}</span>
-        </div>
-      </header>
-
-      {/* ── Promo banner (#17.2) ───────────────────────────────── */}
-      <div className="flex items-center gap-2 px-3 pb-3">
-        <button className="h-8 px-3 rounded-full bg-white/10 text-white text-xs font-semibold flex items-center gap-1">
-          <Star className="w-3.5 h-3.5 text-[#F5C518]" /> Make A Wish
-        </button>
-        <div className="flex-1 h-8 rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#EC4899] flex items-center px-3">
-          <p className="text-[11px] text-white font-semibold truncate">
-            {room?.announcement || '#Share Your Glory Moments'}
-          </p>
-        </div>
-      </div>
-
-      {/* ── Seat board (#17.3) ──────────────────────────────── */}
-      <div className="px-3">
-        <SeatBoard
-          host={room?.ownerId}
-          seats={room?.seats ?? []}
-          seatCount={
-            room?.seatCount && room.seatCount <= 16
-              ? (room.seats && room.seats.length > 0 ? Math.min(room.seatCount, room.seats.length) : room.seatCount)
-              : (room?.seats && room.seats.length > 0 ? room.seats.length : 8)
+      <SharedRoomOverlay
+        roomType="party"
+        roomId={id || ''}
+        host={{
+          _id: room?.ownerId?._id || '',
+          uid: (room?.ownerId as any)?.uid,
+          nickname: room?.name || room?.ownerId?.nickname || 'Party Host',
+          avatar: room?.cover || room?.ownerId?.avatar,
+        }}
+        isHost={isHost}
+        isFollowing={false}
+        socket={socket}
+        messages={messages.map((m) => ({
+          id: m.id,
+          userId: m.userId || '',
+          nickname: m.nickname,
+          message: m.text || '',
+          isGift: false,
+          kind: m.kind === 'join' ? 'join' : 'chat',
+          level: m.level,
+        }))}
+        viewerCount={room?.viewerCount ?? 0}
+        liveStartedAt={(room as any)?.createdAt}
+        onClose={handleCloseParty}
+        onMinimize={handleMinimize}
+        onUserClick={(u) => u?._id && navigate(u._id === user?._id ? '/profile' : `/user/${u._id}`)}
+        onOpenGift={(tabSlug, preselectGiftId) => {
+          setGiftInitialTab(tabSlug);
+          setGiftPreselectId(preselectGiftId);
+          setGiftPanelOpen(true);
+        }}
+        onOpenViewers={() => {
+          setViewersOpen(true);
+          if (socket && id) {
+            setViewersLoading(true);
+            socket.emit('room:viewers', { roomId: id });
           }
-          pendingSeatIndex={pendingRequestedSeatIndex}
-          onSeatPress={handleSeatPress}
-          onHostPress={() => room?.ownerId?._id && navigate(room.ownerId._id === user?._id ? '/profile' : `/user/${room.ownerId._id}`)}
-        />
-      </div>
+        }}
+        onOpenWishModal={() => setWishModalOpen(true)}
+        middleSlot={
+          <div className="shrink-0">
+            <SeatBoard
+              host={room?.ownerId}
+              seats={room?.seats ?? []}
+              seatCount={resolvedSeatCount}
+              layout={resolvedLayout}
+              roomCover={room?.cover}
+              currentUserId={myId}
+              localCameraOn={cameraOn}
+              localMicOn={micOn}
+              remoteVideoUids={remoteVideoUids}
+              pendingSeatIndex={pendingRequestedSeatIndex}
+              onSeatPress={handleSeatPress}
+              onHostPress={() =>
+                room?.ownerId?._id &&
+                navigate(room.ownerId._id === user?._id ? '/profile' : `/user/${room.ownerId._id}`)
+              }
+            />
+            {latestWin && (
+              <div className="mx-3 mt-2 h-8 rounded-full bg-gradient-to-r from-[#F5C518] to-[#FF8A2A] flex items-center px-3 gap-2 overflow-hidden">
+                <span className="text-sm">🎉</span>
+                <p className="text-[12px] font-bold text-[#2A1655] truncate">
+                  {latestWin.nickname} won {compactNumber(latestWin.amount ?? 0)}
+                </p>
+              </div>
+            )}
+          </div>
+        }
+        bottomSlot={
+          <div className="shrink-0 px-3 py-2.5 border-t border-white/10 bg-[#130926]/95">
+            {showChatInput ? (
+              <div className="flex items-center gap-2">
+                <MessageInput
+                  onSend={(text) => {
+                    handleSendMessage(text);
+                    setShowChatInput(false);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowChatInput(false)}
+                  aria-label="Close chat input"
+                  className="w-9 h-9 rounded-full bg-white/10 text-white/80 flex items-center justify-center shrink-0 active:scale-95 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                {/* Left group: Chat, Mic, Camera (+ Flip) */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowChatInput(true)}
+                    aria-label="Open chat"
+                    title="Say something"
+                    className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white active:scale-95 transition"
+                  >
+                    <PiChatCircleDotsFill className="w-5 h-5" />
+                  </button>
 
-      {/* ── Win bar (#17.4) ────────────────────────────────────── */}
-      {latestWin && (
-        <div className="mx-3 mt-3 h-9 rounded-full bg-gradient-to-r from-[#F5C518] to-[#FF8A2A] flex items-center px-3 gap-2 overflow-hidden">
-          <span className="text-sm">🎉</span>
-          <p className="text-[12px] font-bold text-[#2A1655] truncate">
-            {latestWin.nickname} won {compactNumber(latestWin.amount ?? 0)}
-          </p>
-        </div>
-      )}
-
-      {/* ── Warning (#17.5) ────────────────────────────────────── */}
-      <p className="px-4 pt-3 text-[10px] text-[#5EE7F0]/80 leading-relaxed">
-        Pornography, violence and other illegal content are strictly prohibited in this room.
-      </p>
-
-      {/* ── Chat filter + messages (#17.6, #17.7) ──────────────── */}
-      <div className="flex-1 min-h-0 flex gap-2 px-3 pt-1.5 pb-1.5 items-end overflow-hidden">
-        <div className="flex flex-col gap-1 shrink-0 mb-1">
-          {(['all', 'room', 'chat'] as ChatFilter[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setFilter(key)}
-              className={`rounded-full py-2 px-1 flex items-center justify-center transition-all ${
-                filter === key ? 'bg-[#5b5cff] shadow-md' : 'bg-white/10 hover:bg-white/20'
-              }`}
-            >
-              <span className={`text-[10px] font-bold tracking-widest uppercase [writing-mode:vertical-lr] ${
-                filter === key ? 'text-white' : 'text-white/60'
-              }`}>
-                {key}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 h-full overflow-y-auto space-y-1.5 no-scrollbar">
-          {visibleMessages.length === 0 ? (
-            <p className="text-[11px] text-white/40 pt-2">Say hello to the room…</p>
-          ) : (
-            visibleMessages.map((msg) => (
-              <p key={msg.id} className="text-[12px] leading-snug">
-                {msg.kind === 'join' ? (
-                  <span className="text-[#F5C518]">
-                    {msg.level != null && (
-                      <span className="mr-1 px-1 rounded bg-white/15 text-white text-[10px]">
-                        Lv.{msg.level}
-                      </span>
-                    )}
-                    <span
-                      role={msg.userId ? 'button' : undefined}
-                      onClick={() => {
-                        if (msg.userId) {
-                          navigate(msg.userId === user?._id ? '/profile' : `/user/${msg.userId}`);
-                        }
-                      }}
-                      className={msg.userId ? 'cursor-pointer hover:underline font-bold' : ''}
+                  {isSeated && (
+                    <button
+                      type="button"
+                      onClick={handleToggleMic}
+                      className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+                        isMySeatMuted
+                          ? 'bg-red-500/20 text-red-400 border border-red-500/40 opacity-70'
+                          : micOn
+                            ? 'bg-white/15 text-white'
+                            : 'bg-red-500/80 text-white'
+                      }`}
+                      aria-label={isMySeatMuted ? 'Mic Muted (Host Muted)' : micOn ? 'Mute' : 'Unmute'}
+                      title={isMySeatMuted ? 'Seat muted by host' : (micOn ? 'Mute Mic' : 'Unmute Mic')}
                     >
-                      {msg.nickname}
-                    </span>{' '}
-                    joined
-                  </span>
-                ) : msg.kind === 'win' ? (
-                  <span className="text-[#FFB020]">
-                    🎉 {msg.nickname} won {compactNumber(msg.amount ?? 0)}
-                  </span>
-                ) : (
-                  <span className="text-white/90">
-                    <span
-                      role={msg.userId ? 'button' : undefined}
-                      onClick={() => {
-                        if (msg.userId) {
-                          navigate(msg.userId === user?._id ? '/profile' : `/user/${msg.userId}`);
-                        }
-                      }}
-                      className={`text-[#9BB4FF] font-semibold ${msg.userId ? 'cursor-pointer hover:underline' : ''}`}
+                      {(isMySeatMuted || !micOn) ? (
+                        <PiMicrophoneSlashFill className="w-[18px] h-[18px] text-white" />
+                      ) : (
+                        <PiMicrophoneFill className="w-[18px] h-[18px] text-white" />
+                      )}
+                    </button>
+                  )}
+
+                  {isSeated && (
+                    <button
+                      type="button"
+                      onClick={handleToggleCamera}
+                      className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 ${
+                        cameraOn
+                          ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
+                          : 'bg-white/10 text-white/85 hover:bg-white/20'
+                      }`}
+                      aria-label={cameraOn ? 'Turn Camera Off' : 'Turn Camera On'}
+                      title={cameraOn ? 'Switch to Cover Photo' : 'Turn On Live Camera'}
                     >
-                      {msg.nickname}:{' '}
-                    </span>
-                    {msg.text}
-                  </span>
-                )}
-              </p>
-            ))
-          )}
-        </div>
-      </div>
+                      {cameraOn ? (
+                        <PiVideoCameraFill className="w-[18px] h-[18px]" />
+                      ) : (
+                        <PiVideoCameraSlashFill className="w-[18px] h-[18px]" />
+                      )}
+                    </button>
+                  )}
 
-      {/* ── Bottom bar, Chat & icons (#17.8) ────────────────────────── */}
-      <div className="shrink-0 flex items-center gap-2 px-3 py-2.5 safe-bottom border-t border-white/10 bg-[#150B2E]/95">
-        <MessageInput onSend={handleSendMessage} />
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isSeated && (
-            <button
-              onClick={handleToggleMic}
-              className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all ${
-                isMySeatMuted
-                  ? 'bg-red-500/20 text-red-400 border border-red-500/40 opacity-70'
-                  : micOn
-                    ? 'bg-white/10 text-white'
-                    : 'bg-red-500/80 text-white'
-              }`}
-              aria-label={isMySeatMuted ? 'Mic Muted (Host Muted)' : micOn ? 'Mute' : 'Unmute'}
-              title={isMySeatMuted ? 'Seat muted by host' : (micOn ? 'Mute Mic' : 'Unmute Mic')}
-            >
-              {(isMySeatMuted || !micOn) ? (
-                <PiMicrophoneSlashFill className="w-[18px] h-[18px] text-white" />
-              ) : (
-                <PiMicrophoneFill className="w-[18px] h-[18px] text-white" />
-              )}
-            </button>
-          )}
-          
-          <button
-            onClick={() => setToolsOpen(true)}
-            aria-label="Tools"
-            className="relative w-9 h-9 rounded-full bg-white/10 flex items-center justify-center"
-          >
-            <PiSlidersFill className="w-[18px] h-[18px] text-white" />
-            <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-status-live" />
-          </button>
+                  {isSeated && cameraOn && (
+                    <button
+                      type="button"
+                      onClick={() => switchCamera()}
+                      aria-label="Flip Camera"
+                      title="Flip Camera"
+                      className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white active:scale-95 transition"
+                    >
+                      <PiCameraRotateBold className="w-[18px] h-[18px]" />
+                    </button>
+                  )}
 
-          <button
-            onClick={() => setGiftPanelOpen(true)}
-            aria-label="Send Gift"
-            className="relative w-9 h-9 rounded-full bg-gradient-to-tr from-[#FF3B7F] to-[#FF6E9F] flex items-center justify-center shadow-lg shadow-pink-500/30 active:scale-95 transition-transform"
-          >
-            <Gift className="w-[18px] h-[18px] text-white" />
-          </button>
-        </div>
-      </div>
+                  {isSeated && cameraOn && (
+                    <button
+                      type="button"
+                      onClick={() => setShowBeauty(true)}
+                      aria-label="Face Beauty and AR Stickers"
+                      title="Face Beauty & AR Stickers"
+                      className={`relative w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition ${
+                        hasActiveBeauty
+                          ? 'bg-gradient-to-tr from-pink-500 to-purple-600 text-white shadow-md shadow-pink-500/35 border border-pink-300/50'
+                          : 'bg-white/10 hover:bg-white/20 text-white'
+                      }`}
+                    >
+                      <PiMagicWandFill className="w-[18px] h-[18px]" />
+                      {hasActiveBeauty && (
+                        <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-400" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {/* Right group: Seat Controls (host), Tools, PK, Game, Gift */}
+                <div className="flex items-center gap-2 shrink-0">
+                  {isHost && (
+                    <button
+                      type="button"
+                      onClick={handleToggleLockAllSeats}
+                      aria-label="Lock or unlock all seats"
+                      title={areSeatsLocked ? 'Unlock All Seats' : 'Lock All Seats'}
+                      className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition ${
+                        areSeatsLocked ? 'bg-amber-500/25 text-amber-300 border border-amber-400/40' : 'bg-white/10 text-white/80'
+                      }`}
+                    >
+                      <LockIcon className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setToolsOpen(true)}
+                    aria-label="Tools"
+                    title="Room Tools"
+                    className="relative w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center active:scale-95 transition"
+                  >
+                    <PiSquaresFourFill className="w-[18px] h-[18px] text-white" />
+                    <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-status-live" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPkOpen(true)}
+                    aria-label="PK Battle"
+                    title="PK Battle"
+                    className="h-9 px-2.5 rounded-full bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center shadow-md shadow-rose-500/25 active:scale-95 transition"
+                  >
+                    <span className="text-[11px] font-black italic tracking-tight text-white">PK</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setGamesSheetOpen(true)}
+                    aria-label="Party Games"
+                    title="Games"
+                    className="w-9 h-9 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-500 flex items-center justify-center shadow-md shadow-emerald-500/25 active:scale-95 transition"
+                  >
+                    <PiGameControllerFill className="w-[18px] h-[18px] text-white" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGiftInitialTab(undefined);
+                      setGiftPreselectId(undefined);
+                      setGiftPanelOpen(true);
+                    }}
+                    aria-label="Send Gift"
+                    title="Send Gift"
+                    className="w-9 h-9 rounded-full bg-gradient-to-tr from-[#FF3B7F] to-[#FF6E9F] flex items-center justify-center shadow-lg shadow-pink-500/30 active:scale-95 transition-transform"
+                  >
+                    <Gift className="w-[18px] h-[18px] text-white" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        }
+      />
 
       <HostToolsSheet
         isOpen={toolsOpen}
@@ -1339,21 +1568,95 @@ export const PartyRoom = ({
       />
       <PkTypesSheet isOpen={pkOpen} onClose={() => setPkOpen(false)} roomId={id} />
 
-      {/* Gift Panel Overlay */}
-      {giftPanelOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setGiftPanelOpen(false)} />
-          <div className="relative w-full max-w-md bg-[#1A1A1A] rounded-t-sheet max-h-[80vh] flex flex-col animate-slide-up pb-safe">
-             <div className="flex items-center justify-between px-4 h-14 shrink-0">
-                <h3 className="text-base font-bold text-white">Send Gift</h3>
-                <button onClick={() => setGiftPanelOpen(false)} aria-label="Close" className="text-white/60 p-1"><X className="w-5 h-5" /></button>
-             </div>
-             <div className="flex-1 overflow-y-auto">
-               <GiftPanel receiverId={room?.ownerId?._id ?? ''} onSend={handleSendGift} />
-             </div>
+      {/* Face-Only Beauty & AR Stickers Modal */}
+      <BeautyModal
+        isOpen={showBeauty}
+        onClose={() => setShowBeauty(false)}
+        smoothness={Math.round(beautySmoothness * 100)}
+        onSmoothnessChange={(val) => setBeautySmoothness(val / 100)}
+        whitening={Math.round(beautyWhitening * 100)}
+        onWhiteningChange={(val) => setBeautyWhitening(val / 100)}
+        activeSticker={activeSticker}
+        onStickerChange={setActiveSticker}
+        engineMode={beautyEngineMode}
+        onReset={() => {
+          resetBeauty();
+          applyBeautyOptions(0, 0, 'none');
+        }}
+      />
+
+      {/* Party Games Quick Sheet */}
+      {gamesSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px] animate-fade-in"
+          onClick={() => setGamesSheetOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-[#1F133D] border-t border-white/15 rounded-t-3xl p-5 pb-7 shadow-2xl text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <PiGameControllerFill className="w-5 h-5 text-emerald-400" />
+                <h3 className="text-base font-bold">Party Games</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGamesSheetOpen(false)}
+                aria-label="Close"
+                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white/70 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 mt-4">
+              {[
+                { label: 'Lucky Spin', path: '/lucky-spin', desc: 'Spin & Win Coins', color: 'from-amber-500 to-orange-600' },
+                { label: 'Aviator', path: '/game/aviator', desc: 'Fly & Cash Out', color: 'from-rose-500 to-pink-600' },
+                { label: 'Roulette', path: '/game/roulette', desc: 'Classic Table', color: 'from-emerald-500 to-teal-600' },
+                { label: 'All Games', path: '/games', desc: 'Open Games Hub', color: 'from-purple-500 to-indigo-600' },
+              ].map((g) => (
+                <button
+                  key={g.path}
+                  type="button"
+                  onClick={() => {
+                    setGamesSheetOpen(false);
+                    navigate(g.path);
+                  }}
+                  className="p-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-left active:scale-95 transition"
+                >
+                  <div className={`w-8 h-8 rounded-xl bg-gradient-to-br ${g.color} flex items-center justify-center mb-2 shadow`}>
+                    <PiGameControllerFill className="w-4 h-4 text-white" />
+                  </div>
+                  <p className="text-sm font-bold text-white">{g.label}</p>
+                  <p className="text-[11px] text-white/55">{g.desc}</p>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
+
+      {/* Gift Bottom Sheet */}
+      <GiftBottomSheet
+        isOpen={giftPanelOpen}
+        onClose={() => setGiftPanelOpen(false)}
+        receiverId={room?.ownerId?._id ?? ''}
+        recipient={
+          room?.ownerId
+            ? {
+                nickname: room.ownerId.nickname,
+                avatar: room.ownerId.avatar,
+                isHost: true,
+              }
+            : undefined
+        }
+        roomType="party"
+        roomId={id}
+        initialTab={giftInitialTab}
+        preselectGiftId={giftPreselectId}
+        onSend={handleSendGift}
+      />
 
       {/* Notifications overlay (5s auto-dismiss) */}
       <NotificationOverlay
@@ -1401,6 +1704,19 @@ export const PartyRoom = ({
         onSendMessage={(userId) => navigate(`/chat/${userId}`)}
         onSendGift={() => setGiftPanelOpen(true)}
         isHost={isHost}
+        isSeatMuted={Boolean(
+          selectedSeatedUser &&
+            room?.seats?.find((s) => s.index === selectedSeatedUser.seatIndex)?.isMuted
+        )}
+        onToggleMute={async (seatIndex, muted) => {
+          if (!id) return;
+          try {
+            await partyApi.muteSeat(id, seatIndex, muted);
+            showToast(muted ? `Muted Seat #${seatIndex}` : `Unmuted Seat #${seatIndex}`, 'info');
+          } catch {
+            showToast('Failed to update seat mute', 'error');
+          }
+        }}
         onKick={async (seatIndex, nickname) => {
           if (!id) return;
           const res = await optional(partyApi.kickSeat(id, seatIndex)).catch(() => null);
@@ -1408,6 +1724,42 @@ export const PartyRoom = ({
           else showToast(res?.error || 'Failed to kick member', 'error');
         }}
       />
+
+      <EmptySeatActionSheet
+        isOpen={Boolean(emptySeatAction)}
+        onClose={() => setEmptySeatAction(null)}
+        seatIndex={emptySeatAction?.seatIndex || 2}
+        isLocked={Boolean(emptySeatAction?.isLocked)}
+        roomId={id || ''}
+        socket={socket}
+        hostId={room?.ownerId?._id}
+        onToggleLock={async (seatIndex, locked) => {
+          if (!id) return;
+          try {
+            await partyApi.lockSeat(id, seatIndex, locked);
+            showToast(locked ? `Locked Seat #${seatIndex}` : `Unlocked Seat #${seatIndex}`, 'info');
+          } catch {
+            showToast('Failed to update seat lock', 'error');
+          }
+        }}
+        onInviteUser={(targetUserId, seatIndex) => {
+          if (socket && id) {
+            socket.emit('room:seat:invite', { roomId: id, targetUserId, seatIndex });
+            showToast(`Invitation sent for Seat #${seatIndex}`, 'success');
+          }
+        }}
+      />
+
+      {isHost && id && (
+        <MakeAWishModal
+          isOpen={wishModalOpen}
+          onClose={() => setWishModalOpen(false)}
+          roomType="party"
+          roomId={id}
+          currentWish={null}
+          onUpdated={() => {}}
+        />
+      )}
 
       <SeatInviteBanner
         invite={pendingSeatInvite}

@@ -1,0 +1,529 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
+import { PiXBold as X, PiHouseFill as HomeIcon, PiCaretRightBold as CaretRight } from 'react-icons/pi';
+import { giftsApi, type CatalogGiftItem, type GiftCategoryItem } from '../../api/gifts.api';
+import { useAuthStore } from '../../stores';
+import { DiamondIcon } from '../ui/CurrencyIcon';
+import { getMediaUrl } from '../../lib/media';
+import type { Gift } from '../../types';
+
+const isMediaUrl = (val?: string) => {
+  if (!val || typeof val !== 'string') return false;
+  const t = val.trim();
+  return (
+    t.startsWith('http://') ||
+    t.startsWith('https://') ||
+    t.startsWith('/') ||
+    t.startsWith('data:') ||
+    t.startsWith('blob:') ||
+    /\.(png|jpe?g|gif|webp|svg|bmp)(\?.*)?$/i.test(t)
+  );
+};
+
+export interface GiftRecipientInfo {
+  nickname?: string;
+  avatar?: string;
+  isHost?: boolean;
+}
+
+export interface GiftSendMeta {
+  idempotencyKey: string;
+  comboCount: number;
+  roomType?: 'live' | 'party' | 'pk' | 'other';
+  roomId?: string;
+  pkBattleId?: string;
+}
+
+interface GiftBottomSheetProps {
+  isOpen: boolean;
+  onClose: () => void;
+  receiverId: string;
+  recipient?: GiftRecipientInfo;
+  roomType?: 'live' | 'party' | 'pk' | 'other';
+  roomId?: string;
+  pkBattleId?: string;
+  initialTab?: string;
+  preselectGiftId?: string;
+  onSend: (gift: Gift, quantity: number, meta?: GiftSendMeta) => Promise<void> | void;
+}
+
+const DEFAULT_QUANTITIES = [1, 10, 55, 99];
+
+function makeIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `g_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const GiftBottomSheet = ({
+  isOpen,
+  onClose,
+  receiverId,
+  recipient,
+  roomType = 'live',
+  roomId,
+  pkBattleId,
+  initialTab,
+  preselectGiftId,
+  onSend,
+}: GiftBottomSheetProps) => {
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  const [categories, setCategories] = useState<GiftCategoryItem[]>([]);
+  const [gifts, setGifts] = useState<CatalogGiftItem[]>([]);
+  const [quantityPresets, setQuantityPresets] = useState<number[]>(DEFAULT_QUANTITIES);
+  const [maxComboBurst, setMaxComboBurst] = useState(50);
+  const [luckyEnabled, setLuckyEnabled] = useState(true);
+  const [loadingGifts, setLoadingGifts] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<string>(initialTab || 'gift');
+  const [selected, setSelected] = useState<CatalogGiftItem | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+
+  // Combo burst state
+  const [comboCount, setComboCount] = useState(0);
+  const comboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSendTsRef = useRef(0);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setError('');
+      setComboCount(0);
+      if (comboTimerRef.current) clearTimeout(comboTimerRef.current);
+      return;
+    }
+
+    if (initialTab) setActiveTab(initialTab);
+
+    setLoadingGifts(true);
+    giftsApi
+      .getCatalog()
+      .then(({ data }) => {
+        if (data.success && data.data) {
+          const catData = data.data;
+          setCategories(catData.categories || []);
+          setGifts(catData.gifts || []);
+          if (catData.quantityPresets?.length) setQuantityPresets(catData.quantityPresets);
+          if (catData.maxComboBurst) setMaxComboBurst(catData.maxComboBurst);
+          setLuckyEnabled(catData.luckyEnabled !== false);
+        }
+      })
+      .catch(() => {
+        // Fallback to legacy /gifts endpoint if catalog fails
+        giftsApi.list().then(({ data }) => {
+          if (data.success) setGifts(data.data || []);
+        }).catch(() => {});
+      })
+      .finally(() => setLoadingGifts(false));
+  }, [isOpen, initialTab]);
+
+  // Preselect gift when requested (e.g. from Wish widget)
+  useEffect(() => {
+    if (!isOpen || !preselectGiftId || gifts.length === 0) return;
+    const match = gifts.find((g) => g._id === preselectGiftId || g.giftId === preselectGiftId);
+    if (match) {
+      setSelected(match);
+      if (match.isLucky) {
+        const luckyCat = categories.find((c) => c.isLuckyCategory);
+        if (luckyCat) setActiveTab(luckyCat.slug);
+      }
+    }
+  }, [isOpen, preselectGiftId, gifts, categories]);
+
+  const tabs = useMemo(() => {
+    const list: Array<{ slug: string; name: string; bannerText?: string; isLucky?: boolean }> = [
+      { slug: 'new', name: 'New', bannerText: 'Freshly added gifts' },
+    ];
+    for (const c of categories) {
+      list.push({
+        slug: c.slug,
+        name: c.name,
+        bannerText: c.bannerText,
+        isLucky: c.isLuckyCategory,
+      });
+    }
+    if (categories.length === 0) {
+      list.push({ slug: 'gift', name: 'Gift' });
+    }
+    return list;
+  }, [categories]);
+
+  const visibleGifts = useMemo(() => {
+    const now = Date.now();
+    if (activeTab === 'new') {
+      return gifts.filter((g) => {
+        if (!g.isNew) return false;
+        if (g.newUntil && new Date(g.newUntil).getTime() < now) return false;
+        return true;
+      });
+    }
+
+    const activeCat = categories.find((c) => c.slug === activeTab);
+    if (activeCat?.isLuckyCategory) {
+      return gifts.filter((g) => Boolean(g.isLucky));
+    }
+
+    if (activeCat) {
+      // Strictly exclude Lucky gifts from normal tabs
+      return gifts.filter((g) => {
+        if (g.isLucky) return false;
+        const gCatId = typeof g.categoryId === 'object' ? g.categoryId?._id : g.categoryId;
+        if (gCatId) return gCatId === activeCat._id;
+        return activeCat.slug === 'gift';
+      });
+    }
+
+    return gifts.filter((g) => !g.isLucky);
+  }, [gifts, categories, activeTab]);
+
+  // Auto-select first visible gift when switching tab if current selection isn't in tab
+  useEffect(() => {
+    if (visibleGifts.length > 0 && (!selected || !visibleGifts.some((g) => g._id === selected._id))) {
+      setSelected(visibleGifts[0]);
+      setComboCount(0);
+    }
+  }, [visibleGifts, selected]);
+
+  const diamonds = user?.diamonds ?? 0;
+  const totalCost = selected ? selected.priceDiamonds * quantity : 0;
+  const canAfford = selected ? diamonds >= totalCost : false;
+  const isLuckyKillSwitched = Boolean(selected?.isLucky && !luckyEnabled);
+  const canSend =
+    !!receiverId &&
+    !!selected &&
+    selected.isActive !== false &&
+    !isLuckyKillSwitched &&
+    canAfford &&
+    !sending;
+
+  const activeTabMeta = tabs.find((t) => t.slug === activeTab);
+  const bannerMessage = selected?.isLucky
+    ? `[${selected.name}] Random coin payback! · ${activeTabMeta?.bannerText || 'RTP: 96%'}`
+    : activeTabMeta?.bannerText || 'Send a gift to light up the room!';
+
+  // Wealth XP progress bar
+  const wealthLevel = user?.wealthLevel || 1;
+  const wealthExp = user?.wealthExp || 0;
+  const nextLevelXp = Math.max(1000, Math.round(1000 * Math.pow(wealthLevel, 2.2)));
+  const xpPercent = Math.min(100, Math.max(4, Math.round((wealthExp % nextLevelXp) / nextLevelXp * 100)));
+
+  const triggerSend = async (isComboTap: boolean) => {
+    if (!selected || !canSend) return;
+    const now = Date.now();
+    if (now - lastSendTsRef.current < 180) return; // 180ms debounce
+    lastSendTsRef.current = now;
+
+    if (isComboTap && comboCount >= maxComboBurst) {
+      setError(`Max combo burst (${maxComboBurst}) reached — tap again to start new burst`);
+      setComboCount(0);
+      return;
+    }
+
+    const nextCombo = isComboTap ? comboCount + 1 : 1;
+    setSending(true);
+    setError('');
+    try {
+      await onSend(selected, quantity, {
+        idempotencyKey: makeIdempotencyKey(),
+        comboCount: nextCombo,
+        roomType,
+        roomId,
+        pkBattleId,
+      });
+      if (isComboTap && selected.comboEnabled !== false) {
+        setComboCount(nextCombo);
+        if (comboTimerRef.current) clearTimeout(comboTimerRef.current);
+        comboTimerRef.current = setTimeout(() => setComboCount(0), 3000);
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.error || err?.message || 'Failed to send gift');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const recipientInitial = (recipient?.nickname || 'H').charAt(0).toUpperCase();
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-[75] flex items-end justify-center pointer-events-auto">
+          {/* Light dim with no blur so Live / PK / Party view stays sharp */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/30"
+            onClick={onClose}
+          />
+
+          {/* Half-page dark bottom sheet */}
+          <motion.div
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 200 }}
+            dragElastic={0.15}
+            onDragEnd={(_e, info) => {
+              if (info.offset.y > 90 || info.velocity.y > 450) {
+                onClose();
+              }
+            }}
+            className="relative w-full max-w-md h-[56dvh] max-h-[60vh] min-h-[340px] bg-[#12131A]/96 backdrop-blur-xl rounded-t-[24px] border-t border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden text-white safe-bottom"
+          >
+            {/* Drag handle + Top Banner */}
+            <div className="shrink-0 pt-1.5 pb-1 px-3 bg-gradient-to-r from-[#231942]/80 via-[#1b1b2f]/80 to-[#231942]/80 border-b border-white/10">
+              <div className="w-9 h-1 rounded-full bg-white/25 mx-auto mb-1.5" />
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] text-amber-200/90 truncate flex-1">{bannerMessage}</p>
+                <div className="flex items-center gap-2 shrink-0">
+                  {recipient && (
+                    <div className="flex items-center gap-1.5 bg-white/5 rounded-full pr-2 pl-0.5 py-0.5">
+                      <div className="relative w-5 h-5 rounded-full overflow-hidden bg-white/10 flex items-center justify-center text-[10px] font-bold">
+                        {recipient.avatar ? (
+                          <img
+                            src={getMediaUrl(recipient.avatar)}
+                            alt={recipient.nickname || 'Host'}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          recipientInitial
+                        )}
+                        {recipient.isHost && (
+                          <HomeIcon className="w-2 h-2 text-[#6C63FF] absolute bottom-0 right-0" />
+                        )}
+                      </div>
+                      <span className="text-[10px] text-white/80 max-w-[72px] truncate">
+                        {recipient.nickname || 'Host'}
+                      </span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Category Tabs */}
+            <div className="shrink-0 flex items-center gap-1 px-3 py-1.5 border-b border-white/10 overflow-x-auto no-scrollbar">
+              {tabs.map((tab) => {
+                const isActive = activeTab === tab.slug;
+                return (
+                  <button
+                    key={tab.slug}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.slug);
+                      setComboCount(0);
+                    }}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                      isActive
+                        ? tab.isLucky
+                          ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-sm'
+                          : 'bg-white/15 text-white font-bold'
+                        : 'text-white/55 hover:text-white/85'
+                    }`}
+                  >
+                    {tab.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Level / XP bar */}
+            <div className="shrink-0 px-3 py-1.5 flex items-center gap-2 border-b border-white/5 bg-white/[0.02]">
+              <span className="px-1.5 py-0.5 rounded bg-gradient-to-r from-rose-500 to-pink-500 text-[10px] font-black text-white shrink-0">
+                Lv.{wealthLevel}
+              </span>
+              <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-pink-500 to-violet-500 transition-all duration-300"
+                  style={{ width: `${xpPercent}%` }}
+                />
+              </div>
+              <span className="text-[10px] text-white/50 tabular-nums shrink-0">{xpPercent}%</span>
+            </div>
+
+            {/* Scrollable 4-column gift grid */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2">
+              {loadingGifts && gifts.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-white/50">
+                  Loading gifts...
+                </div>
+              ) : visibleGifts.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-white/45">
+                  No gifts in this category yet
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-2">
+                  {visibleGifts.map((gift) => {
+                    const isSelected = selected?._id === gift._id;
+                    const disabled = gift.isActive === false || (gift.isLucky && !luckyEnabled);
+                    return (
+                      <button
+                        key={gift._id}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => {
+                          setSelected(gift);
+                          setError('');
+                          setComboCount(0);
+                        }}
+                        className={`relative flex flex-col items-center gap-1 p-2 rounded-xl transition-all disabled:opacity-40 ${
+                          isSelected
+                            ? 'bg-white/[0.14] border border-[#6C63FF] ring-1 ring-[#6C63FF]/60 shadow-[0_0_12px_rgba(108,99,255,0.28)]'
+                            : 'bg-white/[0.04] hover:bg-white/[0.08] border border-transparent'
+                        }`}
+                      >
+                        {/* Top-right badge */}
+                        {(gift.isHot || gift.isNew || gift.isLucky) && (
+                          <span
+                            className={`absolute top-1 right-1 px-1 py-0.2 rounded text-[8px] font-black uppercase leading-tight ${
+                              gift.isHot
+                                ? 'bg-rose-500 text-white'
+                                : gift.isNew
+                                ? 'bg-cyan-400 text-black'
+                                : 'bg-amber-400 text-black'
+                            }`}
+                          >
+                            {gift.isHot ? 'Hot' : gift.isNew ? 'New' : 'Lucky'}
+                          </span>
+                        )}
+
+                        <span className="w-10 h-10 flex items-center justify-center text-2xl">
+                          {isMediaUrl(gift.icon) ? (
+                            <img
+                              src={getMediaUrl(gift.icon)}
+                              alt={gift.name}
+                              loading="lazy"
+                              className="w-9 h-9 object-contain"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            gift.icon || '🎁'
+                          )}
+                        </span>
+                        <span className="text-[11px] font-medium text-white/90 truncate w-full text-center">
+                          {gift.name}
+                        </span>
+                        <span className="text-[10px] text-cyan-400 font-semibold inline-flex items-center gap-0.5 tabular-nums">
+                          <DiamondIcon className="w-3 h-3 text-cyan-400" />
+                          {gift.priceDiamonds.toLocaleString()}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Inline status / warning strip */}
+            {(!receiverId || isLuckyKillSwitched || (selected && !canAfford) || error) && (
+              <div className="shrink-0 px-3 py-1 bg-black/50 flex items-center justify-center gap-2">
+                {!receiverId ? (
+                  <p className="text-[11px] text-yellow-400">Host unavailable — cannot send gifts</p>
+                ) : isLuckyKillSwitched ? (
+                  <p className="text-[11px] text-amber-400">Lucky gifts are temporarily paused</p>
+                ) : selected && !canAfford ? (
+                  <>
+                    <p className="text-[11px] text-red-400">Insufficient diamonds</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        navigate('/recharge');
+                      }}
+                      className="px-2 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-bold"
+                    >
+                      Recharge
+                    </button>
+                  </>
+                ) : error ? (
+                  <p className="text-[11px] text-red-400 truncate">{error}</p>
+                ) : null}
+              </div>
+            )}
+
+            {/* Docked bottom bar: Balance + Quantity pills + Round Combo Button */}
+            <div className="shrink-0 px-3 py-2 border-t border-white/10 bg-[#0D0E14]/95 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate('/recharge');
+                }}
+                className="flex items-center gap-1 min-w-0 hover:opacity-80"
+                title="Recharge diamonds"
+              >
+                <DiamondIcon className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span className="text-xs font-bold text-white tabular-nums truncate">
+                  {diamonds.toLocaleString()}
+                </span>
+                <CaretRight className="w-3 h-3 text-white/50 shrink-0" />
+              </button>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center bg-white/[0.08] rounded-full p-0.5 border border-white/10">
+                  {quantityPresets.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => {
+                        setQuantity(q);
+                        setComboCount(0);
+                      }}
+                      className={`px-2 py-1 text-[11px] rounded-full transition-colors ${
+                        quantity === q
+                          ? 'bg-white/20 text-white font-bold'
+                          : 'text-white/60 hover:text-white/85'
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Round Glowing Combo Button (Pic 1) — sends immediately */}
+                <div className="relative">
+                  {comboCount > 0 && (
+                    <motion.span
+                      key={comboCount}
+                      initial={{ scale: 1.4, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      className="absolute -top-4 left-1/2 -translate-x-1/2 text-xs font-black text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] pointer-events-none"
+                    >
+                      x{comboCount}
+                    </motion.span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!canSend}
+                    onClick={() => triggerSend(selected?.comboEnabled !== false)}
+                    className="w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 via-pink-500 to-purple-600 p-[2px] shadow-[0_0_16px_rgba(236,72,153,0.55)] disabled:opacity-40 active:scale-90 transition-transform"
+                  >
+                    <span className="w-full h-full rounded-full bg-gradient-to-b from-pink-500 to-purple-700 flex flex-col items-center justify-center text-[10px] font-black leading-tight text-white">
+                      {sending ? '...' : 'Combo'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+};

@@ -38,11 +38,11 @@ import {
   PiInfoFill as InfoIcon,
 } from 'react-icons/pi';
 import { useAuthStore, useSocketStore, useAppUpdateStore } from '../stores';
-import { Avatar, EditProfileSheet, ProfileStatsRow, UserNameplate, LiveLevelPill, WealthLevelPill, VipCapsule, LevelDetailSheet, HostBadge, EquippedBadge, SellerBadge, RoleTags } from '../components/user';
+import { Avatar, EditProfileSheet, ProfileStatsRow, UserNameplate, LiveLevelPill, WealthLevelPill, VipCapsule, LevelDetailSheet, HostBadge, EquippedBadge, SellerBadge, RoleTags, AccountSwitcherSheet, FansContributionBanner } from '../components/user';
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import { ImageLightboxModal } from '../components/ui';
 import { ContactUsModal } from '../components/contact/ContactUsModal';
-import { usersApi, notificationApi, agentApi } from '../api';
+import { usersApi, notificationApi, agentApi, agencyApi } from '../api';
 import { countryLabel } from '../lib/countries';
 import { getMediaUrl, getOriginalMediaUrl } from '../lib/media';
 import { calculateWealthLevel, calculateLiveLevel } from '../lib/userLevels';
@@ -61,25 +61,37 @@ const QUICK_ACTIONS = [
 ];
 
 /** Requirement #22H — the Agent & Agency section. */
-const getAgentActions = (isAgent: boolean, pendingRequestsCount: number = 0) => [
-  { to: '/agency', label: 'Agency', Icon: PiBuildingsFill, tint: 'bg-[#E8F4FF] text-[#2563EB]' },
-  { to: isAgent ? '/agent' : '/my-agency', label: 'My Agency', Icon: UserCog, tint: 'bg-[#F3EDFF] text-[#8B5CF6]' },
-  { to: '/transfer', label: 'Diamond Transfer', Icon: DiamondIcon, tint: 'bg-[#E0F2FE] text-[#0284C7]' },
-  ...(isAgent
-    ? [
-        {
-          to: '/agent/requests',
-          label: 'Recharge / Withdraw',
-          Icon: PiArrowsLeftRightFill,
-          tint: 'bg-[#FFEFE8] text-[#FF5A1F]',
-          badge: pendingRequestsCount,
-        },
-        { to: '/agent/invite-hosts', label: 'Add Host', Icon: UserPlus, tint: 'bg-[#E6FAF6] text-[#00BFA5]' },
-      ]
-    : [
-        { to: '/agency', label: 'Join Agency', Icon: PiBuildingsFill, tint: 'bg-[#E6FAF6] text-[#00BFA5]' },
-      ]),
-];
+const getAgentActions = (
+  isAgent: boolean,
+  hasJoinedAgency: boolean,
+  pendingRequestsCount: number = 0
+) => {
+  const base = [
+    { to: '/agency', label: 'Agency', Icon: PiBuildingsFill, tint: 'bg-[#E8F4FF] text-[#2563EB]' },
+  ];
+
+  if (!hasJoinedAgency) {
+    return base;
+  }
+
+  return [
+    ...base,
+    { to: isAgent ? '/agent' : '/my-agency', label: 'My Agency', Icon: UserCog, tint: 'bg-[#F3EDFF] text-[#8B5CF6]' },
+    { to: '/transfer', label: 'Diamond Transfer', Icon: DiamondIcon, tint: 'bg-[#E0F2FE] text-[#0284C7]' },
+    ...(isAgent
+      ? [
+          {
+            to: '/agent/requests',
+            label: 'Recharge / Withdraw',
+            Icon: PiArrowsLeftRightFill,
+            tint: 'bg-[#FFEFE8] text-[#FF5A1F]',
+            badge: pendingRequestsCount,
+          },
+          { to: '/agent/invite-hosts', label: 'Add Host', Icon: UserPlus, tint: 'bg-[#E6FAF6] text-[#00BFA5]' },
+        ]
+      : []),
+  ];
+};
 
 const getBalanceFontSize = (len: number) => {
   if (len >= 16) return 'text-xs sm:text-sm leading-tight';
@@ -91,10 +103,11 @@ const getBalanceFontSize = (len: number) => {
 
 export const Profile = () => {
   const navigate = useNavigate();
-  const { user, logout, isAuthenticated, updateUser, fetchProfile } = useAuthStore();
+  const { user, logout, isAuthenticated, updateUser, fetchProfile, savedAccounts } = useAuthStore();
 
   const [showContact, setShowContact] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [showAccountSwitcher, setShowAccountSwitcher] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
   const [stats, setStats] = useState<ProfileStats | null>(null);
@@ -103,6 +116,7 @@ export const Profile = () => {
   const [levelSheetTab, setLevelSheetTab] = useState<'wealth' | 'live'>('wealth');
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
+  const [agencyJoined, setAgencyJoined] = useState<boolean>(Boolean(user?.agencyId));
   const [previewImage, setPreviewImage] = useState<{
     url: string;
     title: string;
@@ -126,6 +140,26 @@ export const Profile = () => {
     if (!isAuthenticated) return;
     fetchProfile().catch(() => {});
   }, [isAuthenticated, fetchProfile]);
+
+  // Check whether user has joined or owns an agency
+  useEffect(() => {
+    setAgencyJoined(Boolean(user?.agencyId));
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    agencyApi
+      .getMyAgency()
+      .then(({ data }) => {
+        if (!cancelled) {
+          setAgencyJoined(Boolean(data?.success && data?.data));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, user?._id, user?.agencyId]);
+
+  const hasJoinedAgency = Boolean(agencyJoined || user?.agencyId);
 
   // Sync notification unread count
   useEffect(() => {
@@ -229,9 +263,9 @@ export const Profile = () => {
   }
 
   const wealthPoints = Math.max(0, (user as any).wealthExp || 0);
-  const liveTimeMinutes = (user as any).liveStreamMinutes || Math.floor(((user as any).liveStreamSeconds || 0) / 60);
-  const wealthInfo = calculateWealthLevel(wealthPoints, (user as any).wealthLevel || user.level);
-  const liveInfo = calculateLiveLevel(liveTimeMinutes, (user as any).liveLevel || user.level);
+  const livePoints = Math.max(0, (user as any).liveExp || 0);
+  const wealthInfo = calculateWealthLevel(wealthPoints);
+  const liveInfo = calculateLiveLevel(livePoints);
 
   const copyUid = async () => {
     try {
@@ -465,6 +499,11 @@ export const Profile = () => {
         <ProfileStatsRow userId={user._id} stats={stats} loading={statsLoading} />
       </div>
 
+      {/* ── Fans Contribution Ranking Banner ────────────────────── */}
+      <div className="px-4 pt-3">
+        <FansContributionBanner userId={user._id} />
+      </div>
+
       {/* ── Balances (Diamonds for Top-Up / Games, Coins for Income / Earned) ───────────────────────────────────────────── */}
       {(() => {
         const diamondsStr = (user.diamonds ?? 0).toLocaleString();
@@ -541,7 +580,7 @@ export const Profile = () => {
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <h2 className="font-bold text-ink">Agent</h2>
-            {pendingRequestsCount > 0 && (
+            {hasJoinedAgency && pendingRequestsCount > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-[#FF2D55] text-white text-[10px] font-black animate-pulse shadow-2xs">
                 {pendingRequestsCount} Pending
               </span>
@@ -556,7 +595,7 @@ export const Profile = () => {
         </div>
 
         <div className="grid grid-cols-4 gap-y-4">
-          {getAgentActions(isAgent, pendingRequestsCount).map(({ to, label, Icon, tint, badge }) => (
+          {getAgentActions(isAgent, hasJoinedAgency, pendingRequestsCount).map(({ to, label, Icon, tint, badge }: any) => (
             <button
               key={to + label}
               onClick={() => navigate(to)}
@@ -577,20 +616,22 @@ export const Profile = () => {
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 mt-3">
-          <button
-            onClick={() => navigate('/agency?filter=popular')}
-            className="h-11 rounded-xl bg-surface-soft text-sm font-medium text-ink-soft hover:bg-surface-sunken active:scale-[0.98] transition-all flex items-center justify-center"
-          >
-            Agency Ranking
-          </button>
-          <button
-            onClick={() => navigate('/rankings?board=agent_count')}
-            className="h-11 rounded-xl bg-surface-soft text-sm font-medium text-ink-soft hover:bg-surface-sunken active:scale-[0.98] transition-all flex items-center justify-center"
-          >
-            Agent Ranking
-          </button>
-        </div>
+        {hasJoinedAgency && (
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <button
+              onClick={() => navigate('/agency?filter=popular')}
+              className="h-11 rounded-xl bg-surface-soft text-sm font-medium text-ink-soft hover:bg-surface-sunken active:scale-[0.98] transition-all flex items-center justify-center"
+            >
+              Agency Ranking
+            </button>
+            <button
+              onClick={() => navigate('/rankings?board=agent_count')}
+              className="h-11 rounded-xl bg-surface-soft text-sm font-medium text-ink-soft hover:bg-surface-sunken active:scale-[0.98] transition-all flex items-center justify-center"
+            >
+              Agent Ranking
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ── Centers ────────────────────────────────────────────── */}
@@ -695,6 +736,19 @@ export const Profile = () => {
 
       <div className="mx-4 mt-3 mb-6 list-group">
         <button
+          onClick={() => setShowAccountSwitcher(true)}
+          className="list-row w-full font-semibold"
+        >
+          <PiArrowsLeftRightFill className="w-5 h-5 text-indigo-600" />
+          <span className="flex-1 text-left text-ink">Switch Account</span>
+          {savedAccounts.length > 1 && (
+            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 text-[11px] font-bold mr-1">
+              {savedAccounts.length} Accounts
+            </span>
+          )}
+          <ChevronRight className="w-4 h-4 text-ink-muted" />
+        </button>
+        <button
           onClick={() => {
             navigate('/login', { replace: true });
             logout();
@@ -708,15 +762,15 @@ export const Profile = () => {
 
       {showContact && <ContactUsModal onClose={() => setShowContact(false)} />}
       <EditProfileSheet isOpen={editing} onClose={() => setEditing(false)} />
+      <AccountSwitcherSheet isOpen={showAccountSwitcher} onClose={() => setShowAccountSwitcher(false)} />
       <LevelDetailSheet
         isOpen={showLevelSheet}
         onClose={() => setShowLevelSheet(false)}
         defaultTab={levelSheetTab}
-        userDiamonds={wealthPoints}
-        userCoins={user.coins}
-        userLiveTimeMinutes={liveTimeMinutes}
-        userWealthLevel={(user as any).wealthLevel || user.level}
-        userLiveLevel={(user as any).liveLevel || 1}
+        userWealthExp={wealthPoints}
+        userLiveExp={livePoints}
+        userWealthLevel={wealthInfo.level}
+        userLiveLevel={liveInfo.level}
         userLevel={user.level}
       />
 

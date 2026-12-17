@@ -1,4 +1,4 @@
-import { Schema, model, Document } from 'mongoose';
+import { Schema, model, Document, Types } from 'mongoose';
 
 export interface IGiftDocument extends Document {
   giftId: string;
@@ -14,6 +14,14 @@ export interface IGiftDocument extends Document {
    */
   animationTier: 'corner' | 'medium' | 'fullscreen';
   soundUrl?: string;
+  categoryId?: Types.ObjectId | null;
+  isLucky?: boolean;
+  isNewGift?: boolean;
+  newUntil?: Date | null;
+  isHot?: boolean;
+  tags?: string[];
+  comboEnabled?: boolean;
+  deletedAt?: Date | null;
   isActive: boolean;
   order: number;
   createdAt: Date;
@@ -34,6 +42,14 @@ const giftSchema = new Schema<IGiftDocument>(
       default: 'corner',
     },
     soundUrl: { type: String },
+    categoryId: { type: Schema.Types.ObjectId, ref: 'GiftCategory', default: null, index: true },
+    isLucky: { type: Boolean, default: false, index: true },
+    isNewGift: { type: Boolean, default: false },
+    newUntil: { type: Date, default: null },
+    isHot: { type: Boolean, default: false },
+    tags: { type: [String], default: [] },
+    comboEnabled: { type: Boolean, default: true },
+    deletedAt: { type: Date, default: null },
     isActive: { type: Boolean, default: true },
     order: { type: Number, default: 0 },
   },
@@ -41,5 +57,8 @@ const giftSchema = new Schema<IGiftDocument>(
 );
 
 giftSchema.index({ isActive: 1, order: 1 });
+giftSchema.index({ categoryId: 1, isActive: 1, order: 1 });
+giftSchema.index({ isLucky: 1, isActive: 1 });
+giftSchema.index({ isNewGift: 1, newUntil: 1 });
 
 export const Gift = model<IGiftDocument>('Gift', giftSchema);

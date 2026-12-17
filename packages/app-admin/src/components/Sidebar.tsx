@@ -32,6 +32,7 @@ import {
   Activity,
   ShieldCheck,
   Coins,
+  Tag,
 } from 'lucide-react';
 import { useAdminAuth } from '../stores/adminAuth';
 
@@ -49,6 +50,7 @@ export interface NavItem {
   icon: any;
   label: string;
   permission: string;
+  anyPermissions?: string[];
   end?: boolean;
   badgeKey?: keyof SidebarCounts;
 }
@@ -95,6 +97,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/agent-orders', icon: ShoppingBag, label: 'Agent Orders', permission: 'agent_orders' },
       { to: '/payment-info', icon: CreditCard, label: 'Payment Info', permission: 'payment_info' },
       { to: '/payment-config', icon: Settings, label: 'Payment Config', permission: 'payment_config' },
+      { to: '/gift-categories', icon: Tag, label: 'Gift Categories', permission: 'giftCategories.manage', anyPermissions: ['giftCategories.manage', 'gifts'] },
+      { to: '/gifts', icon: Gift, label: 'Gifts', permission: 'gifts.manage', anyPermissions: ['gifts.manage', 'gifts'] },
+      { to: '/lucky-config', icon: Sparkles, label: 'Lucky & Split Config', permission: 'luckyConfig.manage', anyPermissions: ['luckyConfig.manage', 'gifts'] },
     ],
   },
   {
@@ -102,7 +107,6 @@ export const NAV_SECTIONS: NavSection[] = [
     title: 'Content & Engagement',
     items: [
       { to: '/streams', icon: Radio, label: 'Live Streams', permission: 'streams' },
-      { to: '/gifts', icon: Gift, label: 'Gifts', permission: 'gifts' },
       { to: '/badges', icon: Sparkles, label: 'Badge Store', permission: 'badges' },
       { to: '/reward-config', icon: Award, label: 'Daily Rewards', permission: 'rewards' },
       { to: '/official-notifications', icon: Megaphone, label: 'Broadcasts', permission: 'official_notifications' },
@@ -189,6 +193,7 @@ export const Sidebar = ({
       items: sec.items.filter((item) => {
         const permitted =
           hasPermission(item.permission) ||
+          (item.anyPermissions ? item.anyPermissions.some((p) => hasPermission(p)) : false) ||
           (item.permission === 'users' && hasPermission('users.view'));
         if (!permitted) return false;
         if (!q) return true;

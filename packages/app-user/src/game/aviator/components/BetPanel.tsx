@@ -78,9 +78,6 @@ export const SingleBetControl: React.FC<SingleBetControlProps> = ({
       setPlacing(false);
       if (res?.success && res?.betId) {
         onBetPlaced(res.betId, betAmount);
-        if (typeof res?.balance === 'number') {
-          useAuthStore.getState().updateUser({ diamonds: res.balance });
-        }
       }
     });
   };

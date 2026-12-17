@@ -19,6 +19,7 @@ export { Notifications } from './Notifications';
 export { Discover } from './Discover';
 export { PublicProfile } from './PublicProfile';
 export { FollowersList } from './FollowersList';
+export { ContributionList } from './ContributionList';
 export { Chats } from './Chats';
 export { ChatThread } from './ChatThread';
 export { AviatorGame } from './AviatorGame';

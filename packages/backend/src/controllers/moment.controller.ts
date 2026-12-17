@@ -4,21 +4,22 @@ import { sendSuccess, sendPaginated, sendError } from '../utils/response';
 import { getIO } from '../socket';
 import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
 
-const USER_FIELDS = 'uid nickname avatar level wealthLevel liveLevel wealthExp liveStreamSeconds liveStreamMinutes exp sellerType verification diamonds coins noble isVip equippedBadge equippedFrame hostBadge hasPurchasedDiamonds equipped role';
+const USER_FIELDS = 'uid nickname avatar level wealthLevel liveLevel wealthExp liveExp liveStreamSeconds liveStreamMinutes exp sellerType verification diamonds coins noble isVip equippedBadge equippedFrame hostBadge hasPurchasedDiamonds equipped role';
 
 const decorateUser = (plain: any) => {
   if (!plain) return plain;
   const raw = typeof plain.toObject === 'function' ? plain.toObject() : { ...plain };
-  const diamonds = Math.max(0, raw?.diamonds ?? 0);
-  const coins = Math.max(0, raw?.coins ?? 0);
   const wealthExp = Math.max(0, raw?.wealthExp || 0);
-  const wealthLevel = raw?.wealthLevel && raw.wealthLevel > 1 ? raw.wealthLevel : calculateWealthLevel(wealthExp, raw?.level).level;
+  const wealthLevel = calculateWealthLevel(wealthExp).level;
   const liveStreamSeconds = raw?.liveStreamSeconds || 0;
   const liveStreamMinutes = raw?.liveStreamMinutes || Math.floor(liveStreamSeconds / 60);
-  const liveLevel = raw?.liveLevel && raw.liveLevel > 1 ? raw.liveLevel : calculateLiveLevel(liveStreamMinutes, raw?.level).level;
-  const level = raw?.level && raw.level > 1 ? raw.level : Math.max(wealthLevel, liveLevel, 1);
+  const liveExp = Math.max(0, raw?.liveExp || 0);
+  const liveLevel = calculateLiveLevel(liveExp).level;
+  const level = Math.max(wealthLevel, liveLevel, 1);
   return {
     ...raw,
+    wealthExp,
+    liveExp,
     wealthLevel,
     liveLevel,
     liveStreamSeconds,

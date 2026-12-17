@@ -59,6 +59,8 @@ export interface LiveRoomProps {
   onFollowToggle: () => void;
   onChatSend: (message: string) => void;
   onOpenGift: () => void;
+  onOpenGiftWithPreselect?: (tabSlug?: string, preselectGiftId?: string) => void;
+  socket?: any;
   onReport: () => void;
   onHostClick?: (host: UserPublic) => void;
   likeCount: number;
@@ -91,7 +93,11 @@ export interface LiveRoomProps {
   filterCss?: string;
   activeFilterId?: string;
   onSelectFilter?: (id: string) => void;
-  onApplyBeautyEffect?: (smoothness: number, whitening: number) => void;
+  onApplyBeautyEffect?: (
+    smoothness: number,
+    whitening: number,
+    sticker?: import('../../stores/beautyStore').ARStickerId
+  ) => void;
   stickerState?: {
     stickers: import('../../hooks/useStickers').PlacedSticker[];
     selectedId: string | null;

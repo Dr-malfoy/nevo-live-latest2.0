@@ -12,9 +12,12 @@ import { matchService } from './services/match.service';
 import { startRankingEngine } from './services/ranking.service';
 import { agencyService } from './services/agency.service';
 import { startHostBonusWorker } from './services/hostBonus.service';
+import { ensureGiftEconomySeeded } from './services/giftMigration.service';
+import { roomFeedService } from './services/roomFeed.service';
 
 const start = async (): Promise<void> => {
   await connectDB();
+  ensureGiftEconomySeeded().catch((e) => console.error('Gift economy seed warning:', e));
   await verifyCloudinary();
 
   const httpServer = http.createServer(app);
@@ -45,6 +48,11 @@ const start = async (): Promise<void> => {
   // Start the Aviator crash-game engine
   aviatorService.start().catch((e) => console.error('Aviator engine start failed:', e));
 
+  // Periodic check for Host 1H+ "On Fire" live milestones
+  setInterval(() => {
+    roomFeedService.scanActiveHostsForMilestones().catch(() => {});
+  }, 60_000);
+
   httpServer.listen(env.port, () => {
     console.log(`\n🚀 Bogolive API running on port ${env.port}`);
     console.log(`   Environment: ${env.nodeEnv}`);
@@ -55,6 +63,7 @@ const start = async (): Promise<void> => {
 const shutdown = (signal: string) => {
   console.log(`\n${signal} received — shutting down game engines...`);
   rouletteService.stop();
+  aviatorService.stop();
   process.exit(0);
 };
 

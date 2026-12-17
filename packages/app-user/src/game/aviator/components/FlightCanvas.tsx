@@ -407,6 +407,7 @@ export const FlightCanvas: React.FC<{ state: AviatorState | null }> = ({ state }
   const rayAngleRef = useRef(0);
   const propAngleRef = useRef(0);
   const flightStartTimeRef = useRef(Date.now());
+  const clockOffsetRef = useRef(0); // serverTime - clientTime
   const crashAnimationOffsetRef = useRef({ x: 0, y: 0, opacity: 1 });
   const isFirstStateRef = useRef(true);
 
@@ -425,14 +426,19 @@ export const FlightCanvas: React.FC<{ state: AviatorState | null }> = ({ state }
   // Sync state immediately upon receiving real server state (prevents fake sessions)
   useEffect(() => {
     if (!state) return;
+    if (typeof state.serverTime === 'number' && state.serverTime > 0) {
+      clockOffsetRef.current = state.serverTime - Date.now();
+    }
     if (isFirstStateRef.current) {
       isFirstStateRef.current = false;
       if (state.phase === 'PLAYING') {
-        // Immediate sync to live in-progress flight
+        // Immediate sync to live in-progress flight (converted to client clock)
         displayMultRef.current = state.multiplier;
         animMultRef.current = state.multiplier;
         cameraZoomRef.current = 1.60;
-        flightStartTimeRef.current = state.endsAt || Date.now();
+        flightStartTimeRef.current = state.endsAt
+          ? state.endsAt - clockOffsetRef.current
+          : Date.now();
       } else if (state.phase === 'BET') {
         displayMultRef.current = 1.0;
         animMultRef.current = 1.0;
@@ -450,7 +456,9 @@ export const FlightCanvas: React.FC<{ state: AviatorState | null }> = ({ state }
 
   useEffect(() => {
     if (state?.phase === 'PLAYING') {
-      flightStartTimeRef.current = state.endsAt || Date.now();
+      flightStartTimeRef.current = state.endsAt
+        ? state.endsAt - clockOffsetRef.current
+        : Date.now();
       crashAnimationOffsetRef.current = { x: 0, y: 0, opacity: 1 };
     } else if (state?.phase === 'BET') {
       crashAnimationOffsetRef.current = { x: 0, y: 0, opacity: 1 };
@@ -462,7 +470,8 @@ export const FlightCanvas: React.FC<{ state: AviatorState | null }> = ({ state }
       setCountdown(0);
       return;
     }
-    const update = () => setCountdown(Math.max(0, (state.endsAt - Date.now()) / 1000));
+    const clientEndsAt = state.endsAt - clockOffsetRef.current;
+    const update = () => setCountdown(Math.max(0, (clientEndsAt - Date.now()) / 1000));
     update();
     const interval = setInterval(update, 100);
     return () => clearInterval(interval);
@@ -507,7 +516,9 @@ export const FlightCanvas: React.FC<{ state: AviatorState | null }> = ({ state }
       let liveMult = 1.0;
       let continuousT = 0;
       if (curPhase === 'PLAYING') {
-        const flightStart = curState?.endsAt || flightStartTimeRef.current || Date.now();
+        const flightStart = curState?.endsAt
+          ? curState.endsAt - clockOffsetRef.current
+          : flightStartTimeRef.current || Date.now();
         continuousT = Math.max(0, (Date.now() - flightStart) / 1000);
         const formulaMult = 1 + 0.06 * continuousT + Math.pow(0.06 * continuousT, 2) - Math.pow(0.04 * continuousT, 3) + Math.pow(0.04 * continuousT, 4);
         const serverMult = curMultiplier > 1 ? curMultiplier : 1.0;

@@ -8,7 +8,17 @@ export const roomsApi = {
   get: (id: string) =>
     client.get<ApiResponse<Room>>(`/rooms/${id}`),
 
-  create: (data: { name: string; description?: string; seatCount?: number; isPrivate?: boolean; password?: string }) =>
+  create: (data: {
+    name: string;
+    description?: string;
+    seatCount?: number;
+    layout?: '4' | '9' | 'featured' | '16';
+    mode?: 'video' | 'voice';
+    cover?: string;
+    category?: string;
+    isPrivate?: boolean;
+    password?: string;
+  }) =>
     client.post<ApiResponse<Room>>('/rooms', data),
 
   join: (id: string, seatIndex?: number) =>

@@ -8,6 +8,18 @@ import { aviatorApi } from '../api/aviator.api';
  * (default namespace). The backend registers aviator handlers on both the
  * default and /aviator namespaces, so this connects instantly.
  */
+const dedupeHistory = (items: AviatorHistoryEntry[]): AviatorHistoryEntry[] => {
+  const seen = new Set<number>();
+  const out: AviatorHistoryEntry[] = [];
+  for (const item of items) {
+    if (!item || typeof item.roundNumber !== 'number' || seen.has(item.roundNumber)) continue;
+    seen.add(item.roundNumber);
+    out.push(item);
+    if (out.length >= 25) break;
+  }
+  return out;
+};
+
 export const useAviatorSocket = () => {
   const token = useAuthStore((s) => s.token);
   const socket = useSocketStore((s) => s.socket);
@@ -29,7 +41,7 @@ export const useAviatorSocket = () => {
       .then((res) => {
         const data = res?.data?.data;
         if (mounted && Array.isArray(data) && data.length > 0) {
-          setHistory((prev) => (prev.length > 0 ? prev : data));
+          setHistory((prev) => (prev.length > 0 ? prev : dedupeHistory(data)));
         }
       })
       .catch(() => {});
@@ -54,7 +66,7 @@ export const useAviatorSocket = () => {
     };
     const onHistory = (h: AviatorHistoryEntry[]) => {
       if (Array.isArray(h) && h.length > 0) {
-        setHistory(h);
+        setHistory(dedupeHistory(h));
       }
     };
     const onRecharge = () => setRechargeNeeded(true);
@@ -75,11 +87,14 @@ export const useAviatorSocket = () => {
     socket.on('balance:update', onBalanceUpdate);
 
     // Immediately join the room and request live session state on connect
-    socket.emit('aviator:join', {}, (res: any) => {
-      if (res && !res.success) {
-        setToast({ type: 'error', message: res.error || 'Failed to join' });
-      }
-    });
+    const emitJoin = () => {
+      socket.emit('aviator:join', {}, (res: any) => {
+        if (res && !res.success) {
+          setToast({ type: 'error', message: res.error || 'Failed to join' });
+        }
+      });
+    };
+    emitJoin();
 
     return () => {
       socket.emit('aviator:leave');
@@ -92,6 +107,15 @@ export const useAviatorSocket = () => {
       socket.off('balance:update', onBalanceUpdate);
     };
   }, [socket, connected, token]);
+
+  // Retry joining if connected but initial state has not arrived yet
+  useEffect(() => {
+    if (!socket || !connected || !token || state) return;
+    const retry = setInterval(() => {
+      socket.emit('aviator:join', {});
+    }, 2500);
+    return () => clearInterval(retry);
+  }, [socket, connected, token, state]);
 
   // Auto-hide toast
   useEffect(() => {

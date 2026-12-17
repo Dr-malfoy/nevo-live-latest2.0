@@ -43,7 +43,7 @@ const staleBeforeDate = () => new Date(Date.now() - HEARTBEAT_STALE_MS);
 
 /** Host fields every stream card needs, incl. country flag + presence dot + premium badges. */
 const HOST_FIELDS =
-  'uid nickname avatar level isAgent isDiamondSeller diamondSellerBadge role sellerType coins diamonds wealthExp liveStreamSeconds liveStreamMinutes equippedBadge equippedFrame verification country lastActiveAt wealthLevel liveLevel isVip hasPurchasedDiamonds hostBadge hostBadgeType hostBadgeAssignedAt gender';
+  'uid nickname avatar level isAgent isDiamondSeller diamondSellerBadge role sellerType coins diamonds wealthExp liveExp liveStreamSeconds liveStreamMinutes equippedBadge equippedFrame verification country lastActiveAt wealthLevel liveLevel isVip hasPurchasedDiamonds hostBadge hostBadgeType hostBadgeAssignedAt gender';
 
 /**
  * Requirement #1 — country filter.
@@ -77,17 +77,12 @@ const toStreamDTO = (doc: any) => {
   if (host) {
     const rawHost = typeof host.toObject === 'function' ? host.toObject() : host;
     const wealthExp = Math.max(0, rawHost?.wealthExp || 0);
-    const wealthLevel = rawHost?.wealthLevel && rawHost.wealthLevel > 1
-      ? rawHost.wealthLevel
-      : calculateWealthLevel(wealthExp, rawHost?.level).level;
+    const wealthLevel = calculateWealthLevel(wealthExp).level;
     const liveStreamSeconds = rawHost?.liveStreamSeconds || 0;
     const liveStreamMinutes = rawHost?.liveStreamMinutes || Math.floor(liveStreamSeconds / 60);
-    const liveLevel = rawHost?.liveLevel && rawHost.liveLevel > 1
-      ? rawHost.liveLevel
-      : calculateLiveLevel(liveStreamMinutes, rawHost?.level).level;
-    const level = rawHost?.level && rawHost.level > 1
-      ? rawHost.level
-      : Math.max(wealthLevel, liveLevel, 1);
+    const liveExp = Math.max(0, rawHost?.liveExp || 0);
+    const liveLevel = calculateLiveLevel(liveExp).level;
+    const level = Math.max(wealthLevel, liveLevel, 1);
 
     dto.hostId = {
       ...rawHost,
@@ -269,15 +264,12 @@ export const streamService = {
         await prev.save();
         const durationSec = Math.max(0, Math.floor((endedAt.getTime() - new Date(prev.startedAt).getTime()) / 1000));
         if (durationSec > 0) {
-          const { calculateLiveLevel } = await import('../utils/userLevels');
           const hostDoc = await User.findById(hostId);
           if (hostDoc) {
             const newSec = (hostDoc.liveStreamSeconds || 0) + durationSec;
             const newMin = Math.floor(newSec / 60);
             hostDoc.liveStreamSeconds = newSec;
             hostDoc.liveStreamMinutes = newMin;
-            hostDoc.liveLevel = Math.max(hostDoc.liveLevel || 1, calculateLiveLevel(newMin, hostDoc.liveLevel).level);
-            hostDoc.level = Math.max(hostDoc.level || 1, hostDoc.wealthLevel || 1, hostDoc.liveLevel);
             await hostDoc.save();
           }
         }
@@ -415,19 +407,19 @@ export const streamService = {
   },
 
   async getViewers(streamId: string) {
-    const { calculateWealthLevel, calculateLiveLevel } = await import('../utils/userLevels');
     const stream = await LiveStream.findById(streamId)
-      .populate('viewers', 'uid nickname avatar level wealthLevel liveLevel wealthExp liveStreamSeconds liveStreamMinutes equippedBadge equippedFrame isVip hasPurchasedDiamonds noble diamonds coins exp')
+      .populate('viewers', 'uid nickname avatar level wealthLevel liveLevel wealthExp liveExp liveStreamSeconds liveStreamMinutes equippedBadge equippedFrame isVip hasPurchasedDiamonds noble diamonds coins exp')
       .lean();
     if (!stream) throw new AppError('Stream not found', 404);
     return (stream.viewers || []).map((v: any) => {
       const isVip = Boolean(v.isVip || v.hasPurchasedDiamonds || v.noble || (v.diamonds && v.diamonds > 0));
       const wealthExp = Math.max(0, v.wealthExp || 0);
-      const wealthLevel = v.wealthLevel && v.wealthLevel > 1 ? v.wealthLevel : calculateWealthLevel(wealthExp, v.level).level;
+      const wealthLevel = calculateWealthLevel(wealthExp).level;
       const liveStreamSeconds = v.liveStreamSeconds || 0;
       const liveStreamMinutes = v.liveStreamMinutes || Math.floor(liveStreamSeconds / 60);
-      const liveLevel = v.liveLevel && v.liveLevel > 1 ? v.liveLevel : calculateLiveLevel(liveStreamMinutes, v.level).level;
-      const level = v.level && v.level > 1 ? v.level : Math.max(wealthLevel, liveLevel, 1);
+      const liveExp = Math.max(0, v.liveExp || 0);
+      const liveLevel = calculateLiveLevel(liveExp).level;
+      const level = Math.max(wealthLevel, liveLevel, 1);
       return {
         userId: v._id?.toString() || v.uid,
         nickname: v.nickname || 'Viewer',
@@ -505,9 +497,11 @@ export const streamService = {
       ).catch(() => {});
     }
 
-    // Using publisher role and binding the token to this exact uid ensures that
-    // any viewer approved to speak on mic can publish immediately without UID privilege errors.
-    const uid = Math.floor(Math.random() * 0xfffffffe) + 1; // 1..4294967294
+    // Partition Agora UIDs cleanly so PK cross-channel subscribers can subscribe ONLY to the
+    // opponent host (100k..999k) and isolate opponent co-speaker guests (2M..9.99M) to their own side.
+    const uid = isHost
+      ? Math.floor(Math.random() * 900000) + 100000
+      : Math.floor(Math.random() * 8000000) + 2000000;
     const token = generateAgoraToken(stream.agoraChannel, uid, 'publisher');
     const updated = await LiveStream.findById(streamId).select('viewerCount');
     const viewerCount = Math.max(0, updated?.viewerCount ?? 0);
@@ -555,20 +549,16 @@ export const streamService = {
     stream.viewers = [];
     await stream.save();
 
-    // Calculate duration in seconds and credit to host
+    // Calculate duration in seconds and credit to host (for Agency/Bonus metrics; Live Level is gift-based)
     const durationSeconds = Math.max(0, Math.floor((endedAt.getTime() - new Date(stream.startedAt).getTime()) / 1000));
     if (durationSeconds > 0) {
       try {
-        const { calculateLiveLevel } = await import('../utils/userLevels');
         const host = await User.findById(hostId);
         if (host) {
           const newSeconds = (host.liveStreamSeconds || 0) + durationSeconds;
           const newMinutes = Math.floor(newSeconds / 60);
-          const liveInfo = calculateLiveLevel(newMinutes, host.liveLevel);
           host.liveStreamSeconds = newSeconds;
           host.liveStreamMinutes = newMinutes;
-          host.liveLevel = Math.max(host.liveLevel || 1, liveInfo.level);
-          host.level = Math.max(host.level || 1, host.wealthLevel || 1, host.liveLevel);
           await host.save();
 
           // Credit live hours and live count to Agency (if host is in an agency or is an agency owner/agent)

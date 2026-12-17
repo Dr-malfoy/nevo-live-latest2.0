@@ -20,6 +20,7 @@ import {
   PiCopyFill,
   PiCheckBold,
   PiUsersFill,
+  PiMagicWandFill,
 } from 'react-icons/pi';
 import type { PartyRoomDetail } from '../../api/party.api';
 import { compactNumber, initial } from '../../lib/time';
@@ -277,6 +278,21 @@ export const HostToolsSheet = ({
             </div>
 
             <div className="grid grid-cols-4 gap-2">
+              {/* Beauty & AR Stickers (Seated Users) */}
+              {isSeated && (
+                <button
+                  type="button"
+                  onClick={() => onAction('beauty', 'Beauty & AR')}
+                  className="flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] active:scale-95 transition-all text-center group"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-500 to-pink-500 flex items-center justify-center shadow-lg shadow-pink-500/20 group-hover:shadow-pink-500/40">
+                    <PiMagicWandFill className="w-6 h-6 text-white" />
+                  </div>
+                  <span className="text-[11px] font-bold text-white">Beauty</span>
+                  <span className="text-[9px] text-white/40">Face &amp; AR</span>
+                </button>
+              )}
+
               {/* PK Battle */}
               <button
                 type="button"
@@ -302,6 +318,20 @@ export const HostToolsSheet = ({
                 <span className="text-[11px] font-bold text-white">Send Gift</span>
                 <span className="text-[9px] text-white/40">Gift Shop</span>
               </button>
+
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => onAction('wish', 'Make A Wish')}
+                  className="flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] active:scale-95 transition-all text-center group"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-yellow-500 flex items-center justify-center shadow-lg shadow-amber-500/20">
+                    <PiStarFill className="w-6 h-6 text-white" />
+                  </div>
+                  <span className="text-[11px] font-bold text-white">Make A Wish</span>
+                  <span className="text-[9px] text-white/40">Room Goal</span>
+                </button>
+              )}
 
               {/* Party Games */}
               <button

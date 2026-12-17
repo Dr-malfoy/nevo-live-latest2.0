@@ -162,6 +162,39 @@ export const uploadService = {
     return this.saveLocal(filePath, originalname, mimetype);
   },
 
+  async uploadRaw(filePath: string, folder: string = 'bogolive', originalname?: string, mimetype?: string): Promise<string> {
+    const targetFolder = resolveTargetFolder(folder);
+
+    if (env.cloudinary.cloudName && env.cloudinary.apiKey && env.cloudinary.apiSecret) {
+      try {
+        const result = await cloudinary.uploader.upload(filePath, {
+          folder: targetFolder,
+          resource_type: 'raw',
+        });
+        try {
+          fs.unlinkSync(filePath);
+        } catch {}
+        return result.secure_url;
+      } catch (error: any) {
+        console.error('❌ Cloudinary raw upload failed:', error?.message || error);
+        if (env.nodeEnv === 'production') {
+          try {
+            fs.unlinkSync(filePath);
+          } catch {}
+          throw new AppError(`Failed to upload animation to Cloudinary: ${error?.message || 'Upload error'}`, 500);
+        }
+        console.warn('⚠️ Falling back to local storage (Development only)...');
+      }
+    } else if (env.nodeEnv === 'production') {
+      try {
+        fs.unlinkSync(filePath);
+      } catch {}
+      throw new AppError('Cloudinary is not configured in production environment variables. Raw upload aborted.', 500);
+    }
+
+    return this.saveLocal(filePath, originalname, mimetype);
+  },
+
   async deleteFile(publicIdOrUrl: string, resourceType: 'image' | 'video' | 'raw' = 'image'): Promise<void> {
     try {
       if (!env.cloudinary.cloudName || !env.cloudinary.apiKey) return;

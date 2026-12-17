@@ -89,24 +89,24 @@ export const PKRankModal: React.FC<PKRankModalProps> = ({
         className="relative w-full max-w-lg bg-gradient-to-b from-[#1f1633] via-[#140e24] to-[#0a0712] border-t border-amber-500/30 rounded-t-[28px] overflow-hidden flex flex-col max-h-[85vh] shadow-[0_-10px_40px_rgba(245,158,11,0.2)] text-white"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/30">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0 gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/30 shrink-0">
               <Trophy className="w-5 h-5 text-white" />
             </div>
-            <div>
-              <h3 className="text-base font-extrabold tracking-wide text-white flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm sm:text-base font-extrabold tracking-wide text-white flex items-center gap-2 flex-wrap">
                 DAILY PK RANKING
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-black border border-amber-500/30 uppercase">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-black border border-amber-500/30 uppercase shrink-0">
                   Today
                 </span>
               </h3>
-              <p className="text-[11px] text-white/50">Total PK battle scores earned by hosts today</p>
+              <p className="text-[11px] text-white/50 truncate">Total PK battle scores earned by hosts today</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center text-white/70 hover:text-white"
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center text-white/70 hover:text-white shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

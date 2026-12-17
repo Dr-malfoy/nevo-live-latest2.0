@@ -24,15 +24,18 @@ import { PKBattleView } from './PKBattleView';
 import { GiftGalleryModal } from './GiftGalleryModal';
 import { AudienceRewardModal } from './AudienceRewardModal';
 import { ShareModal } from './ShareModal';
-import { useUIStore, useLivePlayerStore } from '../../stores';
+import { useUIStore, useLivePlayerStore, useSocketStore, useBeautyStore } from '../../stores';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { SharedRoomOverlay } from '../room-overlay/SharedRoomOverlay';
+import { MakeAWishModal } from '../room-overlay/MakeAWishModal';
+import { useRoomSwipeScroll } from '../../hooks/useRoomSwipeScroll';
 import type { LiveRoomProps } from './types';
 
 /** Isolated memoized video container so 1s timers, chat, gifts, and PK scores never re-reconcile #agora-video-area */
 const LocalVideoArea = React.memo(({ filter, hidden }: { filter?: string; hidden?: boolean }) => (
   <div
     id="agora-video-area"
-    className="absolute inset-0 w-full h-full z-0 overflow-hidden flex items-center justify-center bg-black/40"
+    className="absolute inset-0 w-full h-full z-0 overflow-hidden flex items-center justify-center bg-[#090a16]"
     style={{
       ...(filter ? { filter } : {}),
       ...(hidden ? { visibility: 'hidden', pointerEvents: 'none' } : {}),
@@ -74,6 +77,7 @@ export const LiveRoom = ({
   onFollowToggle,
   onChatSend,
   onOpenGift,
+  onOpenGiftWithPreselect,
   onReport,
   onHostClick,
   likeCount,
@@ -166,6 +170,25 @@ export const LiveRoom = ({
   const [showRewards, setShowRewards] = useState(false);
   const [showGiftGallery, setShowGiftGallery] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showWishModal, setShowWishModal] = useState(false);
+  const storeSocket = useSocketStore((s) => s.socket);
+  const activeSocket = socket || storeSocket;
+  const anySheetOpen = toolsOpen || showAudience || showBeauty || showLiveData || showMessenger || showPKModal || showPKRank || showGiftGallery || showRewards || showShareModal || showWishModal;
+  const { swipeHandlers } = useRoomSwipeScroll({
+    roomType: 'live',
+    currentId: stream?._id || '',
+    disabled: isHost || isMinimized || isInPip || Boolean(pkBattle) || anySheetOpen,
+  });
+  const mappedTopGifters = useMemo(
+    () =>
+      (topGifters || []).map((g: any) => ({
+        userId: g.userId,
+        nickname: g.nickname,
+        avatar: g.avatar,
+        totalDiamonds: g.totalDiamonds ?? g.totalCoins ?? g.amount ?? 0,
+      })),
+    [topGifters]
+  );
 
   // Automatically close matchmaking modal when PK Battle begins
   useEffect(() => {
@@ -182,8 +205,16 @@ export const LiveRoom = ({
   const isGameRoute = /^\/(?:games?(?:\/|$)|aviator(?:\/|$)|teenpatti(?:\/|$)|roulette(?:\/|$)|lucky-spin(?:\/|$))/i.test(
     location.pathname
   );
-  const [smoothness, setSmoothness] = useState(0);
-  const [whitening, setWhitening] = useState(0);
+  const {
+    smoothness,
+    whitening,
+    activeSticker,
+    engineMode,
+    setSmoothness,
+    setWhitening,
+    setActiveSticker,
+    resetBeauty,
+  } = useBeautyStore();
   const [mirrorOn, setMirrorOn] = useState(true);
   const [noiseReductionOn, setNoiseReductionOn] = useState(true);
   const [cameraFitMode, setCameraFitMode] = useState<'cover' | 'contain'>('cover');
@@ -289,52 +320,58 @@ export const LiveRoom = ({
     return () => observer.disconnect();
   }, [isHost, mirrorOn, applyVideoMirror]);
 
-  // Beauty effect handlers: delegates true skin-smoothing & whitening to Agora GPU processor pipeline
-  const handleSmoothnessChange = useCallback((val: number) => {
-    setSmoothness(val);
-    onApplyBeautyEffect?.(val, whitening);
-  }, [whitening, onApplyBeautyEffect]);
+  // Sync persistent face-only beauty & AR stickers to Agora pipeline (persists across Live <-> PK)
+  useEffect(() => {
+    if (isHost && joined && cameraOn) {
+      onApplyBeautyEffect?.(smoothness, whitening, activeSticker);
+    }
+  }, [isHost, joined, cameraOn, smoothness, whitening, activeSticker, onApplyBeautyEffect]);
 
-  const handleWhiteningChange = useCallback((val: number) => {
-    setWhitening(val);
-    onApplyBeautyEffect?.(smoothness, val);
-  }, [smoothness, onApplyBeautyEffect]);
+  // Beauty effect handlers: delegates face-only skin-smoothing, whitening & AR stickers to DeepAR/Skin-AI pipeline
+  const handleSmoothnessChange = useCallback(
+    (val: number) => {
+      const normalized = val > 1 ? val / 100 : val;
+      setSmoothness(normalized);
+      onApplyBeautyEffect?.(normalized, whitening, activeSticker);
+    },
+    [whitening, activeSticker, setSmoothness, onApplyBeautyEffect]
+  );
+
+  const handleWhiteningChange = useCallback(
+    (val: number) => {
+      const normalized = val > 1 ? val / 100 : val;
+      setWhitening(normalized);
+      onApplyBeautyEffect?.(smoothness, normalized, activeSticker);
+    },
+    [smoothness, activeSticker, setWhitening, onApplyBeautyEffect]
+  );
 
   const handleResetBeauty = useCallback(() => {
-    setSmoothness(0);
-    setWhitening(0);
-    onApplyBeautyEffect?.(0, 0);
-  }, [onApplyBeautyEffect]);
+    resetBeauty();
+    onApplyBeautyEffect?.(0, 0, 'none');
+  }, [resetBeauty, onApplyBeautyEffect]);
 
-  // Remote filter state synchronized via socket for all room viewers
-  const [remoteSmoothness, setRemoteSmoothness] = useState(0);
-  const [remoteWhitening, setRemoteWhitening] = useState(0);
+  // Remote color preset state synchronized via socket (beauty is stream-side face-only via Agora)
   const [remoteFilterCss, setRemoteFilterCss] = useState('');
 
-  // Host broadcasts their filter & beauty settings to the room in real-time
+  // Host broadcasts their color preset filter to the room in real-time
   useEffect(() => {
     if (isHost && socket && stream?._id) {
       socket.emit('stream:filter:update', {
         streamId: stream._id,
-        smoothness,
-        whitening,
         filterCss: filterCss || '',
       });
     }
-  }, [isHost, socket, stream?._id, smoothness, whitening, filterCss]);
+  }, [isHost, socket, stream?._id, filterCss]);
 
-  // Viewers listen to the host's filter & beauty settings
+  // Viewers listen to the host's color preset filter
   useEffect(() => {
     if (!isHost && socket) {
       const handleRemoteFilter = (data: {
         streamId?: string;
-        smoothness?: number;
-        whitening?: number;
         filterCss?: string;
       }) => {
         if (!data) return;
-        if (typeof data.smoothness === 'number') setRemoteSmoothness(data.smoothness);
-        if (typeof data.whitening === 'number') setRemoteWhitening(data.whitening);
         if (typeof data.filterCss === 'string') setRemoteFilterCss(data.filterCss);
       };
 
@@ -345,36 +382,17 @@ export const LiveRoom = ({
     }
   }, [isHost, socket]);
 
-  const activeSmoothness = isHost ? smoothness : remoteSmoothness;
-  const activeWhitening = isHost ? whitening : remoteWhitening;
   const activePresetCss = isHost ? filterCss : remoteFilterCss;
 
-  // Effective Video Filters (Combining color filter preset + real-time whitening and skin tone glow)
-  const beautyCss = useMemo(() => {
-    if (activeSmoothness === 0 && activeWhitening === 0) return '';
-    // High-power radiant whitening & porcelain glow:
-    // Brightness boosts luminous white tone up to +45%
-    // Contrast balances highlights for porcelain glow
-    // Saturation adds healthy vibrant skin tone
-    const bLevel = activeWhitening > 0 ? 1 + (activeWhitening / 100) * 0.45 : 1;
-    const cLevel = (activeWhitening > 0 || activeSmoothness > 0)
-      ? Math.max(0.85, 1 - (activeWhitening / 100) * 0.08 - (activeSmoothness / 100) * 0.12)
-      : 1;
-    const sLevel = activeWhitening > 0 ? 1 + (activeWhitening / 100) * 0.20 : 1;
-    // Skin smoothing: subtle soft-focus blur (0.3px to 1px max) to soften pores & blemishes
-    const blurPx = activeSmoothness > 0 ? (activeSmoothness / 100) * 0.9 : 0;
-    const blurStr = blurPx > 0 ? `blur(${blurPx.toFixed(2)}px)` : '';
-
-    return `brightness(${bLevel.toFixed(3)}) contrast(${cLevel.toFixed(3)}) saturate(${sLevel.toFixed(3)}) ${blurStr}`.trim();
-  }, [activeSmoothness, activeWhitening]);
-
+  // Color presets only — face beauty & AR stickers are rendered directly into the Agora video stream (zero background change)
   const combinedFilterCss = useMemo(() => {
-    return [activePresetCss, beautyCss].filter(Boolean).join(' ') || undefined;
-  }, [activePresetCss, beautyCss]);
+    return activePresetCss || undefined;
+  }, [activePresetCss]);
 
-  // Apply combined filter directly to the video container AND all internal <video> and player elements
+  // Apply color preset filter directly to local video area and host's own PK side (never opponent's side)
   useEffect(() => {
     const filterValue = combinedFilterCss || 'none';
+    const myPkContainerId = isSideA ? 'pk-video-left' : 'pk-video-right';
     const applyToElements = () => {
       const videoArea = document.getElementById('agora-video-area');
       if (videoArea) {
@@ -387,17 +405,15 @@ export const LiveRoom = ({
         });
       }
 
-      ['pk-video-left', 'pk-video-right'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) {
-          el.style.setProperty('--live-filter', filterValue);
-          const vids = el.querySelectorAll('video, .agora_video_player');
-          vids.forEach((v: any) => {
-            v.style.setProperty('filter', filterValue, 'important');
-            v.style.setProperty('-webkit-filter', filterValue, 'important');
-          });
-        }
-      });
+      const myPkEl = document.getElementById(myPkContainerId);
+      if (myPkEl) {
+        myPkEl.style.setProperty('--live-filter', filterValue);
+        const vids = myPkEl.querySelectorAll('video, .agora_video_player');
+        vids.forEach((v: any) => {
+          v.style.setProperty('filter', filterValue, 'important');
+          v.style.setProperty('-webkit-filter', filterValue, 'important');
+        });
+      }
     };
 
     applyToElements();
@@ -418,7 +434,7 @@ export const LiveRoom = ({
       clearTimeout(t3);
       observer?.disconnect();
     };
-  }, [combinedFilterCss]);
+  }, [combinedFilterCss, isSideA]);
 
   const isPkActive = Boolean(pkBattle);
   // Audience coming from PK into any game page: hide the floating mini window completely while keeping background PK audio running
@@ -601,6 +617,7 @@ export const LiveRoom = ({
           : undefined
       }
       aria-hidden={isAudioOnlyMiniOnGames || undefined}
+      {...swipeHandlers}
       className={
         isInPip
           ? "fixed inset-0 w-full h-full overflow-hidden bg-black z-50 select-none"
@@ -839,24 +856,74 @@ export const LiveRoom = ({
       {/* Host camera state pill (video rooms only) */}
       {joined && isHost && videoEnabled && <HostCameraPreview cameraOn={cameraOn} />}
 
-      <TopToolbar
-        host={host}
-        title={streamTitle}
-        balance={balance}
-        isHost={isHost}
-        joined={joined}
-        elapsed={elapsed}
-        viewerCount={Math.max(0, stream?.viewerCount ?? 0)}
-        isFollowing={isFollowing}
-        followBusy={followBusy}
-        onBack={isHost ? onEnd : onLeave}
-        onMinimize={onMinimize}
-        onFollowToggle={onFollowToggle}
-        onShare={handleShare}
-        onReport={onReport}
-        onViewersClick={() => setShowAudience(true)}
-        onHostClick={onHostClick}
-      />
+      {!isMinimized && !isPkActive && (
+        <SharedRoomOverlay
+          roomType="live"
+          roomId={stream?._id || ''}
+          host={{
+            _id: host?._id || '',
+            uid: host?.uid,
+            nickname: host?.nickname || stream?.title || 'Host',
+            avatar: host?.avatar,
+          }}
+          isHost={isHost}
+          isFollowing={isFollowing}
+          socket={activeSocket}
+          messages={messages}
+          viewerCount={Math.max(0, stream?.viewerCount ?? 0)}
+          topGifters={mappedTopGifters}
+          liveStartedAt={stream?.startedAt}
+          onToggleFollow={onFollowToggle}
+          onClose={isHost ? onEnd : onLeave}
+          onMinimize={onMinimize}
+          onUserClick={(u) => {
+            if (onHostClick && u?._id) onHostClick(u as any);
+          }}
+          onOpenGift={(tabSlug, preselectGiftId) => {
+            if (onOpenGiftWithPreselect) {
+              onOpenGiftWithPreselect(tabSlug, preselectGiftId);
+            } else {
+              onOpenGift();
+            }
+          }}
+          onOpenViewers={() => setShowAudience(true)}
+          onOpenWishModal={() => setShowWishModal(true)}
+          bottomSlot={
+            <BottomToolbar
+              isHost={isHost}
+              videoEnabled={videoEnabled}
+              cameraOn={cameraOn}
+              micOn={micOn}
+              isSpeaker={isSpeaker}
+              micRequestPending={micRequestPending}
+              onRequestMic={onRequestMic}
+              cameraApproved={cameraApproved}
+              cameraRequestPending={cameraRequestPending}
+              onRequestCamera={onRequestCamera}
+              isFollowing={isFollowing}
+              likeCount={likeCount}
+              onLike={handleLike}
+              onReact={handleReact}
+              elapsed={elapsed}
+              onOpenGift={onOpenGift}
+              onShare={handleShare}
+              onToggleCamera={onToggleCamera}
+              onToggleMic={onToggleMic}
+              onSwitchCamera={handleSwitchCamera}
+              onToggleFilters={onToggleFilters}
+              onLeave={onLeave}
+              onEnd={onEnd}
+              onChatSend={onChatSend}
+              onOpenMenu={() => setToolsOpen(true)}
+              onOpenPK={isHost ? () => setShowPKModal(true) : undefined}
+              onOpenGames={() => {
+                useLivePlayerStore.getState().setMinimized(true);
+                navigate('/games');
+              }}
+            />
+          }
+        />
+      )}
 
       {/* Host Mic Request Popup Banner */}
       {isHost && pendingMicRequester && onAcceptMicRequest && onDeclineMicRequest && (
@@ -976,62 +1043,7 @@ export const LiveRoom = ({
         );
       })()}
 
-      <CommentOverlay
-        messages={messages}
-        currentUserId={user?._id}
-        hostId={
-          host?._id
-            ? String(host._id)
-            : (typeof stream?.hostId === 'object' && stream.hostId
-                ? String((stream.hostId as any)._id)
-                : (typeof stream?.hostId === 'string' ? stream.hostId : '')) || (isHost && user?._id ? String(user._id) : '')
-        }
-        hostNickname={
-          (
-            host?.nickname ||
-            host?.name ||
-            (typeof stream?.hostId === 'object' ? (stream.hostId as any)?.nickname || (stream.hostId as any)?.name : '') ||
-            (isHost && user?.nickname ? user.nickname : '') ||
-            ''
-          ).trim().toLowerCase()
-        }
-        onUserClick={(u) => {
-          if (onHostClick && u?._id) onHostClick(u as any);
-        }}
-      />
-
-      <BottomToolbar
-        isHost={isHost}
-        videoEnabled={videoEnabled}
-        cameraOn={cameraOn}
-        micOn={micOn}
-        isSpeaker={isSpeaker}
-        micRequestPending={micRequestPending}
-        onRequestMic={onRequestMic}
-        cameraApproved={cameraApproved}
-        cameraRequestPending={cameraRequestPending}
-        onRequestCamera={onRequestCamera}
-        isFollowing={isFollowing}
-        likeCount={likeCount}
-        onLike={handleLike}
-        onReact={handleReact}
-        elapsed={elapsed}
-        onOpenGift={onOpenGift}
-        onShare={handleShare}
-        onToggleCamera={onToggleCamera}
-        onToggleMic={onToggleMic}
-        onSwitchCamera={handleSwitchCamera}
-        onToggleFilters={onToggleFilters}
-        onLeave={onLeave}
-        onEnd={onEnd}
-        onChatSend={onChatSend}
-        onOpenMenu={() => setToolsOpen(true)}
-        onOpenPK={isHost ? () => setShowPKModal(true) : undefined}
-        onOpenGames={() => {
-          useLivePlayerStore.getState().setMinimized(true);
-          navigate('/games');
-        }}
-      />
+      {/* CommentOverlay & BottomToolbar moved into SharedRoomOverlay above */}
 
       {/* Camera enhancement pickers (host only) */}
       {isHost && (
@@ -1088,7 +1100,19 @@ export const LiveRoom = ({
           useLivePlayerStore.getState().setMinimized(true);
           navigate('/games');
         }}
+        onOpenMakeAWish={isHost ? () => setShowWishModal(true) : undefined}
       />
+
+      {isHost && stream?._id && (
+        <MakeAWishModal
+          isOpen={showWishModal}
+          onClose={() => setShowWishModal(false)}
+          roomType="live"
+          roomId={stream._id}
+          currentWish={null}
+          onUpdated={() => {}}
+        />
+      )}
 
       {/* Live Data Analytics Modal */}
       <LiveDataModal
@@ -1126,10 +1150,13 @@ export const LiveRoom = ({
         isOpen={showBeauty}
         open={showBeauty}
         onClose={() => setShowBeauty(false)}
-        smoothness={smoothness}
+        smoothness={Math.round(smoothness * 100)}
         onSmoothnessChange={handleSmoothnessChange}
-        whitening={whitening}
+        whitening={Math.round(whitening * 100)}
         onWhiteningChange={handleWhiteningChange}
+        activeSticker={activeSticker}
+        onStickerChange={setActiveSticker}
+        engineMode={engineMode}
         mirrorOn={mirrorOn}
         isMirrored={mirrorOn}
         onToggleMirror={handleToggleMirror}

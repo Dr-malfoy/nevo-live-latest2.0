@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { io, Socket } from 'socket.io-client';
 import { Capacitor } from '@capacitor/core';
+import { clearActiveAuthStorage } from '../api/client';
 
 const isNative = Capacitor.isNativePlatform();
 const isLocalWeb =
@@ -15,6 +16,7 @@ const SOCKET_URL = isLocalWeb
 interface SocketState {
   socket: Socket | null;
   connected: boolean;
+  currentToken: string | null;
   connect: (token: string) => void;
   disconnect: () => void;
   joinRoom: (room: string, data?: any) => void;
@@ -28,10 +30,11 @@ interface SocketState {
 export const useSocketStore = create<SocketState>((set, get) => ({
   socket: null,
   connected: false,
+  currentToken: null,
 
   connect: (token) => {
     const existing = get().socket;
-    if (existing?.connected) return;
+    if (existing?.connected && get().currentToken === token) return;
     if (existing) {
       try {
         existing.disconnect();
@@ -52,9 +55,9 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       try {
         socket.disconnect();
       } catch {}
-      set({ socket: null, connected: false });
+      set({ socket: null, connected: false, currentToken: null });
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('auth-storage');
+        clearActiveAuthStorage();
         if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
           window.location.href = '/login';
         }
@@ -64,14 +67,14 @@ export const useSocketStore = create<SocketState>((set, get) => ({
     socket.on('account:deleted', handleForceLogout);
     socket.on('account:session-revoked', handleForceLogout);
 
-    set({ socket });
+    set({ socket, currentToken: token });
   },
 
   disconnect: () => {
     const { socket } = get();
     if (socket) {
       socket.disconnect();
-      set({ socket: null, connected: false });
+      set({ socket: null, connected: false, currentToken: null });
     }
   },
 

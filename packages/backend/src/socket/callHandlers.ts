@@ -16,6 +16,8 @@ import { Call } from '../models';
  * - balance:update     — server → client, sent after each billing event.
  * - call:coins-finished — server → client, sent when coins are exhausted.
  */
+const ringingAckedCalls = new Set<string>();
+
 export const registerCallHandlers = (socket: Socket): void => {
   /** Join the per-call room so member events (join/leave) are received. */
   socket.on('call:join-room', ({ callId }) => {
@@ -27,6 +29,12 @@ export const registerCallHandlers = (socket: Socket): void => {
     }
     socket.data.callRoomId = callId;
     socket.join(`call:${callId}`);
+
+    if (ringingAckedCalls.has(callId)) {
+      setTimeout(() => {
+        socket.emit('call:ringing', { callId, online: true });
+      }, 400);
+    }
   });
 
   /** Leave the per-call room (call closed / screen closed). */
@@ -41,12 +49,16 @@ export const registerCallHandlers = (socket: Socket): void => {
   socket.on('call:ringing', async ({ callId }) => {
     try {
       if (!callId) return;
+      const senderId = socket.data.user?.userId;
       const call = await Call.findById(callId).select('initiatorId status').lean();
-      if (call && call.initiatorId && (call.status === 'ringing' || call.status === 'active')) {
-        socket.to(`user:${call.initiatorId.toString()}`).emit('call:ringing', {
-          callId,
-          online: true,
-        });
+      if (!call || !call.initiatorId) return;
+      if (senderId && senderId === call.initiatorId.toString()) return;
+      if (call.status === 'ringing') {
+        ringingAckedCalls.add(callId);
+        setTimeout(() => ringingAckedCalls.delete(callId), 90_000);
+        const payload = { callId, online: true };
+        socket.to(`user:${call.initiatorId.toString()}`).emit('call:ringing', payload);
+        socket.to(`call:${callId}`).emit('call:ringing', payload);
       }
     } catch (err) {
       console.warn('call:ringing error:', err);
@@ -57,6 +69,7 @@ export const registerCallHandlers = (socket: Socket): void => {
     try {
       const userId = socket.data.user?.userId;
       if (!userId || !callId) return;
+      ringingAckedCalls.delete(callId);
       const result = await callService.endCall(callId, userId, 'rejected');
       if (typeof ack === 'function') ack({ success: true, ...result });
     } catch (err: any) {
@@ -68,6 +81,7 @@ export const registerCallHandlers = (socket: Socket): void => {
     try {
       const userId = socket.data.user?.userId;
       if (!userId || !callId) return;
+      ringingAckedCalls.delete(callId);
       const result = await callService.endCall(callId, userId, 'ended');
       if (typeof ack === 'function') ack({ success: true, ...result });
     } catch (err: any) {

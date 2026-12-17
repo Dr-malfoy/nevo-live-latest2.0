@@ -28,14 +28,20 @@ import {
   PiSparkleFill as Sparkle,
   PiTrendUpBold as TrendUp,
   PiArrowsOutBold as MaximizeIcon,
+  PiPhonePlusFill as PhonePlus,
 } from 'react-icons/pi';
 import AgoraRTC from 'agora-rtc-sdk-ng';
 import { getMediaUrl } from '../../lib/media';
 import { MicRequestBanner } from './MicRequestBanner';
-import { useUIStore } from '../../stores';
+import { GiftPopupStack } from '../room-overlay/GiftPopupStack';
+import { RoomChatPanel } from '../room-overlay/RoomChatPanel';
+import { WomenHostMissionWidget } from '../room-overlay/WomenHostMissionWidget';
+import { useUIStore, useBeautyStore } from '../../stores';
 import type { LiveHost, RoomMessage } from './types';
 
 const AGORA_APP_ID = import.meta.env.VITE_AGORA_APP_ID || '920b9d6ba006455f84f6a7106ea67a98';
+// 1x1 transparent GIF prevents Android WebView from ever showing its default grey "video pause" / play placeholder icon
+const TRANSPARENT_VIDEO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 /** Creates an animated 30fps canvas stream as fallback when camera hardware is absent or occupied */
 function createLiveCanvasStream(title: string): MediaStream {
@@ -218,8 +224,10 @@ export interface PKBattleViewProps {
   onMinimize?: () => void;
   onMaximize?: () => void;
   onCloseMini?: () => void;
+  onLeaveStream?: () => void;
   isMinimized?: boolean;
   isInPip?: boolean;
+  isAudioOnlyHidden?: boolean;
   onLike?: () => void;
   likeCount?: number;
   recentGifts?: PKRecentGift[];
@@ -247,6 +255,7 @@ export interface PKBattleViewProps {
   onOpenPKRank?: () => void;
   onOpenGift?: () => void;
   onShare?: () => void;
+  onOpenInviteCall?: () => void;
   isMirrored?: boolean;
   agoraChannelA?: string;
   agoraTokenA?: string;
@@ -283,8 +292,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   onMinimize,
   onMaximize,
   onCloseMini,
+  onLeaveStream,
   isMinimized = false,
   isInPip = false,
+  isAudioOnlyHidden = false,
   onLike,
   likeCount = 0,
   recentGifts = [],
@@ -311,6 +322,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   onOpenPKRank,
   onOpenGift,
   onShare,
+  onOpenInviteCall,
 }) => {
   // Resilient target end time calculated from endsAt timestamp or initial duration
   const targetEndTimeRef = useRef<number>(
@@ -324,6 +336,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const [autoCloseCountdown, setAutoCloseCountdown] = useState<number | null>(null);
 
   const [textInput, setTextInput] = useState('');
+  const hasActiveBeauty = useBeautyStore(
+    (s) => s.smoothness > 0.001 || s.whitening > 0.001 || s.activeSticker !== 'none'
+  );
 
   // Determine Host IDs and active sides safely with String conversion for ObjectIds
   const hostAId = leftHost.userId ? String(leftHost.userId) : (leftHost as any)._id ? String((leftHost as any)._id) : '';
@@ -429,9 +444,55 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const rightNicknameRef = useRef(rightHost.nickname);
   rightNicknameRef.current = rightHost.nickname;
 
+  const isLeftVoiceOnly = pkBattle?.hostA?.type === 'voice' || (isSideA && !videoEnabled);
+  const isRightVoiceOnly = pkBattle?.hostB?.type === 'voice' || (!isSideA && !videoEnabled);
+  const isMySideVoiceOnly = isSideA ? isLeftVoiceOnly : isRightVoiceOnly;
+  const isOpponentVoiceOnly = isSideA ? isRightVoiceOnly : isLeftVoiceOnly;
+
+  const isMySideVoiceOnlyRef = useRef(isMySideVoiceOnly);
+  isMySideVoiceOnlyRef.current = isMySideVoiceOnly;
+
+  const isOpponentVoiceOnlyRef = useRef(isOpponentVoiceOnly);
+  isOpponentVoiceOnlyRef.current = isOpponentVoiceOnly;
+
+  const [leftVideoReady, setLeftVideoReady] = useState(false);
+  const [rightVideoReady, setRightVideoReady] = useState(false);
+
+  // Immediately re-attach localMediaStream ONLY when the actual live video track ID changes (e.g. beauty swap / camera switch)
+  useEffect(() => {
+    if (!localMediaStream || isMySideVoiceOnly || (isCurrentHost && !cameraOn)) return;
+    const myContainer = document.getElementById(mySide === 'left' ? 'pk-video-left' : 'pk-video-right');
+    if (!myContainer) return;
+    const vTrack = localMediaStream.getVideoTracks().find((t) => t.readyState === 'live') || localMediaStream.getVideoTracks()[0];
+    if (!vTrack || vTrack.readyState !== 'live') return;
+    const videoEl = myContainer.querySelector('video:not(.agora_video_player video)') as HTMLVideoElement | null;
+    if (!videoEl) return;
+
+    const existingStream = videoEl.srcObject as MediaStream | null;
+    const existingTrack = existingStream?.getVideoTracks?.()[0];
+    // Never reset srcObject if the exact same live video track is already attached (prevents 1s blink/pause loop!)
+    if (existingTrack && existingTrack.id === vTrack.id && existingTrack.readyState === 'live') {
+      if (videoEl.paused) {
+        videoEl.play().catch(() => {});
+      }
+      return;
+    }
+
+    const cached = videoOnlyStreamCacheRef.current;
+    const nextStream =
+      cached && cached.trackId === vTrack.id ? cached.stream : new MediaStream([vTrack]);
+    videoOnlyStreamCacheRef.current = { trackId: vTrack.id, stream: nextStream };
+    videoEl.srcObject = nextStream;
+    videoEl.play().catch(() => {});
+  }, [localMediaStream, mySide, isMySideVoiceOnly, isCurrentHost, cameraOn]);
+
   const [selectedSide, setSelectedSide] = useState<'left' | 'right'>(
-    isCurrentHostB ? 'right' : 'left'
+    isSideA ? 'left' : 'right'
   );
+
+  useEffect(() => {
+    setSelectedSide(isSideA ? 'left' : 'right');
+  }, [battleId, isSideA]);
 
   // Keep callback refs stable across frequent re-renders
   const onEndPKRef = useRef(onEndPK);
@@ -494,6 +555,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       : null
   );
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
+  const [isOpponentMuted, setIsOpponentMuted] = useState(false);
+  const isOpponentMutedRef = useRef(isOpponentMuted);
+  isOpponentMutedRef.current = isOpponentMuted;
+  const applyOpponentMuteRef = useRef<((muted: boolean) => void) | null>(null);
   const isMiniOrPip = Boolean(isMinimized || isInPip);
   const resumePkMediaRef = useRef<(() => void) | null>(null);
 
@@ -667,6 +732,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     if (!myContainer) return;
     if (!cameraOn) {
       myContainer.classList.remove('bg-black');
+      if (mySide === 'left') setLeftVideoReady(false);
+      else setRightVideoReady(false);
       myContainer.querySelectorAll('video').forEach((v) => {
         v.style.display = 'none';
       });
@@ -675,6 +742,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         v.style.display = 'block';
         if (v.readyState >= 2 && v.videoWidth > 0) {
           myContainer.classList.add('bg-black');
+          if (mySide === 'left') setLeftVideoReady(true);
+          else setRightVideoReady(true);
         }
         if (v.paused) {
           v.play().catch(() => {});
@@ -685,7 +754,20 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
   useEffect(() => {
     setHasGivenPkLove(false);
+    setIsOpponentMuted(false);
+    isOpponentMutedRef.current = false;
   }, [battleId]);
+
+  const handleToggleOpponentMute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsOpponentMuted((prev) => {
+      const next = !prev;
+      isOpponentMutedRef.current = next;
+      applyOpponentMuteRef.current?.(next);
+      showToast(next ? 'Opponent speaker muted' : 'Opponent speaker unmuted', 'info');
+      return next;
+    });
+  };
 
   const handleHeartClick = () => {
     onLike?.();
@@ -778,6 +860,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         if (kind === 'local' && isCurrentHostRef.current && !cameraOnRef.current) return;
         if (v.videoWidth > 0 || v.readyState >= 2) {
           container.classList.add('bg-black');
+          if (container.id === 'pk-video-left') setLeftVideoReady(true);
+          else if (container.id === 'pk-video-right') setRightVideoReady(true);
         }
       };
 
@@ -823,6 +907,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         videoEl.defaultMuted = true;
         videoEl.playsInline = true;
         videoEl.controls = false;
+        videoEl.poster = TRANSPARENT_VIDEO_POSTER;
         videoEl.disablePictureInPicture = true;
         (videoEl as any).disableRemotePlayback = true;
         videoEl.removeAttribute('controls');
@@ -841,13 +926,22 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
       attachVideoPlaybackGuards(videoEl, container, kind);
 
-      const srcChanged = videoEl.srcObject !== stream;
+      const existingStream = videoEl.srcObject as MediaStream | null;
+      const existingTrack = existingStream?.getVideoTracks?.()[0];
+      const nextTrack = stream.getVideoTracks?.()[0];
+      const sameLiveTrack = Boolean(
+        existingTrack &&
+        nextTrack &&
+        existingTrack.id === nextTrack.id &&
+        existingTrack.readyState === 'live'
+      );
+      const srcChanged = !sameLiveTrack && videoEl.srcObject !== stream;
       if (srcChanged) {
         console.log('[CAM-DEBUG] PKBattleView attaching stream to container:', {
           ts: Date.now(),
           containerId: container.id,
           isMuted,
-          trackId: stream.getVideoTracks()[0]?.id,
+          trackId: nextTrack?.id,
         });
         videoEl.srcObject = stream;
       }
@@ -869,6 +963,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           document.body.appendChild(audioEl);
         }
         audioEl.srcObject = new MediaStream(stream.getAudioTracks());
+        audioEl.muted = isOpponentMutedRef.current;
+        audioEl.volume = isOpponentMutedRef.current ? 0 : 1;
         audioEl.play().catch(() => {});
       }
     };
@@ -922,6 +1018,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       if (isCancelled) return;
       const mySide = mySideRef.current;
       const myContainer = mySide === 'left' ? leftContainer : rightContainer;
+      // Audio-only live stays cleanly in Audio Mode in PK (show host avatar, never create fake canvas video)
+      if (isMySideVoiceOnlyRef.current) {
+        myContainer.classList.remove('bg-black');
+        myContainer.querySelectorAll('video').forEach((v) => v.remove());
+        return;
+      }
       if (isCurrentHostRef.current && !cameraOnRef.current) {
         myContainer.classList.remove('bg-black');
         return;
@@ -1098,6 +1200,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     ) => {
       if (isCancelled || agoraSubClient !== client || fallbackStarted) return;
       const uidStr = String(user.uid);
+      const numUid = Number(user.uid);
+      // Co-speaker guests join with UIDs 2,000,000..9,999,999 — isolate them strictly to their own host's room
+      // so the opposite side of the PK battle never hears opponent co-speakers.
+      if (Number.isFinite(numUid) && numUid >= 2000000 && numUid < 10000000) {
+        console.log('[PK-DEBUG] Skipping opponent guest co-speaker (isolated to opponent room):', { uid: uidStr, mediaType });
+        return;
+      }
       const lockKey = `${uidStr}:${mediaType}`;
       if (subscribingKeys.has(lockKey)) return;
 
@@ -1144,6 +1253,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             v.defaultMuted = true;
             v.playsInline = true;
             v.controls = false;
+            v.poster = TRANSPARENT_VIDEO_POSTER;
             v.disablePictureInPicture = true;
             (v as any).disableRemotePlayback = true;
             v.removeAttribute('controls');
@@ -1170,6 +1280,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           stopWebRtcAudio();
           try {
             user.audioTrack.play();
+            if (typeof user.audioTrack.setVolume === 'function') {
+              user.audioTrack.setVolume(isOpponentMutedRef.current ? 0 : 100);
+            }
             console.log('[PK-DEBUG] track-play success:', { uid: uidStr, mediaType: 'audio', source, channel: opponentChannel });
           } catch (playErr) {
             console.error('[PK-DEBUG] track-play failure:', { uid: uidStr, mediaType: 'audio', source, err: playErr });
@@ -1260,6 +1373,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             isAgoraVideoActive = activeVideoTracks.size > 0;
             const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
             targetContainer?.classList.remove('bg-black');
+            if (opponentSideRef.current === 'left') setLeftVideoReady(false);
+            else setRightVideoReady(false);
             targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
           }
         });
@@ -1279,6 +1394,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             isAgoraVideoActive = activeVideoTracks.size > 0;
             const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
             targetContainer?.classList.remove('bg-black');
+            if (opponentSideRef.current === 'left') setLeftVideoReady(false);
+            else setRightVideoReady(false);
             targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
           }
         });
@@ -1323,9 +1440,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
     setupAgoraSub(1);
 
-    // Watchdog: only trigger WebRTC fallback if Agora fails to deliver video within 6 seconds
+    // Watchdog: only trigger WebRTC fallback if Agora fails to deliver video within 6 seconds (skip if opponent is audio-only)
     fallbackWatchdogTimer = setTimeout(() => {
-      if (isCancelled || fallbackStarted || isAgoraVideoActive) return;
+      if (isCancelled || fallbackStarted || isAgoraVideoActive || isOpponentVoiceOnlyRef.current) return;
       const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
       const agoraVid = targetContainer?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
       if (!agoraVid || agoraVid.readyState < 2) {
@@ -1492,21 +1609,53 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       };
     }
 
-    // Keep PK audio & mic alive when screen turns off or app goes to background
-    const resumePkAudio = () => {
-      if (isCancelled) return;
+    const applyOpponentMute = (muted: boolean) => {
       if (agoraSubClient && agoraSubClient.remoteUsers) {
         agoraSubClient.remoteUsers.forEach((u: any) => {
-          if (u.audioTrack && !u.audioTrack.isPlaying) {
+          const numUid = Number(u.uid);
+          if (Number.isFinite(numUid) && numUid >= 2000000 && numUid < 10000000) return;
+          if (u.audioTrack && typeof u.audioTrack.setVolume === 'function') {
             try {
-              u.audioTrack.play();
+              u.audioTrack.setVolume(muted ? 0 : 100);
             } catch {}
           }
         });
       }
       const webrtcAudio = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement | null;
-      if (webrtcAudio && webrtcAudio.paused && !isAgoraAudioActive) {
-        webrtcAudio.play().catch(() => {});
+      if (webrtcAudio) {
+        webrtcAudio.muted = muted;
+        webrtcAudio.volume = muted ? 0 : 1;
+      }
+    };
+
+    applyOpponentMuteRef.current = applyOpponentMute;
+
+    // Keep PK audio & mic alive when screen turns off or app goes to background
+    const resumePkAudio = () => {
+      if (isCancelled) return;
+      if (agoraSubClient && agoraSubClient.remoteUsers) {
+        agoraSubClient.remoteUsers.forEach((u: any) => {
+          const numUid = Number(u.uid);
+          if (Number.isFinite(numUid) && numUid >= 2000000 && numUid < 10000000) return;
+          if (u.audioTrack && !u.audioTrack.isPlaying) {
+            try {
+              u.audioTrack.play();
+            } catch {}
+          }
+          if (u.audioTrack && typeof u.audioTrack.setVolume === 'function') {
+            try {
+              u.audioTrack.setVolume(isOpponentMutedRef.current ? 0 : 100);
+            } catch {}
+          }
+        });
+      }
+      const webrtcAudio = document.getElementById('pk-remote-webrtc-audio') as HTMLAudioElement | null;
+      if (webrtcAudio) {
+        webrtcAudio.muted = isOpponentMutedRef.current;
+        webrtcAudio.volume = isOpponentMutedRef.current ? 0 : 1;
+        if (webrtcAudio.paused && !isAgoraAudioActive) {
+          webrtcAudio.play().catch(() => {});
+        }
       }
       try {
         const audioCtx = (AgoraRTC as any)?.audioContext;
@@ -1550,6 +1699,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     return () => {
       isCancelled = true;
       resumePkMediaRef.current = null;
+      applyOpponentMuteRef.current = null;
       clearInterval(intervalCheck);
       if (agoraRetryTimer) clearTimeout(agoraRetryTimer);
       if (fallbackWatchdogTimer) clearTimeout(fallbackWatchdogTimer);
@@ -1562,6 +1712,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       cleanupAgoraSub();
       leftContainer.classList.remove('bg-black');
       rightContainer.classList.remove('bg-black');
+      setLeftVideoReady(false);
+      setRightVideoReady(false);
       leftContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
       rightContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
       sendingPcs.forEach((pc) => {
@@ -1580,7 +1732,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     };
   }, [socket, battleId, opponentStreamId, opponentChannel]);
 
-  // Keep both PK hosts' audio & video seamlessly playing across full <-> minimized transitions
+  // Keep both PK hosts' audio & video seamlessly playing across full <-> minimized <-> audio-only game transitions
   useEffect(() => {
     const fn = resumePkMediaRef.current;
     if (!fn) return;
@@ -1591,7 +1743,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [isMinimized, isInPip]);
+  }, [isMinimized, isInPip, isAudioOnlyHidden]);
 
   // Process and separate received gifts for Host A (Left) and Host B (Right)
   const { leftGifts, rightGifts, leftGiftTotal, rightGiftTotal } = useMemo(() => {
@@ -1687,6 +1839,18 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       )}
 
       {/* 1. TOP HEADER: Back + Merged User Count + Center Remaining Time (Min:Sec) + Tools/Exit */}
+      {!isMiniOrPip && isHost && (
+        <div className="absolute top-14 left-2.5 z-30 pointer-events-none">
+          <WomenHostMissionWidget socket={socket} onBeforeNavigate={onMinimize} />
+        </div>
+      )}
+      {!isMiniOrPip && (
+        <GiftPopupStack
+          socket={socket}
+          roomId={currentStreamId || streamIdA || ''}
+          acceptedRoomIds={[streamIdA, streamIdB].filter(Boolean) as string[]}
+        />
+      )}
       {!isMiniOrPip && (
       <div className="relative z-20 flex items-center justify-between px-3 pt-3 pb-2 shrink-0 border-b border-white/5 bg-black/40 backdrop-blur-md">
         {/* Left: Minimize button & Merged Total Viewers */}
@@ -1748,6 +1912,23 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             </button>
           )}
 
+          {/* Quick Host Opponent Speaker Mute/Unmute button */}
+          {isHost && (
+            <button
+              type="button"
+              onClick={handleToggleOpponentMute}
+              className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[11px] font-black transition-all shadow-sm active:scale-95 ${
+                isOpponentMuted
+                  ? 'bg-red-500/25 border-red-400/50 text-red-300'
+                  : 'bg-purple-500/25 border-purple-400/50 text-purple-200'
+              }`}
+              title={isOpponentMuted ? 'Opponent Speaker Muted (Tap to Unmute)' : 'Opponent Speaker On (Tap to Mute)'}
+            >
+              {isOpponentMuted ? <SpeakerOff className="w-3.5 h-3.5 text-red-400" /> : <SpeakerOn className="w-3.5 h-3.5 text-purple-200" />}
+              <span className="hidden sm:inline">{isOpponentMuted ? 'Spk Off' : 'Speaker'}</span>
+            </button>
+          )}
+
           {/* Quick Co-Speakers Pill if any guest on mic */}
           {speakers && speakers.length > 0 && (
             <button
@@ -1758,6 +1939,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             >
               <Mic className="w-3 h-3 text-pink-400" />
               <span>{speakers.length}</span>
+            </button>
+          )}
+
+          {/* Quick Host Call Invite Button (Invite Friends + Viewers to Call in PK) */}
+          {isHost && onOpenInviteCall && (
+            <button
+              type="button"
+              onClick={onOpenInviteCall}
+              className="flex items-center gap-1 px-2 py-1 rounded-full bg-gradient-to-r from-pink-500/80 to-purple-600/80 hover:from-pink-500 hover:to-purple-600 border border-pink-400/50 text-[11px] font-black text-white transition-all shadow-sm active:scale-95"
+              title="Invite Friends & Viewers to Call"
+            >
+              <PhonePlus className="w-3.5 h-3.5 text-white" />
+              <span className="hidden sm:inline">Invite</span>
             </button>
           )}
 
@@ -1783,7 +1977,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             <SettingsIcon className="w-4 h-4" />
           </button>
 
-          {isHost && (
+          {isHost ? (
             <button
               type="button"
               onClick={handleHostQuitClick}
@@ -1792,6 +1986,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             >
               <X className="w-4 h-4" />
             </button>
+          ) : (
+            onLeaveStream && (
+              <button
+                type="button"
+                onClick={onLeaveStream}
+                className="flex items-center gap-1 px-2.5 h-8 rounded-full bg-red-600/40 hover:bg-red-600/70 border border-red-500/40 transition-all text-[11px] font-black text-red-100 active:scale-95"
+                title="Leave Live"
+                aria-label="Leave Live"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Leave</span>
+              </button>
+            )
           )}
         </div>
       </div>
@@ -1879,8 +2086,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             {/* Live Video Mount Point (Agora/WebRTC video streams attach here) */}
             <PKVideoMount id="pk-video-left" />
 
-            {/* Ambient Background & Poster Fallback (static so WebView doesn't flash poster every 1s) */}
-            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none">
+            {/* Ambient Background & Poster Fallback (hidden while live video is playing so avatar can never flash) */}
+            <div
+              className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none ${
+                leftVideoReady && !isLeftVoiceOnly ? 'opacity-0' : 'opacity-100'
+              }`}
+            >
               {leftHost.avatar ? (
                 <img
                   src={getMediaUrl(leftHost.avatar)}
@@ -1908,18 +2119,35 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               <div className="flex items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-red-600 text-[9px] font-black text-white flex items-center gap-1 shadow-md">
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                  LIVE
+                  {isLeftVoiceOnly ? 'AUDIO' : 'LIVE'}
                 </span>
 
-                {/* Animated Speaking / Audio wave equalizer (Hosts can talk to each other) */}
-                <div
-                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
-                  title="Microphone Active"
-                >
-                  <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="w-1 h-3 rounded-full bg-emerald-400 animate-pulse [animation-delay:150ms]" />
-                  <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse [animation-delay:300ms]" />
-                </div>
+                {/* Animated Speaking / Audio wave equalizer OR Host Mute/Unmute Opponent Speaker */}
+                {isHost && opponentSide === 'left' ? (
+                  <button
+                    type="button"
+                    onClick={handleToggleOpponentMute}
+                    className={`pointer-events-auto flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-black transition-all active:scale-95 ${
+                      isOpponentMuted
+                        ? 'bg-red-600/80 border-red-400/60 text-white'
+                        : 'bg-black/70 border-emerald-400/50 text-emerald-300'
+                    }`}
+                    title={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
+                    aria-label={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
+                  >
+                    {isOpponentMuted ? <SpeakerOff className="w-3 h-3" /> : <SpeakerOn className="w-3 h-3" />}
+                    <span>{isOpponentMuted ? 'Muted' : 'Sound'}</span>
+                  </button>
+                ) : (
+                  <div
+                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
+                    title="Microphone Active"
+                  >
+                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="w-1 h-3 rounded-full bg-emerald-400 animate-pulse [animation-delay:150ms]" />
+                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse [animation-delay:300ms]" />
+                  </div>
+                )}
               </div>
 
               {/* Host A Individual Viewer Count */}
@@ -2007,8 +2235,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             {/* Live Video Mount Point */}
             <PKVideoMount id="pk-video-right" />
 
-            {/* Ambient Background & Poster Fallback (static so WebView doesn't flash poster every 1s) */}
-            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none">
+            {/* Ambient Background & Poster Fallback (hidden while live video is playing so avatar can never flash) */}
+            <div
+              className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none ${
+                rightVideoReady && !isRightVoiceOnly ? 'opacity-0' : 'opacity-100'
+              }`}
+            >
               {rightHost.avatar ? (
                 <img
                   src={getMediaUrl(rightHost.avatar)}
@@ -2038,19 +2270,36 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               </span>
 
               <div className="flex items-center gap-1.5">
-                {/* Speaking audio wave indicator */}
-                <div
-                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
-                  title="Microphone Active"
-                >
-                  <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="w-1 h-3 rounded-full bg-emerald-400 animate-pulse [animation-delay:150ms]" />
-                  <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse [animation-delay:300ms]" />
-                </div>
+                {/* Speaking audio wave indicator OR Host Mute/Unmute Opponent Speaker */}
+                {isHost && opponentSide === 'right' ? (
+                  <button
+                    type="button"
+                    onClick={handleToggleOpponentMute}
+                    className={`pointer-events-auto flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-black transition-all active:scale-95 ${
+                      isOpponentMuted
+                        ? 'bg-red-600/80 border-red-400/60 text-white'
+                        : 'bg-black/70 border-emerald-400/50 text-emerald-300'
+                    }`}
+                    title={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
+                    aria-label={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
+                  >
+                    {isOpponentMuted ? <SpeakerOff className="w-3 h-3" /> : <SpeakerOn className="w-3 h-3" />}
+                    <span>{isOpponentMuted ? 'Muted' : 'Sound'}</span>
+                  </button>
+                ) : (
+                  <div
+                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
+                    title="Microphone Active"
+                  >
+                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="w-1 h-3 rounded-full bg-emerald-400 animate-pulse [animation-delay:150ms]" />
+                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse [animation-delay:300ms]" />
+                  </div>
+                )}
 
                 <span className="px-2 py-0.5 rounded-full bg-red-600 text-[9px] font-black text-white flex items-center gap-1 shadow-md">
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                  LIVE
+                  {isRightVoiceOnly ? 'AUDIO' : 'LIVE'}
                 </span>
               </div>
             </div>
@@ -2304,34 +2553,18 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         </div>
       </div>
 
-      {/* 5. LIVE CHAT STREAM: Users can see comments and chat in real-time */}
-      <div className="relative z-10 flex-1 min-h-[70px] overflow-y-auto px-3 py-1 space-y-1.5 no-scrollbar">
-        {messages.length > 0 ? (
-          messages.slice(-20).map((m, idx) => (
-            <div
-              key={idx}
-              className="flex items-start gap-1.5 bg-black/45 backdrop-blur-md rounded-xl px-2.5 py-1 border border-white/5 max-w-[90%]"
-            >
-              <div className="w-5 h-5 rounded-full overflow-hidden border border-white/20 shrink-0 mt-0.5">
-                {m.avatar ? (
-                  <img src={getMediaUrl(m.avatar)} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full bg-purple-900 flex items-center justify-center text-[9px] font-bold">
-                    {m.nickname?.charAt(0) || 'U'}
-                  </div>
-                )}
-              </div>
-              <div className="text-[11px] leading-snug min-w-0">
-                <span className="font-extrabold text-purple-300 mr-1">{m.nickname}:</span>
-                <span className="text-white/90 break-words">{m.message}</span>
-              </div>
-            </div>
-          ))
-        ) : (
-          <div className="flex items-center text-[10px] text-white/30 italic px-2 py-1">
-            Say something to support your team…
-          </div>
-        )}
+      {/* 5. SHARED CHAT PANEL: All / Room / Chat */}
+      <div className="relative z-10 flex-1 min-h-[70px] flex items-end px-2.5 pb-1">
+        <RoomChatPanel
+          socket={socket}
+          roomType="pk"
+          roomId={currentStreamId || streamIdA || ''}
+          messages={messages}
+          onOpenGiftTab={() =>
+            onSendGift(selectedSide === 'left' ? leftHost.userId : rightHost.userId, selectedSide)
+          }
+          onMinimizeBeforeNavigate={onMinimize}
+        />
       </div>
 
       {/* 6. BOTTOM ACTION BAR: Supporting Selector + Send Gift + Chat Input + Live Tools Access + Likes */}
@@ -2400,6 +2633,25 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               <SendIcon className="w-4 h-4" />
             </button>
           </form>
+
+          {/* Quick Host Beauty & AR Stickers Button */}
+          {isHost && onOpenBeauty && (
+            <button
+              type="button"
+              onClick={onOpenBeauty}
+              className={`relative w-10 h-10 rounded-2xl active:scale-95 transition-all flex items-center justify-center text-white border shrink-0 ${
+                hasActiveBeauty
+                  ? 'bg-gradient-to-tr from-pink-500 to-purple-600 border-pink-300/60 shadow-md shadow-pink-500/40'
+                  : 'bg-white/10 hover:bg-white/15 border-white/15'
+              }`}
+              title="Face Beauty & AR Stickers"
+            >
+              <Wand2 className="w-4 h-4" />
+              {hasActiveBeauty && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border border-[#080511]" />
+              )}
+            </button>
+          )}
 
           {/* Host Live Tools Access Button (Opens full tools sheet: Mic, Flip cam, Beauty, Audio, etc.) */}
           {isHost && (

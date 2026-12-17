@@ -1,5 +1,6 @@
-import { BrowserRouter, Routes, Route, Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Routes, Route, Outlet, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BottomNav, GoLiveFab, Header } from './components/layout';
 import { ToastContainer } from './components/ui';
@@ -34,6 +35,7 @@ import {
   Discover,
   PublicProfile,
   FollowersList,
+  ContributionList,
   Chats,
   ChatThread,
   AviatorGame,
@@ -90,15 +92,6 @@ import { About } from './pages/About';
 // Lazy-load the premium roulette screen (heavy SVG + framer-motion).
 const RouletteGame = lazy(() => import('./pages/RouletteGame'));
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30000,
-      retry: 1,
-    },
-  },
-});
-
 /** Screens that render their own header — the shared one would duplicate it. */
 const OWN_HEADER_ROUTES = ['/profile', '/', '/party', '/social', '/chats'];
 
@@ -132,6 +125,13 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
 
   const { activeCall, callAccepted, setActiveCall, setCallAccepted, endActiveCall } = useCallStore();
+  const [pendingLiveCallInvite, setPendingLiveCallInvite] = useState<{
+    streamId: string;
+    hostId?: string;
+    hostNickname?: string;
+    hostAvatar?: string;
+    streamTitle?: string;
+  } | null>(null);
   useAppUpdate();
   const forceUpdateBlocked = useAppUpdateStore(
     (s) =>
@@ -167,6 +167,7 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
         if (!callData?.callId || callData.initiatorId === user?._id) return;
         const cur = useCallStore.getState().activeCall;
         if (cur?.incoming?.callId === callData.callId) return;
+        useSocketStore.getState().socket?.emit('call:ringing', { callId: callData.callId });
         setActiveCall({
           incoming: {
             callId: callData.callId,
@@ -205,6 +206,7 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
           if (!callData?.callId || callData.initiatorId === user?._id) return;
           const cur = useCallStore.getState().activeCall;
           if (cur?.incoming?.callId === callData.callId) return;
+          useSocketStore.getState().socket?.emit('call:ringing', { callId: callData.callId });
           setActiveCall({
             incoming: {
               callId: callData.callId,
@@ -239,13 +241,23 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
   // Real-time balance sync (gifts, recharges, games, etc.) — keeps the persisted user fresh
   useEffect(() => {
     if (!socket) return;
-    const onBalance = (data: { coins?: number; diamonds?: number; tickets?: number; wealthExp?: number; wealthLevel?: number }) => {
+    const onBalance = (data: {
+      coins?: number;
+      diamonds?: number;
+      tickets?: number;
+      wealthExp?: number;
+      wealthLevel?: number;
+      liveExp?: number;
+      liveLevel?: number;
+    }) => {
       const updates: any = {};
       if (typeof data.coins === 'number') updates.coins = data.coins;
       if (typeof data.diamonds === 'number') updates.diamonds = data.diamonds;
       if (typeof data.tickets === 'number') updates.tickets = data.tickets;
       if (typeof data.wealthExp === 'number') updates.wealthExp = data.wealthExp;
       if (typeof data.wealthLevel === 'number') updates.wealthLevel = data.wealthLevel;
+      if (typeof data.liveExp === 'number') updates.liveExp = data.liveExp;
+      if (typeof data.liveLevel === 'number') updates.liveLevel = data.liveLevel;
       if (Object.keys(updates).length > 0) {
         updateUser(updates);
       }
@@ -315,6 +327,7 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
         }
       }
 
+      socket.emit('call:ringing', { callId: payload.callId });
       setActiveCall({
         incoming: {
           callId: payload.callId,
@@ -328,6 +341,14 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
       });
     };
 
+    const onCallAccept = (payload: any) => {
+      if (!payload?.callId) return;
+      const cur = useCallStore.getState().activeCall;
+      if (cur?.outgoing?.callId === payload.callId) {
+        setCallAccepted(true);
+      }
+    };
+
     const onCallEnd = (payload: any) => {
       if (payload?.callId) {
         const cur = useCallStore.getState().activeCall;
@@ -337,13 +358,26 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
       }
     };
 
+    const onLiveCallInvited = (payload: any) => {
+      if (!payload?.streamId) return;
+      // If user is already inside this live stream, LiveStream/LiveRoom handles the invite banner
+      if (location.pathname === `/live/${payload.streamId}` || location.pathname === `/stream/${payload.streamId}`) {
+        return;
+      }
+      setPendingLiveCallInvite(payload);
+    };
+
     socket.on('call:invite', onCallInvite);
+    socket.on('call:accept', onCallAccept);
     socket.on('call:end', onCallEnd);
+    socket.on('stream:mic:invited', onLiveCallInvited);
     return () => {
       socket.off('call:invite', onCallInvite);
+      socket.off('call:accept', onCallAccept);
       socket.off('call:end', onCallEnd);
+      socket.off('stream:mic:invited', onLiveCallInvited);
     };
-  }, [socket, location.pathname, user?._id, setActiveCall, endActiveCall]);
+  }, [socket, location.pathname, user?._id, setActiveCall, setCallAccepted, endActiveCall]);
 
   // Native Android full-screen intent / notification action listener
   useEffect(() => {
@@ -355,6 +389,9 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
         return;
       }
 
+      if (!detail.autoAccept) {
+        useSocketStore.getState().socket?.emit('call:ringing', { callId: detail.callId });
+      }
       setActiveCall({
         incoming: {
           callId: detail.callId,
@@ -454,6 +491,70 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
       <GlobalLivePlayer />
       <GlobalPartyPlayer />
       <UpdateModal />
+      {pendingLiveCallInvite && (
+        <div className="fixed top-14 inset-x-4 max-w-md mx-auto z-[999] bg-[#1a1333]/95 backdrop-blur-xl border border-pink-500/50 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 text-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {pendingLiveCallInvite.hostAvatar ? (
+              <img
+                src={pendingLiveCallInvite.hostAvatar}
+                alt=""
+                className="w-10 h-10 rounded-full object-cover border border-pink-400 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-full bg-pink-500/20 border border-pink-400 flex items-center justify-center text-sm font-bold text-pink-200 shrink-0">
+                {pendingLiveCallInvite.hostNickname?.charAt(0) || 'H'}
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-white truncate">
+                {pendingLiveCallInvite.hostNickname || 'Host'} invited you to a live call!
+              </p>
+              <p className="text-[11px] text-white/65 truncate">
+                {pendingLiveCallInvite.streamTitle || 'Tap Join to enter live & speak'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (socket && pendingLiveCallInvite?.streamId) {
+                  socket.emit('stream:mic:invite-respond', {
+                    streamId: pendingLiveCallInvite.streamId,
+                    accepted: false,
+                  });
+                }
+                setPendingLiveCallInvite(null);
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-colors"
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const sid = pendingLiveCallInvite?.streamId;
+                if (sid) {
+                  try {
+                    sessionStorage.setItem('nevo:autoJoinMicStream', sid);
+                  } catch {}
+                  socket?.emit('stream:mic:invite-respond', {
+                    streamId: sid,
+                    accepted: true,
+                  });
+                  setPendingLiveCallInvite(null);
+                  navigate(`/live/${sid}`);
+                } else {
+                  setPendingLiveCallInvite(null);
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 text-xs font-black text-white shadow-lg active:scale-95 transition-all"
+            >
+              Join
+            </button>
+          </div>
+        </div>
+      )}
       {activeCall && (
         <CallScreen
           key={activeCall.incoming?.callId || activeCall.outgoing?.callId || 'global-call'}
@@ -494,7 +595,8 @@ const AgentRoute = ({ children }: { children: React.ReactNode }) => {
 
 const AuthRoute = ({ children }: { children: React.ReactNode }) => {
   const isAuth = useAuthStore((s) => s.isAuthenticated);
-  if (isAuth) return <Navigate to="/" replace />;
+  const [searchParams] = useSearchParams();
+  if (isAuth && searchParams.get('addAccount') !== '1') return <Navigate to="/" replace />;
   return <>{children}</>;
 };
 
@@ -748,6 +850,14 @@ export default function App() {
             <Route
               path="/user/:id"
               element={<ProtectedRoute><PublicProfile /></ProtectedRoute>}
+            />
+            <Route
+              path="/user/:id/contribution-ranking"
+              element={<ProtectedRoute><ContributionList /></ProtectedRoute>}
+            />
+            <Route
+              path="/contribution-ranking"
+              element={<ProtectedRoute><ContributionList /></ProtectedRoute>}
             />
             <Route
               path="/user/:id/:listType"

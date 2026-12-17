@@ -6,6 +6,7 @@ export interface AviatorState {
   multiplier: number;
   crashPoint: number | null;
   endsAt: number;
+  serverTime?: number;
   liveBetCount: number;
 }
 

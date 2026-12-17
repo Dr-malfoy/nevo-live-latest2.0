@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { PiCaretLeftBold as ArrowLeft, PiFloppyDiskFill as Save, PiBuildingsFill as Building2, PiLinkBold as Link2, PiLinkBreakBold as Unlink, PiMagnifyingGlassBold as Search, PiUserPlusFill as UserPlus, PiTrashFill as Trash2, PiShieldCheckFill as ShieldCheck, PiFileTextFill as FileText, PiBookOpenFill as BookOpen, PiInfoFill as Info, PiWarningFill as AlertTriangle, PiKeyFill as KeyRound, PiSparkleFill as Sparkles, PiUsersFill as Users, PiHeadphonesFill as Headphones } from 'react-icons/pi';
+import { PiCaretLeftBold as ArrowLeft, PiFloppyDiskFill as Save, PiBuildingsFill as Building2, PiLinkBold as Link2, PiLinkBreakBold as Unlink, PiMagnifyingGlassBold as Search, PiUserPlusFill as UserPlus, PiTrashFill as Trash2, PiShieldCheckFill as ShieldCheck, PiFileTextFill as FileText, PiBookOpenFill as BookOpen, PiInfoFill as Info, PiWarningFill as AlertTriangle, PiKeyFill as KeyRound, PiSparkleFill as Sparkles, PiUsersFill as Users, PiHeadphonesFill as Headphones, PiArrowsLeftRightFill as SwitchIcon } from 'react-icons/pi';
 
 import { useNavigate } from 'react-router-dom';
 import { Button, Input } from '../components/ui';
+import { AccountSwitcherSheet } from '../components/user';
 import { useAuthStore } from '../stores';
 import { usersApi, agencyApi } from '../api';
 
 export const Settings = () => {
   const navigate = useNavigate();
-  const { user, updateUser, logout } = useAuthStore();
+  const { user, updateUser, logout, savedAccounts } = useAuthStore();
   const [nickname, setNickname] = useState(user?.nickname || '');
   const [saving, setSaving] = useState(false);
+  const [showAccountSwitcher, setShowAccountSwitcher] = useState(false);
 
   // Change password flow
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -454,6 +456,17 @@ export const Settings = () => {
             <AlertTriangle className="w-4 h-4 text-red-400" /> Account
           </h3>
           <button
+            onClick={() => setShowAccountSwitcher(true)}
+            className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-dark-700 transition-colors text-sm"
+          >
+            <span className="flex items-center gap-3">
+              <SwitchIcon className="w-4 h-4 text-indigo-400" /> Switch Account
+            </span>
+            <span className="text-xs text-ink-muted bg-dark-700 px-2 py-0.5 rounded-full">
+              {savedAccounts.length} {savedAccounts.length === 1 ? 'account' : 'accounts'}
+            </span>
+          </button>
+          <button
             onClick={openPasswordModal}
             className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-dark-700 transition-colors text-sm"
           >
@@ -597,6 +610,7 @@ export const Settings = () => {
           </div>
         </div>
       )}
+      <AccountSwitcherSheet isOpen={showAccountSwitcher} onClose={() => setShowAccountSwitcher(false)} />
     </div>
   );
 };

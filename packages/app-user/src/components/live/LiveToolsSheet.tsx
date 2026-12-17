@@ -85,6 +85,7 @@ export interface LiveToolsSheetProps {
   onOpenLuckyBox?: () => void;
   onOpenAdmins?: () => void;
   onOpenGames?: () => void;
+  onOpenMakeAWish?: () => void;
 }
 
 interface ToolButtonProps {
@@ -189,6 +190,7 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
   onOpenLuckyBox,
   onOpenAdmins,
   onOpenGames,
+  onOpenMakeAWish,
 }) => {
   const showToast = useUIStore((s) => s.showToast);
   const navigate = useNavigate();
@@ -525,6 +527,18 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
                     badgeColor={micOn ? 'bg-emerald-500' : 'bg-red-500'}
                     active={micOn}
                     onClick={() => onToggleMic()}
+                  />
+                )}
+
+                {onOpenMakeAWish && (
+                  <ToolButton
+                    id="make_a_wish"
+                    label="Make A Wish"
+                    icon={<Star className="w-6 h-6 text-amber-300" />}
+                    onClick={() => {
+                      onClose();
+                      onOpenMakeAWish();
+                    }}
                   />
                 )}
 

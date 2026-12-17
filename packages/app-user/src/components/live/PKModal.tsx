@@ -377,18 +377,18 @@ export const PKModal: React.FC<PKModalProps> = ({
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-500/30">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-500/30 shrink-0">
               <Swords className="w-5 h-5 text-white" />
             </div>
-            <div>
-              <h3 className="text-base font-extrabold tracking-wide text-white flex items-center gap-1.5">
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm sm:text-base font-extrabold tracking-wide text-white flex items-center gap-1.5 flex-wrap">
                 PK BATTLE MATCH
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300 font-bold border border-pink-500/30 uppercase">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300 font-bold border border-pink-500/30 uppercase shrink-0">
                   1v1 Live
                 </span>
               </h3>
-              <p className="text-[11px] text-white/50">Challenge another host to a real-time gift battle</p>
+              <p className="text-[11px] text-white/50 truncate">Challenge another host to a real-time gift battle</p>
             </div>
           </div>
           <button
@@ -396,7 +396,7 @@ export const PKModal: React.FC<PKModalProps> = ({
               stopMatchmaking();
               onClose();
             }}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center text-white/70 hover:text-white"
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 transition-colors flex items-center justify-center text-white/70 hover:text-white shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

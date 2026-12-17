@@ -43,9 +43,8 @@ export const levelService = {
     let badgeIcon = '';
 
     if (isLivestream) {
-      const liveStreamSeconds = user?.liveStreamSeconds || 0;
-      const liveStreamMinutes = user?.liveStreamMinutes || Math.floor(liveStreamSeconds / 60);
-      const levelInfo = calculateLiveLevel(liveStreamMinutes, user?.liveLevel || 1);
+      const liveExp = Math.max(0, user?.liveExp || 0);
+      const levelInfo = calculateLiveLevel(liveExp);
       points = levelInfo.currentPoints;
       level = levelInfo.level;
       remaining = levelInfo.remaining;
@@ -53,7 +52,7 @@ export const levelService = {
       badgeIcon = user?.equippedBadge?.image || '';
     } else {
       const wealthExp = Math.max(0, user?.wealthExp || 0);
-      const levelInfo = calculateWealthLevel(wealthExp, user?.wealthLevel || user?.level || 1);
+      const levelInfo = calculateWealthLevel(wealthExp);
       points = levelInfo.currentPoints;
       level = levelInfo.level;
       remaining = levelInfo.remaining;

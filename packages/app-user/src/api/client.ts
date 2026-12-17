@@ -25,21 +25,67 @@ export function getDeviceId(): string {
   return id;
 }
 
+/**
+ * Clear only the currently active account session from localStorage while keeping
+ * any other saved accounts intact for quick switching.
+ */
+export function clearActiveAuthStorage(): void {
+  if (typeof window === 'undefined') return;
+  const raw = localStorage.getItem('auth-storage');
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    const state = parsed?.state;
+    if (!state) {
+      localStorage.removeItem('auth-storage');
+      return;
+    }
+    const activeToken = state.token;
+    const activeUserId = state.user?._id;
+    const remaining = Array.isArray(state.savedAccounts)
+      ? state.savedAccounts.filter(
+          (a: any) =>
+            a?.token !== activeToken &&
+            (!activeUserId || a?.user?._id !== activeUserId)
+        )
+      : [];
+
+    if (remaining.length === 0) {
+      localStorage.removeItem('auth-storage');
+      return;
+    }
+
+    parsed.state = {
+      ...state,
+      user: null,
+      token: null,
+      isAuthenticated: false,
+      savedAccounts: remaining,
+    };
+    localStorage.setItem('auth-storage', JSON.stringify(parsed));
+  } catch {
+    localStorage.removeItem('auth-storage');
+  }
+}
+
 client.interceptors.request.use((config) => {
   const deviceId = getDeviceId();
   if (deviceId) {
     config.headers['X-Device-Id'] = deviceId;
   }
 
-  const stored = localStorage.getItem('auth-storage');
-  if (stored) {
-    try {
-      const { state } = JSON.parse(stored);
-      const token = state?.token;
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    } catch {}
+  // Respect an explicit Authorization header (e.g. during account-switch token verification)
+  if (!config.headers.Authorization) {
+    const stored = localStorage.getItem('auth-storage');
+    if (stored) {
+      try {
+        const { state } = JSON.parse(stored);
+        const token = state?.token;
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
+      } catch {}
+    }
   }
   return config;
 });
@@ -47,12 +93,16 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (res) => res,
   (err) => {
+    if (err.config?.headers?.['X-Skip-Auth-Redirect'] === '1') {
+      return Promise.reject(err);
+    }
+
     const status = err.response?.status;
     const msg = String(err.response?.data?.error || '').toLowerCase();
     const isBlockedAccount =
       status === 403 && (msg.includes('banned') || msg.includes('deleted'));
     if (status === 401 || isBlockedAccount) {
-      localStorage.removeItem('auth-storage');
+      clearActiveAuthStorage();
       if (
         typeof window !== 'undefined' &&
         window.location.pathname !== '/login' &&

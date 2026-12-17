@@ -1,5 +1,7 @@
-export const MAX_LEVEL = 100;
-export const MAX_WEALTH_DIAMONDS = 100_000_000; // 100 Million Diamonds reaches Level 100
+export const MAX_LEVEL = 1000;
+export const MAX_WEALTH_EXP = 100_000_000;
+export const MAX_WEALTH_DIAMONDS = 100_000_000; // Alias for backwards compatibility
+export const MAX_LIVE_EXP = 100_000_000;
 
 export interface LevelInfo {
   level: number;
@@ -17,75 +19,31 @@ export interface LevelMilestone {
 }
 
 /**
- * Generates progressive milestones for Wealth Level from Level 1 (0 Diamonds)
- * to Level 100 (exactly 100,000,000 Diamonds top-up).
+ * Generates level milestones with exact formula:
+ * Level 1 needs 100,000 diamonds to reach Level 2.
+ * Each subsequent level increases the requirement by 50,000 diamonds (Level 2 requires 150,000 more, etc.).
+ * Level 1: min 0, next 100,000
+ * Level 2: min 100,000, next 250,000
+ * Level 3: min 250,000, next 450,000
+ * Level 4: min 450,000, next 700,000
  */
-function generateWealthMilestones(targetMaxExp: number = 100_000_000, power: number = 2.5): LevelMilestone[] {
-  const milestones: LevelMilestone[] = [];
-  for (let lvl = 1; lvl <= MAX_LEVEL; lvl++) {
-    if (lvl === 1) {
-      milestones.push({ level: lvl, min: 0, next: 0 });
-      continue;
-    }
-    if (lvl === MAX_LEVEL) {
-      milestones.push({ level: lvl, min: targetMaxExp, next: Infinity });
-      continue;
-    }
-    const ratio = (lvl - 1) / (MAX_LEVEL - 1);
-    let min = Math.round(targetMaxExp * Math.pow(ratio, power));
-    if (min >= 10_000_000) min = Math.round(min / 100_000) * 100_000;
-    else if (min >= 1_000_000) min = Math.round(min / 10_000) * 10_000;
-    else if (min >= 100_000) min = Math.round(min / 1_000) * 1_000;
-    else if (min >= 10_000) min = Math.round(min / 100) * 100;
-    else if (min >= 1_000) min = Math.round(min / 50) * 50;
-    else min = Math.round(min / 10) * 10;
-
-    const prevMin = milestones[milestones.length - 1].min;
-    if (min <= prevMin) {
-      min = prevMin + 50;
-    }
-
-    milestones.push({ level: lvl, min, next: 0 });
-  }
-  for (let i = 0; i < MAX_LEVEL - 1; i++) {
-    milestones[i].next = milestones[i + 1].min;
-  }
-  return milestones;
-}
-
-function generateMilestones(baseExp: number, growthFactor: number): LevelMilestone[] {
+function generateExpMilestones(): LevelMilestone[] {
   const milestones: LevelMilestone[] = [];
   let currentMin = 0;
-
   for (let lvl = 1; lvl <= MAX_LEVEL; lvl++) {
-    if (lvl === MAX_LEVEL) {
-      milestones.push({
-        level: lvl,
-        min: currentMin,
-        next: Infinity,
-      });
-      break;
-    }
-
-    const tierStep = Math.round(baseExp * Math.pow(lvl, growthFactor));
-    const next = currentMin + tierStep;
-
-    milestones.push({
-      level: lvl,
-      min: currentMin,
-      next,
-    });
-
-    currentMin = next;
+    milestones.push({ level: lvl, min: currentMin, next: 0 });
+    const stepNeeded = 100_000 + (lvl - 1) * 50_000;
+    currentMin += stepNeeded;
   }
-
+  for (let i = 0; i < milestones.length - 1; i++) {
+    milestones[i].next = milestones[i + 1].min;
+  }
+  milestones[milestones.length - 1].next = Infinity;
   return milestones;
 }
 
-// Wealth Level: 100-level ladder up to 100 Million Diamonds
-export const WEALTH_MILESTONES: LevelMilestone[] = generateWealthMilestones(100_000_000, 2.5);
-// Live Level milestones based on live stream broadcast duration (in minutes)
-export const LIVE_MILESTONES: LevelMilestone[] = generateMilestones(60, 1.45);
+export const WEALTH_MILESTONES: LevelMilestone[] = generateExpMilestones();
+export const LIVE_MILESTONES: LevelMilestone[] = generateExpMilestones();
 
 export function formatLiveTime(minutes: number): string {
   if (minutes < 60) {
@@ -99,31 +57,22 @@ export function formatLiveTime(minutes: number): string {
   return `${hours}h ${remainingMins}m`;
 }
 
-export function calculateWealthLevel(diamonds: number = 0, fallbackLevel?: number): LevelInfo {
-  const points = Math.max(0, diamonds || 0);
+function computeLevelFromMilestones(exp: number, milestones: LevelMilestone[]): LevelInfo {
+  const points = Math.max(0, exp || 0);
 
-  let matched = WEALTH_MILESTONES[0];
-  for (let i = WEALTH_MILESTONES.length - 1; i >= 0; i--) {
-    if (points >= WEALTH_MILESTONES[i].min) {
-      matched = WEALTH_MILESTONES[i];
+  let matched = milestones[0];
+  for (let i = milestones.length - 1; i >= 0; i--) {
+    if (points >= milestones[i].min) {
+      matched = milestones[i];
       break;
     }
   }
 
-  // Non-decreasing level guarantee: if user previously reached a higher level, never downgrade
-  if (fallbackLevel && fallbackLevel > matched.level) {
-    const cappedLvl = Math.min(MAX_LEVEL, Math.max(1, fallbackLevel));
-    const fallbackMilestone = WEALTH_MILESTONES[cappedLvl - 1];
-    if (fallbackMilestone) {
-      matched = fallbackMilestone;
-    }
-  }
+  const level = Math.max(1, matched.level);
 
-  const level = Math.min(MAX_LEVEL, Math.max(1, matched.level));
-
-  if (level >= MAX_LEVEL) {
+  if (matched.next === Infinity) {
     return {
-      level: MAX_LEVEL,
+      level,
       currentPoints: Math.max(points, matched.min),
       tierMin: matched.min,
       tierNext: matched.min,
@@ -149,52 +98,15 @@ export function calculateWealthLevel(diamonds: number = 0, fallbackLevel?: numbe
 }
 
 /**
- * Live Level is calculated from the user's total live streaming time (in minutes).
+ * Wealth Level is calculated strictly from gifts sent and coins/diamonds spent.
  */
-export function calculateLiveLevel(liveStreamMinutes: number = 0, fallbackLevel?: number): LevelInfo {
-  const points = Math.max(0, liveStreamMinutes || 0);
+export function calculateWealthLevel(wealthExp: number = 0, _fallbackLevel?: number): LevelInfo {
+  return computeLevelFromMilestones(wealthExp, WEALTH_MILESTONES);
+}
 
-  let matched = LIVE_MILESTONES[0];
-  for (let i = LIVE_MILESTONES.length - 1; i >= 0; i--) {
-    if (points >= LIVE_MILESTONES[i].min) {
-      matched = LIVE_MILESTONES[i];
-      break;
-    }
-  }
-
-  if (fallbackLevel && fallbackLevel > matched.level) {
-    const cappedLvl = Math.min(MAX_LEVEL, Math.max(1, fallbackLevel));
-    const fallbackMilestone = LIVE_MILESTONES[cappedLvl - 1];
-    if (fallbackMilestone) {
-      matched = fallbackMilestone;
-    }
-  }
-
-  const level = Math.min(MAX_LEVEL, Math.max(1, matched.level));
-
-  if (level >= MAX_LEVEL) {
-    return {
-      level: MAX_LEVEL,
-      currentPoints: Math.max(points, matched.min),
-      tierMin: matched.min,
-      tierNext: matched.min,
-      progress: 100,
-      remaining: 0,
-    };
-  }
-
-  const effectivePoints = Math.max(points, matched.min);
-  const span = matched.next - matched.min;
-  const currentInTier = Math.max(0, effectivePoints - matched.min);
-  const progress = span > 0 ? Math.min(100, Math.max(0, (currentInTier / span) * 100)) : 100;
-  const remaining = Math.max(0, matched.next - effectivePoints);
-
-  return {
-    level,
-    currentPoints: effectivePoints,
-    tierMin: matched.min,
-    tierNext: matched.next,
-    progress: Number(progress.toFixed(1)),
-    remaining,
-  };
+/**
+ * Live Level is calculated strictly from gifts received.
+ */
+export function calculateLiveLevel(liveExp: number = 0, _fallbackLevel?: number): LevelInfo {
+  return computeLevelFromMilestones(liveExp, LIVE_MILESTONES);
 }

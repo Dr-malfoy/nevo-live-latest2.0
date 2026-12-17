@@ -1,7 +1,8 @@
 import { Types } from 'mongoose';
-import { StoreItem, UserInventory, User, AuditLog, StoreCategory } from '../models';
+import { StoreItem, UserInventory, User, AuditLog, Transaction, StoreCategory } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { getIO } from '../socket';
+import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
 
 export interface BuyItemParams {
   userId: string;
@@ -146,9 +147,11 @@ export const storeService = {
     } else if (isDiamonds) {
       updateFilter.diamonds = { $gte: price };
       updateAction.$inc.diamonds = -price;
+      updateAction.$inc.wealthExp = price;
     } else {
       updateFilter.coins = { $gte: price };
       updateAction.$inc.coins = -price;
+      updateAction.$inc.wealthExp = price;
     }
 
     const updatedBuyer = await User.findOneAndUpdate(updateFilter, updateAction, { new: true });
@@ -165,10 +168,17 @@ export const storeService = {
       // Check if displayId is already taken by another user
       const existingUserWithUid = await User.findOne({ uid: item.displayId });
       if (existingUserWithUid) {
-        // Refund buyer balance
+        // Refund buyer balance (and roll back wealthExp if paid with coins/diamonds)
         const refundAction: any = { $inc: {} };
-        if (isTickets) refundAction.$inc.tickets = price;
-        else refundAction.$inc.coins = price;
+        if (isTickets) {
+          refundAction.$inc.tickets = price;
+        } else if (isDiamonds) {
+          refundAction.$inc.diamonds = price;
+          refundAction.$inc.wealthExp = -price;
+        } else {
+          refundAction.$inc.coins = price;
+          refundAction.$inc.wealthExp = -price;
+        }
         await User.updateOne({ _id: buyer._id }, refundAction);
         throw new AppError('This ID is no longer available', 409);
       }
@@ -258,6 +268,57 @@ export const storeService = {
       acquiredAt: new Date(),
     });
 
+    // 7b. Sync Wealth Level for buyer (coins/diamonds spent) & Live Level for gift recipient
+    if (!isTickets) {
+      const newWealthLevel = calculateWealthLevel(updatedBuyer.wealthExp || 0).level;
+      const newLevel = Math.max(newWealthLevel, updatedBuyer.liveLevel || 1, 1);
+      if (newWealthLevel !== updatedBuyer.wealthLevel || newLevel !== updatedBuyer.level) {
+        await User.updateOne(
+          { _id: buyer._id },
+          { $set: { wealthLevel: newWealthLevel, level: newLevel } }
+        );
+      }
+      updatedBuyer.wealthLevel = newWealthLevel;
+      updatedBuyer.level = newLevel;
+
+      await Transaction.create({
+        userId: buyer._id,
+        type: 'store_purchase',
+        amount: price,
+        currency: isDiamonds ? 'diamond' : 'coin',
+        targetId: recipient._id,
+        targetModel: 'User',
+        status: 'completed',
+        description: `Purchased ${item.name}${giftToUserId ? ` for ${recipient.nickname}` : ''}`,
+      }).catch(() => {});
+
+      if (giftToUserId && giftToUserId !== userId) {
+        const updatedRecipient = await User.findOneAndUpdate(
+          { _id: recipient._id },
+          { $inc: { liveExp: price } },
+          { new: true }
+        );
+        if (updatedRecipient) {
+          const recipientLiveLevel = calculateLiveLevel(updatedRecipient.liveExp || 0).level;
+          const recipientLevel = Math.max(updatedRecipient.wealthLevel || 1, recipientLiveLevel, 1);
+          if (recipientLiveLevel !== updatedRecipient.liveLevel || recipientLevel !== updatedRecipient.level) {
+            await User.updateOne(
+              { _id: recipient._id },
+              { $set: { liveLevel: recipientLiveLevel, level: recipientLevel } }
+            );
+          }
+          try {
+            getIO().to(`user:${recipient._id}`).emit('balance:update', {
+              coins: updatedRecipient.coins,
+              diamonds: updatedRecipient.diamonds,
+              liveExp: updatedRecipient.liveExp,
+              liveLevel: recipientLiveLevel,
+            });
+          } catch {}
+        }
+      }
+    }
+
     // Push real-time balance update to buyer socket room
     try {
       getIO().to(`user:${userId}`).emit('balance:update', {
@@ -266,6 +327,8 @@ export const storeService = {
         tickets: updatedBuyer.tickets,
         wealthExp: updatedBuyer.wealthExp,
         wealthLevel: updatedBuyer.wealthLevel,
+        liveExp: updatedBuyer.liveExp,
+        liveLevel: updatedBuyer.liveLevel,
       });
     } catch {}
 

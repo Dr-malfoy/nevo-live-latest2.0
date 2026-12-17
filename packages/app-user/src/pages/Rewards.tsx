@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   PiCaretRightBold as ChevronRight,
   PiCaretUpBold as ChevronUp,
@@ -64,11 +64,24 @@ const RewardPill = ({ reward }: { reward: TaskReward }) => {
 
 export const Rewards = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const showToast = useUIStore((s) => s.showToast);
   const { user, updateUser, fetchProfile } = useAuthStore();
 
+  const initialGroupParam = searchParams.get('group') as TaskGroup | null;
+  const validInitialGroup: TaskGroup =
+    initialGroupParam && GROUPS.some((g) => g.key === initialGroupParam) ? initialGroupParam : 'daily';
+
   const [tab, setTab] = useState<'regular' | 'activity'>('regular');
-  const [group, setGroup] = useState<TaskGroup>('daily');
+  const [group, setGroup] = useState<TaskGroup>(validInitialGroup);
+
+  useEffect(() => {
+    const param = searchParams.get('group') as TaskGroup | null;
+    if (param && GROUPS.some((g) => g.key === param)) {
+      setTab('regular');
+      setGroup(param);
+    }
+  }, [searchParams]);
   const [board, setBoard] = useState<TaskBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});

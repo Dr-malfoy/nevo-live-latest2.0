@@ -4,6 +4,7 @@ import { getBangladeshDayBounds } from '../utils/date';
 import { getIO } from '../socket';
 import { taskService } from './task.service';
 import { referralService } from './referral.service';
+import { calculateWealthLevel } from '../utils/userLevels';
 
 // Lucky spin slices: 10 diamond prize slices (50, 100, 150, 200, 250, 450, 750, 1000, 2500, 5000 💎)
 // Probability configuration: in 1000 spins, 5000 💎 has exactly 10% chance (100 / 1000)
@@ -448,13 +449,22 @@ export class GamesHubService {
 
     // If daily free spin is already used, this spin costs 1000 diamonds
     if (!isFreeSpin) {
-      if ((user.diamonds || 0) < EXTRA_SPIN_COST_DIAMONDS) {
+      const updatedSpinUser = await User.findOneAndUpdate(
+        { _id: userId, diamonds: { $gte: EXTRA_SPIN_COST_DIAMONDS } },
+        { $inc: { diamonds: -EXTRA_SPIN_COST_DIAMONDS, wealthExp: EXTRA_SPIN_COST_DIAMONDS } },
+        { new: true }
+      );
+      if (!updatedSpinUser) {
         throw new AppError(`Insufficient diamonds. Each spin costs ${EXTRA_SPIN_COST_DIAMONDS} 💎.`, 400);
       }
-      await User.updateOne(
-        { _id: userId, diamonds: { $gte: EXTRA_SPIN_COST_DIAMONDS } },
-        { $inc: { diamonds: -EXTRA_SPIN_COST_DIAMONDS } }
-      );
+      const newWealthLevel = calculateWealthLevel(updatedSpinUser.wealthExp || 0).level;
+      const newLevel = Math.max(newWealthLevel, updatedSpinUser.liveLevel || 1, 1);
+      if (newWealthLevel !== updatedSpinUser.wealthLevel || newLevel !== updatedSpinUser.level) {
+        await User.updateOne(
+          { _id: userId },
+          { $set: { wealthLevel: newWealthLevel, level: newLevel } }
+        );
+      }
       await Transaction.create({
         userId,
         type: 'game_bet',
@@ -502,7 +512,28 @@ export class GamesHubService {
       cost,
     });
 
-    const updated = await User.findById(userId).select('coins diamonds tickets').lean();
+    const updated = await User.findById(userId).select('nickname coins diamonds tickets').lean();
+
+    if (slice.amount > 0) {
+      Promise.all([
+        import('../models').then((m) => m.GiftEconomyConfig.getConfig()),
+        import('./roomFeed.service'),
+      ])
+        .then(([cfg, { roomFeedService }]) => {
+          const threshold = cfg.globalFeed?.luckySpinWinThreshold ?? 500;
+          if (slice.amount >= threshold) {
+            roomFeedService.emitGlobalFeedEvent({
+              source: 'lucky_spin',
+              highlightName: updated?.nickname || 'Player',
+              amount: slice.amount,
+              message: `${updated?.nickname || 'Player'} won ${slice.amount.toLocaleString()} 💎 in Lucky Spin`,
+              ctaLabel: 'Go and see >>',
+              ctaTarget: '/lucky-spin',
+            });
+          }
+        })
+        .catch(() => {});
+    }
 
     return {
       sliceIndex: slice.index,

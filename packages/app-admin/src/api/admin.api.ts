@@ -46,10 +46,35 @@ export const adminApi = {
   endStream: (id: string) => client.put(`/admin/streams/${id}/end`),
   getTransactions: (params?: Record<string, any>) => client.get('/admin/transactions', { params }),
   getAgents: () => client.get('/admin/agents'),
-  getGifts: () => client.get('/admin/gifts'),
+  getGifts: (params?: Record<string, any>) => client.get('/admin/gifts', { params }),
   createGift: (data: any) => client.post('/admin/gifts', data),
   updateGift: (id: string, data: any) => client.put(`/admin/gifts/${id}`, data),
   deleteGift: (id: string) => client.delete(`/admin/gifts/${id}`),
+  getGiftCategories: () => client.get('/admin/gift-categories'),
+  createGiftCategory: (data: any) => client.post('/admin/gift-categories', data),
+  updateGiftCategory: (id: string, data: any) => client.put(`/admin/gift-categories/${id}`, data),
+  reorderGiftCategories: (orderedIds: string[]) =>
+    client.patch('/admin/gift-categories/reorder', { orderedIds }),
+  toggleGiftCategory: (id: string) => client.patch(`/admin/gift-categories/${id}/toggle`),
+  getEconomyConfig: () => client.get('/admin/economy/config'),
+  updateEconomyConfig: (data: any) => client.put('/admin/economy/config', data),
+  getLuckyConfig: () => client.get('/admin/lucky/config'),
+  updateLuckyConfig: (data: any) => client.put('/admin/lucky/config', data),
+  toggleLuckyKillSwitch: (killSwitch?: boolean) =>
+    client.post('/admin/lucky/kill-switch', killSwitch !== undefined ? { killSwitch } : {}),
+  upsertGiftLuckyConfig: (giftId: string, data: any) =>
+    client.put(`/admin/lucky/gifts/${giftId}`, data),
+  simulateLuckyRtp: (data: any) => client.post('/admin/lucky/simulate', data),
+  getLuckyReport: (params?: { from?: string; to?: string; giftId?: string }) =>
+    client.get('/admin/lucky/report', { params }),
+  uploadFile: (file: File, folder = 'gifts') => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('folder', folder);
+    return client.post('/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
   getBadges: () => client.get('/admin/badges'),
   createBadge: (data: any) => client.post('/admin/badges', data),
   updateBadge: (id: string, data: any) => client.put(`/admin/badges/${id}`, data),

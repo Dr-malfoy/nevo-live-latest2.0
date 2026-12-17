@@ -1,6 +1,9 @@
 import { Socket } from 'socket.io';
 import { getIO } from '.';
 import { User, Gift, Room } from '../models';
+import { userIdToAgoraUid } from '../controllers/room.controller';
+import { roomFeedService } from '../services/roomFeed.service';
+import { roomOverlayService } from '../services/roomOverlay.service';
 
 export const broadcastViewerCount = async (roomId: string) => {
   try {
@@ -9,6 +12,7 @@ export const broadcastViewerCount = async (roomId: string) => {
     const count = sockets.length;
     io.to(`room:${roomId}`).emit('room:viewer-count', { count });
     await Room.updateOne({ _id: roomId }, { viewerCount: count }).catch(() => {});
+    roomOverlayService.emitThrottledViewersUpdate('party', String(roomId)).catch(() => {});
     return count;
   } catch {
     return 0;
@@ -110,12 +114,20 @@ export const registerRoomHandlers = (socket: Socket): void => {
   socket.on('room:chat', async ({ roomId, message }) => {
     if (!roomId || !message) return;
     const { userId, nickname, avatar, level } = await getUserProfile(socket.data.user?.userId);
+    const cleanMsg = String(message).slice(0, 500);
+    roomFeedService.recordChat('party', String(roomId), {
+      userId: String(userId || ''),
+      nickname,
+      avatar,
+      level,
+      message: cleanMsg,
+    });
     const payload = {
       userId,
       nickname,
       avatar,
       level,
-      message: String(message).slice(0, 500),
+      message: cleanMsg,
     };
     getIO().to(`room:${roomId}`).emit('room:chat-message', payload);
   });
@@ -123,12 +135,20 @@ export const registerRoomHandlers = (socket: Socket): void => {
   socket.on('room:message', async ({ roomId, message }) => {
     if (!roomId || !message) return;
     const { userId, nickname, avatar, level } = await getUserProfile(socket.data.user?.userId);
+    const cleanMsg = String(message).slice(0, 500);
+    roomFeedService.recordChat('party', String(roomId), {
+      userId: String(userId || ''),
+      nickname,
+      avatar,
+      level,
+      message: cleanMsg,
+    });
     const payload = {
       userId,
       nickname,
       avatar,
       level,
-      message: String(message).slice(0, 500),
+      message: cleanMsg,
     };
     getIO().to(`room:${roomId}`).emit('room:message', payload);
   });
@@ -230,10 +250,14 @@ export const registerRoomHandlers = (socket: Socket): void => {
           room.seats.forEach((s) => {
             if (s.userId?.toString() === String(requesterUserId)) {
               s.userId = undefined;
+              (s as any).videoEnabled = false;
+              (s as any).agoraUid = null;
             }
           });
 
           seat.userId = requesterUserId as any;
+          (seat as any).videoEnabled = false;
+          (seat as any).agoraUid = userIdToAgoraUid(String(requesterUserId));
           await room.save();
 
           const populated = await room.populate('seats.userId', 'uid nickname avatar');
@@ -368,10 +392,14 @@ export const registerRoomHandlers = (socket: Socket): void => {
         if (s.userId && s.userId.toString() === userId) {
           s.userId = undefined;
           (s as any).isMuted = false;
+          (s as any).videoEnabled = false;
+          (s as any).agoraUid = null;
         }
       });
 
       seat.userId = userId as any;
+      (seat as any).videoEnabled = false;
+      (seat as any).agoraUid = userIdToAgoraUid(userId);
       await room.save();
 
       const populated = await room.populate('seats.userId', 'uid nickname avatar');
@@ -381,6 +409,41 @@ export const registerRoomHandlers = (socket: Socket): void => {
       });
     } catch (err) {
       console.error('[roomHandlers] room:seat:invite-respond error:', err);
+    }
+  });
+
+  // Toggle live camera video on a Party seat (Host or Seated Guest)
+  socket.on('room:video-toggle', async ({ roomId, enabled, agoraUid }) => {
+    const userId = socket.data.user?.userId;
+    if (!roomId || !userId) return;
+
+    try {
+      const room = await Room.findById(roomId);
+      if (!room) return;
+
+      const isHost = room.ownerId.toString() === userId;
+      const seat = room.seats.find(
+        (s) => (isHost && s.index === 1) || (s.userId && s.userId.toString() === userId)
+      );
+      if (!seat) return;
+
+      const resolvedUid =
+        typeof agoraUid === 'number' && Number.isFinite(agoraUid) && agoraUid > 0
+          ? agoraUid
+          : userIdToAgoraUid(userId);
+
+      (seat as any).videoEnabled = Boolean(enabled);
+      (seat as any).agoraUid = resolvedUid;
+      await room.save();
+
+      getIO().to(`room:${roomId}`).emit('room:video-changed', {
+        roomId,
+        userId,
+        enabled: Boolean(enabled),
+        agoraUid: resolvedUid,
+      });
+    } catch (err) {
+      console.error('[roomHandlers] room:video-toggle error:', err);
     }
   });
 };

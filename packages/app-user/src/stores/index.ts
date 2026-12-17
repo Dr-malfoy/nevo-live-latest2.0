@@ -7,3 +7,4 @@ export { useLivePlayerStore } from './liveStore';
 export { usePartyPlayerStore } from './partyPlayerStore';
 export { useCallStore, type ActiveCallData, type CallIncomingPayload, type CallOutgoingPayload } from './callStore';
 export { useAppUpdateStore, type AppUpdateStatus } from './appUpdateStore';
+export { useBeautyStore, type ARStickerId, type BeautyEngineMode } from './beautyStore';

@@ -8,6 +8,147 @@ import { uploadService } from './upload.service';
 import { notificationService } from './notification.service';
 
 import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
+import { getBangladeshDayBounds, getBangladeshMonthBounds } from '../utils/date';
+import { getIO } from '../socket';
+
+const HEARTBEAT_STALE_MS = 180_000;
+
+interface ActivePartySummary {
+  _id: any;
+  name?: string;
+  isPrivate: boolean;
+  viewerCount: number;
+}
+
+async function getActiveRoomStatusMap(userIds: string[]): Promise<{
+  liveMap: Map<string, any>;
+  partyMap: Map<string, ActivePartySummary>;
+}> {
+  const uniqueIds = Array.from(new Set(userIds.map((id) => String(id || '').trim()).filter(Boolean)));
+  const liveMap = new Map<string, any>();
+  const partyMap = new Map<string, ActivePartySummary>();
+
+  if (uniqueIds.length === 0) {
+    return { liveMap, partyMap };
+  }
+
+  const idSet = new Set(uniqueIds);
+  const staleBefore = new Date(Date.now() - HEARTBEAT_STALE_MS);
+
+  const [activeStreams, activeRooms] = await Promise.all([
+    LiveStream.find({
+      hostId: { $in: uniqueIds },
+      status: 'live',
+      $or: [{ heartbeatAt: { $gte: staleBefore } }, { heartbeatAt: { $exists: false } }],
+    })
+      .sort({ startedAt: -1 })
+      .select('_id hostId title cover type viewerCount')
+      .lean(),
+    Room.find({
+      status: 'active',
+      $or: [
+        { ownerId: { $in: uniqueIds } },
+        { 'seats.userId': { $in: uniqueIds } },
+      ],
+    })
+      .sort({ updatedAt: -1 })
+      .select('_id ownerId name isPrivate viewerCount seats.userId')
+      .lean(),
+  ]);
+
+  for (const s of activeStreams) {
+    const hId = s.hostId ? String(s.hostId) : '';
+    if (hId && !liveMap.has(hId)) {
+      liveMap.set(hId, s);
+    }
+  }
+
+  for (const room of activeRooms as any[]) {
+    const summary: ActivePartySummary = {
+      _id: room._id,
+      name: room.name,
+      isPrivate: Boolean(room.isPrivate),
+      viewerCount: room.viewerCount || 0,
+    };
+    const ownerIdStr = room.ownerId ? String(room.ownerId) : '';
+    if (ownerIdStr && idSet.has(ownerIdStr) && !partyMap.has(ownerIdStr)) {
+      partyMap.set(ownerIdStr, summary);
+    }
+    if (Array.isArray(room.seats)) {
+      for (const seat of room.seats) {
+        const seatUid = seat?.userId ? String(seat.userId) : '';
+        if (seatUid && idSet.has(seatUid) && !partyMap.has(seatUid)) {
+          partyMap.set(seatUid, summary);
+        }
+      }
+    }
+  }
+
+  // Socket.IO fallback for audience viewers inside a party room
+  const unresolvedIds = uniqueIds.filter((uid) => !partyMap.has(uid));
+  if (unresolvedIds.length > 0) {
+    try {
+      const io = getIO();
+      const userToCandidateRoomIds = new Map<string, string[]>();
+      const candidateRoomIdSet = new Set<string>();
+
+      for (const uid of unresolvedIds) {
+        const socketIds = io?.sockets?.adapter?.rooms?.get(`user:${uid}`);
+        if (!socketIds || socketIds.size === 0) continue;
+
+        const roomIdsForUser: string[] = [];
+        for (const sid of socketIds) {
+          const sock = io.sockets.sockets.get(sid);
+          if (!sock) continue;
+          for (const r of sock.rooms) {
+            const match = /^room:([a-fA-F0-9]{24})$/.exec(r);
+            if (match) {
+              roomIdsForUser.push(match[1]);
+              candidateRoomIdSet.add(match[1]);
+            }
+          }
+        }
+        if (roomIdsForUser.length > 0) {
+          userToCandidateRoomIds.set(uid, roomIdsForUser);
+        }
+      }
+
+      if (candidateRoomIdSet.size > 0) {
+        const verifiedRooms = await Room.find({
+          _id: { $in: Array.from(candidateRoomIdSet) },
+          status: 'active',
+        })
+          .select('_id name isPrivate viewerCount')
+          .lean();
+
+        const verifiedRoomMap = new Map<string, ActivePartySummary>();
+        for (const r of verifiedRooms as any[]) {
+          verifiedRoomMap.set(String(r._id), {
+            _id: r._id,
+            name: r.name,
+            isPrivate: Boolean(r.isPrivate),
+            viewerCount: r.viewerCount || 0,
+          });
+        }
+
+        for (const [uid, candidateIds] of userToCandidateRoomIds.entries()) {
+          if (partyMap.has(uid)) continue;
+          for (const rid of candidateIds) {
+            const found = verifiedRoomMap.get(rid);
+            if (found) {
+              partyMap.set(uid, found);
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+      // Socket.IO may not be initialized in standalone scripts or unit tests
+    }
+  }
+
+  return { liveMap, partyMap };
+}
 
 /**
  * Fields every user card / list row needs: identity, level + noble for the
@@ -15,13 +156,21 @@ import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
  * the flag, and lastActiveAt for the online dot (requirement #3).
  */
 const CARD_FIELDS =
-  'uid nickname avatar cover level wealthLevel liveLevel wealthExp liveStreamSeconds liveStreamMinutes equipped equippedBadge equippedFrame isAgent isAdmin isDeveloper isDiamondSeller diamondSellerBadge noble role sellerType hostBadge hostBadgeType hostBadgeAssignedAt hostBadgeExpiresAt verification country gender genderUpdatedAt bio tags lastActiveAt diamonds coins isVip hasPurchasedDiamonds callPricePerMinute';
+  'uid nickname avatar cover level wealthLevel liveLevel wealthExp liveExp liveStreamSeconds liveStreamMinutes equipped equippedBadge equippedFrame isAgent isAdmin isDeveloper isDiamondSeller diamondSellerBadge noble role sellerType hostBadge hostBadgeType hostBadgeAssignedAt hostBadgeExpiresAt verification country gender genderUpdatedAt bio tags lastActiveAt diamonds coins isVip hasPurchasedDiamonds callPricePerMinute';
 
 /** A user counts as online if they were active in the last 5 minutes. */
 const ONLINE_WINDOW_MS = 5 * 60 * 1000;
 
-const isOnline = (lastActiveAt?: Date | null): boolean =>
-  !!lastActiveAt && Date.now() - new Date(lastActiveAt).getTime() < ONLINE_WINDOW_MS;
+const isOnline = (lastActiveAt?: Date | null, userId?: string): boolean => {
+  if (userId) {
+    try {
+      if ((getIO()?.sockets?.adapter?.rooms?.get(`user:${userId}`)?.size ?? 0) > 0) {
+        return true;
+      }
+    } catch {}
+  }
+  return !!lastActiveAt && Date.now() - new Date(lastActiveAt).getTime() < ONLINE_WINDOW_MS;
+};
 
 /** Whole years between `birthday` and today, or null when no birthday is set. */
 const ageFrom = (birthday?: Date | null): number | null => {
@@ -39,13 +188,12 @@ const ageFrom = (birthday?: Date | null): number | null => {
 const decorate = (plain: any) => {
   const isVip = Boolean(plain?.isVip || plain?.hasPurchasedDiamonds || (plain?.wealthExp && plain.wealthExp > 0) || (plain?.diamonds && plain?.diamonds > 0) || plain?.noble);
   const wealthExp = Math.max(0, plain?.wealthExp || 0);
-  const calculatedWealth = calculateWealthLevel(wealthExp, plain?.wealthLevel || plain?.level);
-  const wealthLevel = Math.max(plain?.wealthLevel || 1, calculatedWealth.level);
+  const wealthLevel = calculateWealthLevel(wealthExp).level;
   const liveStreamSeconds = plain?.liveStreamSeconds || 0;
   const liveStreamMinutes = plain?.liveStreamMinutes || Math.floor(liveStreamSeconds / 60);
-  const calculatedLive = calculateLiveLevel(liveStreamMinutes, plain?.liveLevel || plain?.level);
-  const liveLevel = Math.max(plain?.liveLevel || 1, calculatedLive.level);
-  const level = plain?.level && plain.level > 1 ? plain.level : Math.max(wealthLevel, liveLevel, 1);
+  const liveExp = Math.max(0, plain?.liveExp || 0);
+  const liveLevel = calculateLiveLevel(liveExp).level;
+  const level = Math.max(wealthLevel, liveLevel, 1);
   const isDiamondSeller = Boolean(
     plain?.isDiamondSeller ||
     plain?.diamondSellerBadge ||
@@ -56,6 +204,7 @@ const decorate = (plain: any) => {
     ...plain,
     callPricePerMinute: typeof plain?.callPricePerMinute === 'number' ? plain.callPricePerMinute : 1000,
     wealthExp,
+    liveExp,
     liveStreamSeconds,
     liveStreamMinutes,
     hostBadge: plain?.hostBadge || 'none',
@@ -64,7 +213,7 @@ const decorate = (plain: any) => {
     diamondSellerBadge: isDiamondSeller,
     role: isDiamondSeller ? 'diamond_seller' : plain?.role,
     sellerType: isDiamondSeller ? 'diamond_seller' : plain?.sellerType,
-    online: isOnline(plain?.lastActiveAt),
+    online: isOnline(plain?.lastActiveAt, plain?._id ? String(plain._id) : undefined),
     age: ageFrom(plain?.birthday),
     isVip,
     hasPurchasedDiamonds: Boolean(plain?.hasPurchasedDiamonds || isVip),
@@ -109,12 +258,55 @@ export const userService = {
       }
     }
 
-    // Wealth level is strictly derived from diamond top-up wealthExp (never from reward diamonds or coins)
-    const currentWealthExp = Math.max(0, obj.wealthExp || 0);
-    const calculatedWealth = calculateWealthLevel(currentWealthExp, obj.wealthLevel);
-    obj.wealthLevel = Math.max(obj.wealthLevel || 1, calculatedWealth.level);
+    // One-time migration to v2 leveling rules:
+    // Live Level = gifts received; Wealth Level = gifts sent + coins/diamonds spent.
+    if (!obj.levelV2Synced) {
+      try {
+        const [giftReceivedAgg, spentAgg] = await Promise.all([
+          Transaction.aggregate([
+            { $match: { targetId: user._id, type: 'gift_send', status: 'completed' } },
+            { $group: { _id: null, total: { $sum: '$amount' } } },
+          ]),
+          Transaction.aggregate([
+            {
+              $match: {
+                userId: user._id,
+                type: { $in: ['gift_send', 'store_purchase', 'call_payment'] },
+                status: 'completed',
+              },
+            },
+            { $group: { _id: null, total: { $sum: '$amount' } } },
+          ]),
+        ]);
+        obj.liveExp = Math.max(0, Math.round(giftReceivedAgg[0]?.total || 0));
+        obj.wealthExp = Math.max(0, Math.round(spentAgg[0]?.total || 0));
+        obj.liveLevel = calculateLiveLevel(obj.liveExp).level;
+        obj.wealthLevel = calculateWealthLevel(obj.wealthExp).level;
+        obj.level = Math.max(obj.wealthLevel, obj.liveLevel, 1);
+        obj.levelV2Synced = true;
+        User.updateOne(
+          { _id: user._id },
+          {
+            $set: {
+              liveExp: obj.liveExp,
+              liveLevel: obj.liveLevel,
+              wealthExp: obj.wealthExp,
+              wealthLevel: obj.wealthLevel,
+              level: obj.level,
+              levelV2Synced: true,
+            },
+          }
+        ).catch(() => {});
+      } catch {}
+    } else {
+      obj.wealthExp = Math.max(0, obj.wealthExp || 0);
+      obj.liveExp = Math.max(0, obj.liveExp || 0);
+      obj.wealthLevel = calculateWealthLevel(obj.wealthExp).level;
+      obj.liveLevel = calculateLiveLevel(obj.liveExp).level;
+      obj.level = Math.max(obj.wealthLevel, obj.liveLevel, 1);
+    }
 
-    // Backfill historical live streaming time if missing
+    // Backfill historical live streaming time if missing (used for Agency/Host bonus tracking)
     if (!obj.liveStreamSeconds) {
       try {
         const streamStats = await LiveStream.aggregate([
@@ -140,7 +332,6 @@ export const userService = {
               $set: {
                 liveStreamSeconds: obj.liveStreamSeconds,
                 liveStreamMinutes: obj.liveStreamMinutes,
-                liveLevel: calculateLiveLevel(obj.liveStreamMinutes, user.liveLevel).level,
               },
             }
           ).catch(() => {});
@@ -196,12 +387,13 @@ export const userService = {
     delete plain.following;
     delete plain.followers;
 
-    const activeStream = await LiveStream.findOne({ hostId: targetUserId, status: 'live' })
-      .select('_id title cover type viewerCount')
-      .lean();
+    const { liveMap, partyMap } = await getActiveRoomStatusMap([targetUserId]);
+    const activeStream = liveMap.get(targetUserId) || null;
+    const activeParty = partyMap.get(targetUserId) || null;
 
+    const decorated = decorate(plain);
     return {
-      ...decorate(plain),
+      ...decorated,
       ...stats,
       // Legacy aliases — older screens still read these two names.
       followingCount: stats.following,
@@ -213,6 +405,10 @@ export const userService = {
       isLive: Boolean(activeStream),
       liveStreamId: activeStream ? activeStream._id.toString() : null,
       liveStream: activeStream || null,
+      isInParty: Boolean(activeParty),
+      partyRoomId: activeParty ? activeParty._id.toString() : null,
+      partyRoom: activeParty || null,
+      online: Boolean(decorated.online || activeStream || activeParty),
     };
   },
 
@@ -302,7 +498,24 @@ export const userService = {
     const pageIds = friendIds.slice(getSkip(page, limit), getSkip(page, limit) + limit);
 
     const friends = await User.find({ _id: { $in: pageIds } }).select(CARD_FIELDS);
-    return { data: friends.map((f) => decorate(f.toObject())), total };
+    const { liveMap, partyMap } = await getActiveRoomStatusMap(friends.map((f) => f._id.toString()));
+    return {
+      data: friends.map((f) => {
+        const uidStr = f._id.toString();
+        const activeStream = liveMap.get(uidStr) || null;
+        const activeParty = partyMap.get(uidStr) || null;
+        const base = decorate(f.toObject());
+        return {
+          ...base,
+          online: Boolean(base.online || activeStream || activeParty),
+          isLive: Boolean(activeStream),
+          liveStreamId: activeStream ? activeStream._id.toString() : null,
+          isInParty: Boolean(activeParty),
+          partyRoomId: activeParty ? activeParty._id.toString() : null,
+        };
+      }),
+      total,
+    };
   },
 
   /** Cheap presence write — called from the auth middleware on each request. */
@@ -367,11 +580,25 @@ export const userService = {
       .skip((page - 1) * limit)
       .limit(limit);
 
-    // Attach follower counts
+    const { liveMap, partyMap } = await getActiveRoomStatusMap(users.map((u) => u._id.toString()));
+
+    // Attach follower counts + active live/party status
     const data = await Promise.all(
       users.map(async (u) => {
         const followerCount = await User.countDocuments({ followers: u._id });
-        return { ...decorate(u.toObject()), followerCount };
+        const uidStr = u._id.toString();
+        const activeStream = liveMap.get(uidStr) || null;
+        const activeParty = partyMap.get(uidStr) || null;
+        const base = decorate(u.toObject());
+        return {
+          ...base,
+          online: Boolean(base.online || activeStream || activeParty),
+          followerCount,
+          isLive: Boolean(activeStream),
+          liveStreamId: activeStream ? activeStream._id.toString() : null,
+          isInParty: Boolean(activeParty),
+          partyRoomId: activeParty ? activeParty._id.toString() : null,
+        };
       })
     );
 
@@ -589,7 +816,26 @@ export const userService = {
       },
     });
 
-    const data = (user?.followers || []).map((f: any) => decorate(f.toObject ? f.toObject() : f));
+    const followerDocs = (user?.followers || []) as any[];
+    const { liveMap, partyMap } = await getActiveRoomStatusMap(
+      followerDocs.map((f: any) => String(f?._id || f?.id || ''))
+    );
+
+    const data = followerDocs.map((f: any) => {
+      const obj = f.toObject ? f.toObject() : f;
+      const uidStr = String(obj?._id || '');
+      const activeStream = liveMap.get(uidStr) || null;
+      const activeParty = partyMap.get(uidStr) || null;
+      const base = decorate(obj);
+      return {
+        ...base,
+        online: Boolean(base.online || activeStream || activeParty),
+        isLive: Boolean(activeStream),
+        liveStreamId: activeStream ? activeStream._id.toString() : null,
+        isInParty: Boolean(activeParty),
+        partyRoomId: activeParty ? activeParty._id.toString() : null,
+      };
+    });
     return { data, total: counts.followers.length };
   },
 
@@ -606,7 +852,26 @@ export const userService = {
       },
     });
 
-    const data = (user?.following || []).map((f: any) => decorate(f.toObject ? f.toObject() : f));
+    const followingDocs = (user?.following || []) as any[];
+    const { liveMap, partyMap } = await getActiveRoomStatusMap(
+      followingDocs.map((f: any) => String(f?._id || f?.id || ''))
+    );
+
+    const data = followingDocs.map((f: any) => {
+      const obj = f.toObject ? f.toObject() : f;
+      const uidStr = String(obj?._id || '');
+      const activeStream = liveMap.get(uidStr) || null;
+      const activeParty = partyMap.get(uidStr) || null;
+      const base = decorate(obj);
+      return {
+        ...base,
+        online: Boolean(base.online || activeStream || activeParty),
+        isLive: Boolean(activeStream),
+        liveStreamId: activeStream ? activeStream._id.toString() : null,
+        isInParty: Boolean(activeParty),
+        partyRoomId: activeParty ? activeParty._id.toString() : null,
+      };
+    });
     return { data, total: counts.following.length };
   },
 
@@ -732,5 +997,135 @@ export const userService = {
     await User.deleteOne({ _id: userId });
 
     return { deleted: true };
+  },
+
+  /**
+   * Fans Contribution Ranking for a target user/host.
+   * Aggregates completed gift_send & call_payment amounts directed to `targetIdOrUid`
+   * within Today, Last 7 Days, or Monthly (Bangladesh timezone).
+   */
+  async getContributionRanking(
+    targetIdOrUid: string,
+    period: 'today' | '7days' | 'monthly' = 'today',
+    viewerId?: string,
+    limit: number = 50
+  ) {
+    let targetUser: any = null;
+    if (mongoose.Types.ObjectId.isValid(targetIdOrUid)) {
+      targetUser = await User.findById(targetIdOrUid)
+        .select('_id uid nickname avatar isDeleted')
+        .lean();
+    }
+    if (!targetUser) {
+      targetUser = await User.findOne({ uid: targetIdOrUid })
+        .select('_id uid nickname avatar isDeleted')
+        .lean();
+    }
+    if (!targetUser || targetUser.isDeleted) {
+      throw new AppError('User not found', 404);
+    }
+
+    const todayBounds = getBangladeshDayBounds();
+    let start: Date;
+    let end: Date;
+    if (period === '7days') {
+      start = new Date(todayBounds.start.getTime() - 6 * 24 * 60 * 60 * 1000);
+      end = todayBounds.end;
+    } else if (period === 'monthly') {
+      const monthBounds = getBangladeshMonthBounds();
+      start = monthBounds.start;
+      end = monthBounds.end;
+    } else {
+      start = todayBounds.start;
+      end = todayBounds.end;
+    }
+
+    const aggRows = await Transaction.aggregate([
+      {
+        $match: {
+          targetId: targetUser._id,
+          userId: { $ne: targetUser._id },
+          type: { $in: ['gift_send', 'call_payment'] },
+          status: 'completed',
+          createdAt: { $gte: start, $lt: end },
+        },
+      },
+      {
+        $group: {
+          _id: '$userId',
+          contribution: { $sum: '$amount' },
+          todayContribution: {
+            $sum: {
+              $cond: [{ $gte: ['$createdAt', todayBounds.start] }, '$amount', 0],
+            },
+          },
+          lastContributedAt: { $max: '$createdAt' },
+        },
+      },
+      { $match: { contribution: { $gt: 0 } } },
+      { $sort: { contribution: -1, lastContributedAt: 1 } },
+    ]);
+
+    const contributorIds = aggRows.map((r) => r._id).filter(Boolean);
+    const activeUsers = contributorIds.length
+      ? await User.find({ _id: { $in: contributorIds }, isDeleted: { $ne: true } })
+          .select('_id')
+          .lean()
+      : [];
+    const validIdSet = new Set(activeUsers.map((u: any) => String(u._id)));
+    const validRows = aggRows.filter((r) => r._id && validIdSet.has(String(r._id)));
+
+    const totalParticipants = validRows.length;
+    const hasTodayContributors = validRows.some((r) => (r.todayContribution || 0) > 0);
+
+    const me: { rank: number | null; score: number } = { rank: null, score: 0 };
+    if (viewerId) {
+      const idx = validRows.findIndex((r) => String(r._id) === String(viewerId));
+      if (idx !== -1) {
+        me.rank = idx + 1;
+        me.score = Math.round(validRows[idx].contribution);
+      }
+    }
+
+    const clampedLimit = Math.min(100, Math.max(1, limit || 50));
+    const topSlice = validRows.slice(0, clampedLimit);
+    const topIds = topSlice.map((r) => r._id);
+
+    const hydratedUsers = topIds.length
+      ? await User.find({ _id: { $in: topIds } })
+          .select(CARD_FIELDS)
+          .lean()
+      : [];
+    const userMap = new Map<string, any>();
+    for (const u of hydratedUsers as any[]) {
+      userMap.set(String(u._id), u);
+    }
+
+    const rows = topSlice
+      .map((row, index) => {
+        const userDoc = userMap.get(String(row._id));
+        if (!userDoc) return null;
+        return {
+          rank: index + 1,
+          score: Math.round(row.contribution),
+          user: decorate(userDoc),
+        };
+      })
+      .filter((r): r is { rank: number; score: number; user: ReturnType<typeof decorate> } => Boolean(r));
+
+    return {
+      targetUser: {
+        _id: targetUser._id,
+        uid: targetUser.uid,
+        nickname: targetUser.nickname,
+        avatar: targetUser.avatar,
+      },
+      period,
+      totalParticipants,
+      rows,
+      top3: rows.slice(0, 3),
+      me,
+      hasTodayContributors,
+    };
   },
 };

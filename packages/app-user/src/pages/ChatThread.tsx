@@ -51,6 +51,7 @@ import { InsufficientCoinsModal } from '../components/call/InsufficientCoinsModa
 import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import { requestMediaPermissions } from '../lib/permissions';
 import { getMediaUrl } from '../lib/media';
+import { formatActiveStatus } from '../lib/time';
 import type { Gift } from '../types';
 import type { ChatStreak } from '../api/chat.api';
 import { markChatDeleted } from '../lib/deletedChats';
@@ -1807,7 +1808,7 @@ export const ChatThread = () => {
                     nickname={other?.nickname || '?'}
                     size="sm"
                     frame={other?.equippedFrame || (other as any)?.equipped?.avatar_frame}
-                    online={other?.online}
+                    online={Boolean(other?.online || other?.isLive)}
                     className={other?.isLive ? 'ring-1 ring-white' : ''}
                   />
                 </div>
@@ -1869,16 +1870,27 @@ export const ChatThread = () => {
 
                 {other?.isLive ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 leading-tight">
-                    <span>🔴 Watching Live • Tap to join</span>
-                  </span>
-                ) : streak && streak.current < streak.target ? (
-                  <span className="inline-flex items-center gap-1 mt-0.5 h-[17px] px-1.5 rounded bg-surface-sunken text-[10px] font-semibold text-ink-muted">
-                    ⭐ Activating {streak.current}/{streak.target}
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    <span>Active now · 🔴 Live • Tap to join</span>
                   </span>
                 ) : (
-                  <p className="text-[11px] text-ink-muted leading-tight">
-                    {other?.uid ? `ID: ${other.uid}` : other?.online ? 'Online' : ''}
-                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap leading-tight mt-0.5">
+                    {other?.online ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 leading-tight">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                        <span>Active now</span>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-medium text-ink-muted leading-tight">
+                        {formatActiveStatus(false, other?.lastActiveAt)}
+                      </span>
+                    )}
+                    {streak && streak.current < streak.target && (
+                      <span className="inline-flex items-center gap-1 h-[16px] px-1.5 rounded bg-surface-sunken text-[10px] font-semibold text-ink-muted">
+                        ⭐ Activating {streak.current}/{streak.target}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             )}

@@ -81,6 +81,8 @@ export interface IUserDocument extends Document {
   liveLevel?: number;
   exp: number;
   wealthExp?: number;
+  liveExp?: number;
+  levelV2Synced?: boolean;
   liveStreamSeconds?: number;
   liveStreamMinutes?: number;
   diamonds: number;
@@ -226,6 +228,8 @@ const userSchema = new Schema<IUserDocument>(
     liveLevel: { type: Number, default: 1, min: 1, max: 100 },
     exp: { type: Number, default: 0 },
     wealthExp: { type: Number, default: 0, min: 0 },
+    liveExp: { type: Number, default: 0, min: 0 },
+    levelV2Synced: { type: Boolean, default: false },
     liveStreamSeconds: { type: Number, default: 0, min: 0 },
     liveStreamMinutes: { type: Number, default: 0, min: 0 },
     diamonds: { type: Number, default: 0 },

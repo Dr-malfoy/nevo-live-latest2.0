@@ -17,7 +17,7 @@ export const HistoryPanel: React.FC<{ history: AviatorHistoryEntry[] }> = ({ his
       </div>
 
       <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
-        {display.map((h) => {
+        {display.map((h, idx) => {
           const isHigh = h.crashPoint >= 10.0;
           const isMidHigh = h.crashPoint >= 2.0;
           const isLowMid = h.crashPoint >= 1.5;
@@ -32,7 +32,7 @@ export const HistoryPanel: React.FC<{ history: AviatorHistoryEntry[] }> = ({ his
 
           return (
             <span
-              key={h.roundNumber}
+              key={`${h.roundNumber}-${idx}`}
               className={`px-2.5 py-1 rounded-full text-[11px] font-black border shadow-sm transition-transform hover:scale-105 select-none ${badgeClass}`}
               title={`Round #${h.roundNumber}: ${h.crashPoint.toFixed(2)}x`}
             >

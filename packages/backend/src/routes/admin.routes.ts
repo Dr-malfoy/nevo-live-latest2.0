@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { adminController } from '../controllers/admin.controller';
+import { giftAdminController } from '../controllers/giftAdmin.controller';
 import { auditController } from '../controllers/audit.controller';
 import { analyticsController } from '../controllers/analytics.controller';
 import { reportController } from '../controllers/report.controller';
@@ -112,11 +113,28 @@ router.put('/streams/:id/end', authenticate, requirePermission('streams'), admin
 // ── Transactions / Purchase Ledger ───────────────────────────────────
 router.get('/transactions', authenticate, requirePermission(['transactions', 'wallet']), adminController.getTransactions);
 
-// ── Gifts ────────────────────────────────────────────────────────────
-router.get('/gifts', authenticate, requirePermission('gifts'), adminController.getGifts);
-router.post('/gifts', authenticate, requirePermission('gifts'), adminController.createGift);
-router.put('/gifts/:id', authenticate, requirePermission('gifts'), adminController.updateGift);
-router.delete('/gifts/:id', authenticate, requirePermission('gifts'), adminController.deleteGift);
+// ── Gifts & Categories & Economy ─────────────────────────────────────
+router.get('/gift-categories', authenticate, requirePermission(['giftCategories.manage', 'gifts']), giftAdminController.getCategories);
+router.post('/gift-categories', authenticate, requirePermission(['giftCategories.manage', 'gifts']), giftAdminController.createCategory);
+router.put('/gift-categories/:id', authenticate, requirePermission(['giftCategories.manage', 'gifts']), giftAdminController.updateCategory);
+router.patch('/gift-categories/reorder', authenticate, requirePermission(['giftCategories.manage', 'gifts']), giftAdminController.reorderCategories);
+router.patch('/gift-categories/:id/toggle', authenticate, requirePermission(['giftCategories.manage', 'gifts']), giftAdminController.toggleCategory);
+
+router.get('/gifts', authenticate, requirePermission(['gifts.manage', 'gifts']), giftAdminController.getGifts);
+router.post('/gifts', authenticate, requirePermission(['gifts.manage', 'gifts']), giftAdminController.createGift);
+router.put('/gifts/:id', authenticate, requirePermission(['gifts.manage', 'gifts']), giftAdminController.updateGift);
+router.delete('/gifts/:id', authenticate, requirePermission(['gifts.manage', 'gifts']), giftAdminController.softDeleteGift);
+
+router.get('/economy/config', authenticate, requirePermission(['gifts.manage', 'luckyConfig.manage', 'gifts']), giftAdminController.getEconomyConfig);
+router.put('/economy/config', authenticate, requirePermission(['gifts.manage', 'luckyConfig.manage', 'gifts']), giftAdminController.updateEconomyConfig);
+
+// ── Lucky Gift Engine Config & RTP Reporting ─────────────────────────
+router.get('/lucky/config', authenticate, requirePermission(['luckyConfig.manage', 'gifts']), giftAdminController.getLuckyConfig);
+router.put('/lucky/config', authenticate, requirePermission(['luckyConfig.manage', 'gifts']), giftAdminController.updateLuckyConfig);
+router.post('/lucky/kill-switch', authenticate, requirePermission(['luckyConfig.manage', 'gifts']), giftAdminController.toggleLuckyKillSwitch);
+router.put('/lucky/gifts/:giftId', authenticate, requirePermission(['luckyConfig.manage', 'gifts']), giftAdminController.upsertGiftLuckyConfig);
+router.post('/lucky/simulate', authenticate, requirePermission(['luckyConfig.manage', 'gifts']), giftAdminController.simulateLuckyRtp);
+router.get('/lucky/report', authenticate, requirePermission(['luckyConfig.manage', 'gifts']), giftAdminController.getLuckyReport);
 
 // ── Badge Management (Store Badges) ──────────────────────────────────
 router.get('/badges', authenticate, requirePermission('badges'), adminController.getBadges);

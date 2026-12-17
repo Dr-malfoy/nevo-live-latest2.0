@@ -180,26 +180,22 @@ export const CallScreen = ({
     isFreeMinuteApplied ?? (incoming?.isFreeMinuteApplied || outgoing?.isFreeMinuteApplied)
   );
 
-  const [answering, setAnswering] = useState(Boolean(accepted));
+  const [answering, setAnswering] = useState(Boolean(!incoming && accepted));
   const [ringing, setRinging] = useState(!accepted && (!!incoming || !!outgoing));
-  const [callConnected, setCallConnected] = useState(Boolean(accepted));
+  const [callConnected, setCallConnected] = useState(Boolean(!incoming && accepted));
   const [elapsed, setElapsed] = useState(0);
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [isNearEar, setIsNearEar] = useState(false);
+  const [isInNativePip, setIsInNativePip] = useState(false);
 
-  const [isTargetOnline, setIsTargetOnline] = useState<boolean>(() =>
-    Boolean(
-      outgoing?.callee?.online ??
-      (outgoing?.callee as any)?.isOnline ??
-      false
-    )
-  );
+  const [isTargetOnline, setIsTargetOnline] = useState<boolean>(false);
 
+  // Notify server when incoming call screen mounts so caller transitions from Calling -> Ringing
   useEffect(() => {
-    if (outgoing?.callee?.online != null) {
-      setIsTargetOnline(Boolean(outgoing.callee.online));
+    if (incoming?.callId && socket && !callConnected) {
+      socket.emit('call:ringing', { callId: incoming.callId });
     }
-  }, [outgoing?.callee?.online]);
+  }, [incoming?.callId, socket, callConnected]);
 
   useEffect(() => {
     return () => {
@@ -221,6 +217,18 @@ export const CallScreen = ({
     window.addEventListener('proximityStateChange', handleProximity);
     return () => {
       window.removeEventListener('proximityStateChange', handleProximity);
+    };
+  }, []);
+
+  // Listen to Android system Picture-in-Picture (PiP) mode changes
+  useEffect(() => {
+    const handlePipChanged = (e: any) => {
+      const inPip = Boolean(e?.detail?.isInPip);
+      setIsInNativePip(inPip);
+    };
+    window.addEventListener('android:pip-changed', handlePipChanged);
+    return () => {
+      window.removeEventListener('android:pip-changed', handlePipChanged);
     };
   }, []);
 
@@ -304,6 +312,7 @@ export const CallScreen = ({
   const billingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const endedRef = useRef(false);
+  const acceptingRef = useRef(false);
   const callIdRef = useRef<string>(session?.callId || '');
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
@@ -393,14 +402,15 @@ export const CallScreen = ({
   }, [session?.callId, joinCallRoom]);
 
   const handleAccept = useCallback(async () => {
-    if (!incoming) return;
+    if (!incoming || acceptingRef.current || endedRef.current) return;
+    acceptingRef.current = true;
     ringtone.stop();
+    setAnswering(true);
     try {
-      setAnswering(true);
-      setRinging(false);
-      setCallConnected(true);
       const { data } = await callApi.accept(incoming.callId);
       if (data.success && data.data) {
+        setRinging(false);
+        setCallConnected(true);
         startCall({
           channel: data.data.channel,
           token: data.data.token,
@@ -409,13 +419,24 @@ export const CallScreen = ({
           callId: incoming.callId,
           currentUserId: currentUser?._id,
         }).catch(() => {});
+      } else {
+        acceptingRef.current = false;
+        setAnswering(false);
+        if (!endedRef.current) {
+          endedRef.current = true;
+          onClose('ended');
+        }
       }
     } catch {
-      setAnswering(true);
-      setRinging(false);
-      setCallConnected(true);
+      acceptingRef.current = false;
+      setAnswering(false);
+      ringtone.stop();
+      if (!endedRef.current) {
+        endedRef.current = true;
+        onClose('ended');
+      }
     }
-  }, [incoming, socket, currentUser?._id, startCall]);
+  }, [incoming, socket, currentUser?._id, startCall, onClose]);
 
   const handleReject = useCallback(async () => {
     ringtone.stop();
@@ -486,7 +507,9 @@ export const CallScreen = ({
 
     const onCallRinging = (payload: any) => {
       if (payload?.callId !== session.callId) return;
-      setIsTargetOnline(true);
+      if (!callConnected) {
+        setIsTargetOnline(true);
+      }
     };
 
     const onCallCalling = (payload: any) => {
@@ -732,9 +755,9 @@ export const CallScreen = ({
     });
   }, [remoteMirror, remoteUsers]);
 
-  // Join call when session is ready
+  // Join Agora ONLY once call is connected (after callee accepts / receives)
   useEffect(() => {
-    if (!session || (!answering && !outgoing && !accepted)) return;
+    if (!session || !callConnected) return;
 
     startCall({
       channel: session.channel,
@@ -743,22 +766,8 @@ export const CallScreen = ({
       socket,
       callId: session.callId,
       currentUserId: currentUser?._id,
-    })
-      .then(() => {
-        if (answering || accepted) {
-          ringtone.stop();
-          setRinging(false);
-          setCallConnected(true);
-        }
-      })
-      .catch(() => {
-        if (answering || accepted) {
-          ringtone.stop();
-          setRinging(false);
-          setCallConnected(true);
-        }
-      });
-  }, [session?.callId, answering, outgoing, accepted]);
+    }).catch(() => {});
+  }, [session?.callId, callConnected]);
 
   // Re-attach local preview if camera toggled on or mirror toggled
   useEffect(() => {
@@ -767,15 +776,15 @@ export const CallScreen = ({
     }
   }, [joined, isVideo, cameraOn, mirrorOn, playLocalPreview]);
 
-  // Callee accepted or remote track arrived
+  // Callee accepted (for outgoing calls) or remote track arrived while joined
   useEffect(() => {
-    if (accepted || remoteUsers.length > 0) {
+    if ((!incoming && accepted) || (joined && remoteUsers.length > 0)) {
       ringtone.stop();
       setRinging(false);
       setCallConnected(true);
       setAnswering(true);
     }
-  }, [accepted, remoteUsers.length]);
+  }, [incoming, accepted, joined, remoteUsers.length]);
 
   // Call duration timer
   useEffect(() => {
@@ -850,7 +859,7 @@ export const CallScreen = ({
         clearTimeout(timeout);
         ringtone.stop();
       };
-    } else if (outgoing && ringing && !callConnected) {
+    } else if (outgoing && ringing && isTargetOnline && !callConnected) {
       ringtone.start(false);
       return () => {
         ringtone.stop();
@@ -861,7 +870,7 @@ export const CallScreen = ({
     return () => {
       ringtone.stop();
     };
-  }, [incoming?.callId, outgoing?.callId, ringing, callConnected]);
+  }, [incoming?.callId, outgoing?.callId, ringing, isTargetOnline, callConnected]);
 
   useEffect(() => {
     if (incoming && accepted && !answering && !callConnected) {
@@ -921,7 +930,49 @@ export const CallScreen = ({
     { height: [10, 28, 14, 38, 12], duration: 1.15 },
   ];
 
-  // Mode B: Top Persistent Call Notification Banner (when user cuts/hides mini window)
+  // Mode 0: Android System Picture-in-Picture (OS-level floating window when app is minimized)
+  if (isInNativePip) {
+    return (
+      <div
+        className="fixed inset-0 z-[99999] bg-[#09090d] text-white flex flex-col items-center justify-between overflow-hidden select-none"
+        onClick={handleMaximize}
+      >
+        <div id="call-video-area" className="hidden pointer-events-none" />
+        {joined && isVideo && remoteUsers.length > 0 ? (
+          <div
+            id="native-pip-remote-container"
+            ref={(el) => {
+              if (el && remoteUsers[0]) {
+                playRemoteVideo(remoteUsers[0], el);
+              }
+            }}
+            className={`absolute inset-0 w-full h-full object-cover ${remoteMirror ? 'video-mirrored' : 'video-unmirrored'}`}
+          />
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center p-2">
+            <div className="relative p-1 rounded-full bg-gradient-to-tr from-emerald-400 to-green-500 shadow-lg">
+              <Avatar
+                src={other?.avatar}
+                nickname={other?.nickname || '?'}
+                size="lg"
+                frame={(other as any)?.equippedFrame || (other as any)?.equipped?.avatar_frame}
+                className="w-16 h-16 flex items-center justify-center [&_img]:!w-full [&_img]:!h-full [&>div]:!w-full [&>div]:!h-full"
+              />
+            </div>
+            <p className="mt-2 text-xs font-black truncate max-w-[110px]">{other?.nickname || 'In Call'}</p>
+          </div>
+        )}
+        <div className="relative z-10 w-full bg-gradient-to-t from-black/85 to-transparent px-2 py-1.5 flex items-center justify-center gap-1.5 mt-auto">
+          <span className={`w-2 h-2 rounded-full ${callConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400 animate-ping'}`} />
+          <span className="text-[11px] font-mono font-bold text-emerald-300">
+            {callConnected ? fmt(elapsed) : 'Calling…'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Mode B: Green Top Persistent Call Bar (when user hides mini window or returns to app during a call)
   if (isMinimized && isBannerMode) {
     return (
       <>
@@ -932,7 +983,7 @@ export const CallScreen = ({
           initial={{ y: -60, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: -60, opacity: 0 }}
-          className="fixed top-2 sm:top-4 inset-x-3 sm:inset-x-6 z-[9999] max-w-lg mx-auto bg-neutral-900/95 backdrop-blur-2xl border border-white/20 shadow-[0_12px_45px_rgba(0,0,0,0.8)] text-white rounded-2xl p-2.5 flex items-center justify-between gap-2.5 select-none cursor-pointer"
+          className="fixed top-2 sm:top-3 inset-x-2.5 sm:inset-x-6 z-[9999] max-w-lg mx-auto bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-500 border border-emerald-300/40 shadow-[0_10px_35px_rgba(16,185,129,0.45)] text-white rounded-2xl p-2.5 flex items-center justify-between gap-2 select-none cursor-pointer"
           onClick={handleMaximize}
         >
           {/* Left: Avatar & Caller Info */}
@@ -943,30 +994,25 @@ export const CallScreen = ({
                 nickname={other?.nickname || '?'}
                 size="xs"
                 frame={(other as any)?.equippedFrame || (other as any)?.equipped?.avatar_frame}
-                className="w-10 h-10 text-sm ring-2 ring-purple-500/60"
+                className="w-10 h-10 text-sm ring-2 ring-white/70 flex items-center justify-center [&_img]:!w-full [&_img]:!h-full [&>div]:!w-full [&>div]:!h-full"
               />
               <span
-                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-neutral-900 ${
-                  callConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400 animate-ping'
+                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-emerald-600 ${
+                  callConnected ? 'bg-lime-300 animate-pulse' : 'bg-amber-300 animate-ping'
                 }`}
               />
             </div>
 
             <div className="flex flex-col min-w-0 text-left">
-              <span className="text-xs font-black text-white truncate max-w-[120px] sm:max-w-[160px]">
+              <span className="text-xs font-black text-white truncate max-w-[130px] sm:max-w-[180px]">
                 {other?.nickname || 'In Call'}
               </span>
               <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    callConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                  }`}
-                />
-                <span className="text-emerald-400 font-bold">
-                  {callConnected ? fmt(elapsed) : 'Calling…'}
+                <span className="text-emerald-100 font-bold">
+                  {callConnected ? `${fmt(elapsed)} · Tap to return` : 'Calling… Tap to return'}
                 </span>
                 {!micOn && (
-                  <span className="text-[9px] font-black text-amber-400 bg-amber-500/20 px-1 py-0.2 rounded border border-amber-400/40">
+                  <span className="text-[9px] font-black text-amber-200 bg-black/25 px-1 py-0.2 rounded">
                     HOLD
                   </span>
                 )}
@@ -983,8 +1029,8 @@ export const CallScreen = ({
                 e.stopPropagation();
                 handleBannerMode(false);
               }}
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white/90 border border-white/10 active:scale-95 transition-all"
-              title="Open Mini Floating Window"
+              className="p-2 rounded-xl bg-black/20 hover:bg-black/30 text-white border border-white/20 active:scale-95 transition-all"
+              title="Open Floating Call Window"
             >
               <MaximizeIcon className="w-3.5 h-3.5" />
             </button>
@@ -998,22 +1044,12 @@ export const CallScreen = ({
               }}
               className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border active:scale-95 transition-all ${
                 micOn
-                  ? 'bg-white/10 hover:bg-white/20 text-white border-white/15'
-                  : 'bg-amber-500/25 text-amber-300 border-amber-400/50 ring-1 ring-amber-400/40'
+                  ? 'bg-black/20 hover:bg-black/30 text-white border-white/20'
+                  : 'bg-amber-500 text-white border-amber-300'
               }`}
               title={micOn ? 'Put call on Hold' : 'Unhold call'}
             >
-              {micOn ? (
-                <>
-                  <Mic className="w-3.5 h-3.5 text-white" />
-                  <span>Hold</span>
-                </>
-              ) : (
-                <>
-                  <MicOff className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
-                  <span>Unhold</span>
-                </>
-              )}
+              {micOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5 animate-pulse" />}
             </button>
 
             {/* Disconnect Button */}
@@ -1023,7 +1059,7 @@ export const CallScreen = ({
                 e.stopPropagation();
                 handleHangup();
               }}
-              className="p-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border border-rose-400/60 shadow-[0_0_12px_rgba(244,63,94,0.4)] active:scale-95 transition-all"
+              className="p-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border border-rose-300/60 shadow-md active:scale-95 transition-all"
               title="Disconnect Call"
             >
               <PhoneOff className="w-4 h-4 text-white" />
@@ -1034,12 +1070,25 @@ export const CallScreen = ({
     );
   }
 
-  // Mode A: Floating Mini Call Window (PiP)
+  // Mode A: Messenger-style Floating Mini Call Window + Green Top Return Bar
   if (isMinimized && !isBannerMode) {
     return (
       <>
         {/* Underlying video canvas kept in DOM so Agora audio/video tracks remain alive */}
         <div id="call-video-area" className="hidden pointer-events-none" />
+
+        {/* Green Top Strip: visible whenever browsing app while call is active */}
+        <motion.div
+          initial={{ y: -32, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          onClick={handleMaximize}
+          className="fixed top-0 inset-x-0 z-[9998] bg-gradient-to-r from-emerald-600 via-green-600 to-emerald-500 text-white px-4 py-1.5 pt-safe flex items-center justify-center gap-2 shadow-md cursor-pointer select-none active:brightness-95"
+        >
+          <span className={`w-2 h-2 rounded-full shrink-0 ${callConnected ? 'bg-lime-300 animate-pulse' : 'bg-amber-300 animate-ping'}`} />
+          <span className="text-xs font-extrabold tracking-wide truncate">
+            {other?.nickname || 'In Call'} · {callConnected ? fmt(elapsed) : 'Calling…'} · Tap to return to call
+          </span>
+        </motion.div>
 
         <motion.div
           drag
@@ -1047,7 +1096,7 @@ export const CallScreen = ({
           initial={{ opacity: 0, scale: 0.85, y: 30 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.85 }}
-          className="fixed bottom-24 right-4 z-[9999] w-40 sm:w-44 h-56 sm:h-60 rounded-3xl bg-neutral-950/95 backdrop-blur-2xl border-2 border-white/25 shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-hidden cursor-grab active:cursor-grabbing flex flex-col justify-between p-3 select-none"
+          className="fixed bottom-24 right-4 z-[9999] w-40 sm:w-44 h-56 sm:h-60 rounded-3xl bg-neutral-950/95 backdrop-blur-2xl border-2 border-emerald-400/50 shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-hidden cursor-grab active:cursor-grabbing flex flex-col justify-between p-3 select-none"
           onClick={handleMaximize}
         >
           {/* Background Video (if video call and remote user exists) */}
@@ -1111,7 +1160,7 @@ export const CallScreen = ({
                 nickname={other?.nickname || '?'}
                 size="sm"
                 frame={(other as any)?.equippedFrame || (other as any)?.equipped?.avatar_frame}
-                className="w-14 h-14 text-xl ring-2 ring-purple-500/50 shadow-md"
+                className="w-14 h-14 text-xl ring-2 ring-emerald-400/60 shadow-md flex items-center justify-center [&_img]:!w-full [&_img]:!h-full [&>div]:!w-full [&>div]:!h-full"
               />
               <span className="mt-1.5 text-xs font-black text-white truncate max-w-[120px] drop-shadow-md">
                 {other?.nickname || 'Partner'}

@@ -16,9 +16,14 @@ export const uploadController = {
       const isVoiceFolder = folder === 'voice-messages' || folder.includes('voice') || folder.includes('audio');
       const isAudio = req.file.mimetype.startsWith('audio/') || isVoiceFolder;
       const isVideo = !isAudio && req.file.mimetype.startsWith('video/');
+      const isRawAnimation =
+        req.file.mimetype === 'application/json' ||
+        /\.(json|svga)$/i.test(req.file.originalname || '');
 
       let url: string;
-      if (isAudio) {
+      if (isRawAnimation) {
+        url = await uploadService.uploadRaw(req.file.path, folder, req.file.originalname, req.file.mimetype);
+      } else if (isAudio) {
         url = await uploadService.uploadAudio(req.file.path, folder, req.file.originalname, req.file.mimetype);
       } else if (isVideo) {
         url = await uploadService.uploadVideo(req.file.path, folder, req.file.originalname, req.file.mimetype);

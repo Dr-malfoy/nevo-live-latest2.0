@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   PiPhoneFill as Phone,
   PiLockFill as Lock,
@@ -11,8 +11,10 @@ import {
   PiShieldCheckFill as ShieldCheck,
   PiArrowClockwiseFill as RefreshIcon,
   PiPencilSimpleFill as EditIcon,
+  PiTrashSimpleBold as TrashIcon,
 } from 'react-icons/pi';
 import { Button, Input, PhoneInputWithCountry, formatFullPhoneNumber } from '../components/ui';
+import { Avatar } from '../components/user';
 import { TermsModal } from '../components/TermsModal';
 import { useAuthStore, useUIStore } from '../stores';
 import { authApi } from '../api';
@@ -23,6 +25,7 @@ import {
   verifyPhoneOtp,
   signInWithGoogle,
   signInWithFacebook,
+  signOutAll,
   handleFirebaseRedirectResult,
   mapFirebaseAuthError,
 } from '../lib/firebase';
@@ -32,8 +35,22 @@ type LoginMode = 'social' | 'password';
 
 export const Login = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isAddAccount = searchParams.get('addAccount') === '1';
   const showToast = useUIStore((s) => s.showToast);
-  const { login, loginWithOTP, loginWithGoogle, loginWithFacebook, isLoading: storeLoading, error: storeError, clearError } = useAuthStore();
+  const {
+    login,
+    loginWithOTP,
+    loginWithGoogle,
+    loginWithFacebook,
+    savedAccounts,
+    switchAccount,
+    removeSavedAccount,
+    isSwitchingAccount,
+    isLoading: storeLoading,
+    error: storeError,
+    clearError,
+  } = useAuthStore();
 
   const recaptchaRef = useRef<HTMLDivElement>(null);
   const verifierRef = useRef<any>(null);
@@ -108,7 +125,7 @@ export const Login = () => {
     try {
       await login(identifier, password);
       showToast('Welcome back!', 'success');
-      navigate('/', { replace: true });
+      navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
       setLocalError(err?.response?.data?.error || err?.message || 'Login failed. Please check your credentials.');
     } finally {
@@ -226,7 +243,7 @@ export const Login = () => {
       // Complete login on backend
       await loginWithOTP(fullPhone, code, idToken);
       showToast('Signed in successfully!', 'success');
-      navigate('/', { replace: true });
+      navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
       console.error('OTP verification failed:', err);
       const friendlyMsg = mapFirebaseAuthError(err);
@@ -243,6 +260,9 @@ export const Login = () => {
     setIsActionLoading(true);
     let capturedIdToken: string | null = null;
     try {
+      if (isAddAccount) {
+        await signOutAll().catch(() => {});
+      }
       const idToken = await signInWithGoogle();
       capturedIdToken = idToken;
       if (!agreedToTerms) {
@@ -252,7 +272,7 @@ export const Login = () => {
       }
       await loginWithGoogle(idToken);
       showToast('Signed in with Google!', 'success');
-      navigate('/', { replace: true });
+      navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
       console.error('Google login error:', err);
       const errMsg = err?.response?.data?.error || err?.response?.data?.message || '';
@@ -274,6 +294,9 @@ export const Login = () => {
     clearError();
     setIsActionLoading(true);
     try {
+      if (isAddAccount) {
+        await signOutAll().catch(() => {});
+      }
       const { idToken, accessToken } = await signInWithFacebook();
       if (!agreedToTerms) {
         setPendingSocialAuth({ provider: 'Facebook', idToken, accessToken });
@@ -282,7 +305,7 @@ export const Login = () => {
       }
       await loginWithFacebook(idToken, accessToken);
       showToast('Signed in with Facebook!', 'success');
-      navigate('/', { replace: true });
+      navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
       console.error('Facebook login error:', err);
       const errMsg = err?.response?.data?.error || err?.response?.data?.message || '';
@@ -310,11 +333,11 @@ export const Login = () => {
         if (pendingSocialAuth.provider === 'Google' && pendingSocialAuth.idToken) {
           await loginWithGoogle(pendingSocialAuth.idToken, countryToUse || undefined);
           showToast('Signed in with Google!', 'success');
-          navigate('/', { replace: true });
+          navigate(isAddAccount ? '/profile' : '/', { replace: true });
         } else if (pendingSocialAuth.provider === 'Facebook') {
           await loginWithFacebook(pendingSocialAuth.idToken, pendingSocialAuth.accessToken, countryToUse || undefined);
           showToast('Signed in with Facebook!', 'success');
-          navigate('/', { replace: true });
+          navigate(isAddAccount ? '/profile' : '/', { replace: true });
         }
       } catch (err: any) {
         console.error('Social login completion error:', err);
@@ -335,7 +358,7 @@ export const Login = () => {
   };
 
   const displayError = localError || storeError;
-  const isLoading = storeLoading || isActionLoading;
+  const isLoading = storeLoading || isActionLoading || isSwitchingAccount;
 
   return (
     <div
@@ -345,7 +368,17 @@ export const Login = () => {
       {/* Invisible Firebase Recaptcha Container */}
       <div id="recaptcha-container" ref={recaptchaRef} />
 
-      {/* Top right help */}
+      {/* Top Navigation & Help */}
+      {isAddAccount && (
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          aria-label="Back"
+          className="absolute top-9 left-5 w-10 h-10 rounded-full bg-black/35 backdrop-blur-md text-white flex items-center justify-center active:scale-95 transition-transform z-10 border border-white/20"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+      )}
       <div className="absolute top-10 right-6 text-white font-medium text-sm drop-shadow-md z-10">
         <Link to="/help" className="hover:underline">Need help?</Link>
       </div>
@@ -353,6 +386,56 @@ export const Login = () => {
 
       {mode === 'social' ? (
         <div className="mt-auto w-full px-6 sm:px-8 pb-10 flex flex-col items-center max-w-md mx-auto">
+          {isAddAccount && (
+            <div className="w-full bg-indigo-950/75 border border-indigo-400/40 text-white text-xs font-semibold px-3.5 py-2.5 rounded-2xl mb-4 text-center shadow-lg backdrop-blur-md">
+              Adding another account — your current session stays saved
+            </div>
+          )}
+
+          {!isAddAccount && savedAccounts.length > 0 && (
+            <div className="w-full bg-black/45 backdrop-blur-md border border-white/20 rounded-2xl p-3 mb-4 space-y-2 shadow-lg">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-white/80 px-1">
+                Saved Accounts
+              </p>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto no-scrollbar">
+                {savedAccounts.map((acc) => (
+                  <div
+                    key={acc.user._id}
+                    onClick={async () => {
+                      if (isLoading) return;
+                      const res = await switchAccount(acc.user._id);
+                      if (res.ok) {
+                        showToast(`Switched to ${acc.user.nickname}`, 'success');
+                        navigate('/', { replace: true });
+                      } else {
+                        showToast(res.error || 'Could not switch account', 'error');
+                      }
+                    }}
+                    className="flex items-center gap-2.5 p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 cursor-pointer active:scale-[0.99] transition-all"
+                  >
+                    <Avatar src={acc.user.avatar} nickname={acc.user.nickname} size="sm" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-white truncate">{acc.user.nickname}</p>
+                      <p className="text-[10px] text-white/70 truncate">ID: {acc.user.uid}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeSavedAccount(acc.user._id);
+                        showToast('Account removed from device', 'info');
+                      }}
+                      aria-label={`Remove ${acc.user.nickname}`}
+                      className="w-7 h-7 rounded-full text-white/70 hover:text-red-300 hover:bg-white/10 flex items-center justify-center transition-colors shrink-0"
+                    >
+                      <TrashIcon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {displayError && (
             <div className="w-full bg-red-600/90 text-white text-xs font-semibold p-3 rounded-2xl mb-4 text-center shadow-lg backdrop-blur-md animate-fade-in">
               {displayError}
@@ -405,7 +488,7 @@ export const Login = () => {
           {/* Sign Up Prompt */}
           <div className="w-full flex flex-col items-center justify-center gap-2 mb-6">
             <Link
-              to="/register"
+              to={isAddAccount ? '/register?addAccount=1' : '/register'}
               className="px-6 py-2.5 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md text-white font-bold text-xs flex items-center gap-1.5 active:scale-95 transition-all shadow-md border border-white/30"
             >
               <span>Don't have an account?</span>

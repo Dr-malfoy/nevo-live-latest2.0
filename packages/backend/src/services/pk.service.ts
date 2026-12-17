@@ -372,21 +372,21 @@ export const pkService = {
     const hostB = await User.findById(battle.teamB[0]).select('nickname avatar level uid').lean();
 
     let streamADoc = streamA && mongoose.Types.ObjectId.isValid(streamA)
-      ? await LiveStream.findById(streamA).select('viewerCount agoraChannel agoraToken hostId').lean()
+      ? await LiveStream.findById(streamA).select('viewerCount agoraChannel agoraToken hostId type').lean()
       : null;
     let streamBDoc = streamB && mongoose.Types.ObjectId.isValid(streamB)
-      ? await LiveStream.findById(streamB).select('viewerCount agoraChannel agoraToken hostId').lean()
+      ? await LiveStream.findById(streamB).select('viewerCount agoraChannel agoraToken hostId type').lean()
       : null;
 
     if (!streamADoc?.agoraChannel && battle.teamA[0]) {
       const activeA: any = await LiveStream.findOne({ hostId: battle.teamA[0], status: 'live' })
-        .select('viewerCount agoraChannel agoraToken hostId')
+        .select('viewerCount agoraChannel agoraToken hostId type')
         .lean();
       if (activeA?.agoraChannel) streamADoc = activeA;
     }
     if (!streamBDoc?.agoraChannel && battle.teamB[0]) {
       const activeB: any = await LiveStream.findOne({ hostId: battle.teamB[0], status: 'live' })
-        .select('viewerCount agoraChannel agoraToken hostId')
+        .select('viewerCount agoraChannel agoraToken hostId type')
         .lean();
       if (activeB?.agoraChannel) streamBDoc = activeB;
     }
@@ -416,6 +416,7 @@ export const pkService = {
         level: hostA?.level || 1,
         uid: hostA?.uid || '',
         viewerCount: streamADoc?.viewerCount || 0,
+        type: streamADoc?.type || 'video',
         agoraChannel: channelA,
         agoraToken: tokenA,
       },
@@ -427,6 +428,7 @@ export const pkService = {
         level: hostB?.level || 1,
         uid: hostB?.uid || '',
         viewerCount: streamBDoc?.viewerCount || 0,
+        type: streamBDoc?.type || 'video',
         agoraChannel: channelB,
         agoraToken: tokenB,
       },

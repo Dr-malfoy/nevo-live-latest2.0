@@ -347,7 +347,7 @@ export const ChatListRow = ({
                   nickname={other.nickname || '?'}
                   size="md"
                   frame={other.equippedFrame || (other as any).equipped?.avatar_frame}
-                  online={other.online}
+                  online={Boolean(other.online || other.isLive || other.liveStreamId)}
                   className="ring-2 ring-white"
                 />
               </div>
@@ -369,7 +369,7 @@ export const ChatListRow = ({
                 nickname={other.nickname || '?'}
                 size="md"
                 frame={other.equippedFrame || (other as any).equipped?.avatar_frame}
-                online={other.online}
+                online={Boolean(other.online || other.isLive || other.liveStreamId)}
                 className="ring-2 ring-white"
               />
             </div>
@@ -379,7 +379,7 @@ export const ChatListRow = ({
               nickname={other.nickname || '?'}
               size="md"
               frame={other.equippedFrame || (other as any).equipped?.avatar_frame}
-              online={other.online}
+              online={Boolean(other.online || other.isLive || other.liveStreamId)}
               className="ring-1 ring-black/5"
             />
           )}

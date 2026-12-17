@@ -145,6 +145,8 @@ public class MainActivity extends BridgeActivity {
             Log.d(TAG, "NativeCallBridge: startOngoingCall invoked: " + callerName + ", type=" + callType);
             runOnUiThread(() -> {
                 isCallActive = true;
+                acquireActivityWakeLock();
+                updatePictureInPictureParams(true);
                 if ("audio".equalsIgnoreCase(callType)) {
                     ProximitySensorManager.getInstance(MainActivity.this).start(false);
                 }
@@ -169,6 +171,10 @@ public class MainActivity extends BridgeActivity {
             Log.d(TAG, "NativeCallBridge: stopOngoingCall invoked");
             runOnUiThread(() -> {
                 isCallActive = false;
+                if (!isPartyActive && !isLiveActive) {
+                    releaseActivityWakeLock();
+                }
+                updatePictureInPictureParams(false);
                 ProximitySensorManager.getInstance(MainActivity.this).stop();
                 setScreenOffOverlay(false);
                 Intent intent = new Intent(MainActivity.this, OngoingCallService.class);

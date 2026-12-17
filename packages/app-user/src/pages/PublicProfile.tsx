@@ -37,6 +37,7 @@ import {
   VerifiedBadge,
   NobleBadge,
   SellerBadge,
+  FansContributionBanner,
 } from '../components/user';
 import { useAuthStore, useSocketStore, useUIStore } from '../stores';
 import { ReportModal } from '../components/report/ReportModal';
@@ -46,7 +47,8 @@ import { CallScreen } from '../components/call/CallScreen';
 import { requestMediaPermissions } from '../lib/permissions';
 import { countryLabel, flagEmoji } from '../lib/countries';
 import { getMediaUrl, getOriginalMediaUrl } from '../lib/media';
-import { calculateWealthLevel, calculateLiveLevel, formatLiveTime } from '../lib/userLevels';
+import { formatActiveStatus } from '../lib/time';
+import { calculateWealthLevel, calculateLiveLevel } from '../lib/userLevels';
 import type { PublicProfile as PublicProfileData } from '../types';
 
 export const PublicProfile = () => {
@@ -111,19 +113,60 @@ export const PublicProfile = () => {
     };
   }, [id]);
 
+  // Real-time Live & Party room status updates while viewing this profile
+  useEffect(() => {
+    if (!socket || !profile?._id) return;
+
+    const onLiveStatus = (data: { userId?: string; isLive?: boolean; streamId?: string; liveStream?: any }) => {
+      if (!data?.userId || String(data.userId) !== String(profile._id)) return;
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              isLive: Boolean(data.isLive),
+              liveStreamId: data.isLive ? (data.streamId || data.liveStream?._id || null) : null,
+              liveStream: data.isLive ? (data.liveStream || null) : null,
+            }
+          : prev
+      );
+    };
+
+    const onRoomClosed = (data: { roomId?: string }) => {
+      if (!data?.roomId) return;
+      setProfile((prev) =>
+        prev && String(prev.partyRoomId) === String(data.roomId)
+          ? {
+              ...prev,
+              isInParty: false,
+              partyRoomId: null,
+              partyRoom: null,
+            }
+          : prev
+      );
+    };
+
+    socket.on('user:live-status', onLiveStatus);
+    socket.on('room:closed', onRoomClosed);
+    socket.on('room:deleted', onRoomClosed);
+
+    return () => {
+      socket.off('user:live-status', onLiveStatus);
+      socket.off('room:closed', onRoomClosed);
+      socket.off('room:deleted', onRoomClosed);
+    };
+  }, [socket, profile?._id]);
+
   const isSelf = Boolean(profile && user && (profile._id === user._id || profile.uid === user.uid));
 
   // Calculated Levels
   const wealthInfo = useMemo(() => {
     const rawExp = Math.max(0, profile?.wealthExp || 0);
-    return calculateWealthLevel(rawExp, profile?.wealthLevel || profile?.level);
+    return calculateWealthLevel(rawExp);
   }, [profile]);
 
   const liveInfo = useMemo(() => {
-    const minutes =
-      profile?.liveStreamMinutes ||
-      (profile?.liveStreamSeconds ? Math.floor(profile.liveStreamSeconds / 60) : 0);
-    return calculateLiveLevel(minutes, profile?.liveLevel || profile?.level);
+    const rawLiveExp = Math.max(0, profile?.liveExp || 0);
+    return calculateLiveLevel(rawLiveExp);
   }, [profile]);
 
   // Socket listener for call accept & end
@@ -304,6 +347,8 @@ export const PublicProfile = () => {
 
   const coverMediaUrl = profile.cover ? getMediaUrl(profile.cover) : null;
   const avatarMediaUrl = profile.avatar ? getMediaUrl(profile.avatar) : null;
+  const activeLiveId = profile.isLive && profile.liveStreamId ? profile.liveStreamId : null;
+  const activePartyId = !activeLiveId && profile.isInParty && profile.partyRoomId ? profile.partyRoomId : null;
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] pb-24 select-none">
@@ -387,6 +432,32 @@ export const PublicProfile = () => {
             )}
           </div>
         </div>
+
+        {/* Clickable Live / Party Status Pill (right-docked on cover banner) */}
+        {(activeLiveId || activePartyId) && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (activeLiveId) {
+                navigate(`/live/${activeLiveId}`);
+              } else if (activePartyId) {
+                navigate(`/party/${activePartyId}`);
+              }
+            }}
+            className="absolute bottom-14 right-0 z-20 flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 rounded-l-full bg-white/95 backdrop-blur-sm shadow-[0_4px_14px_rgba(0,0,0,0.18)] border border-r-0 border-purple-100/80 active:scale-95 transition-transform"
+            title={activeLiveId ? 'Tap to join live stream' : 'Tap to join party room'}
+          >
+            <span className="inline-flex items-end gap-[2.5px] h-3.5" aria-hidden="true">
+              <span className="w-[3px] h-2 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '0ms' }} />
+              <span className="w-[3px] h-3.5 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '180ms' }} />
+              <span className="w-[3px] h-2.5 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '360ms' }} />
+            </span>
+            <span className="text-[13px] font-semibold text-[#5E5A75] leading-none">
+              {activeLiveId ? 'Live' : 'Party'}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* ── Main Profile Header Card ──────────────────────────────── */}
@@ -410,7 +481,7 @@ export const PublicProfile = () => {
                 src={profile.avatar}
                 nickname={profile.nickname}
                 size="2xl"
-                online={Boolean(profile.online)}
+                online={Boolean(profile.online || profile.isLive || profile.isInParty)}
                 frame={profile.equippedFrame || (profile as any).equipped?.avatar_frame}
               />
               <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity rounded-full pointer-events-none">
@@ -511,6 +582,22 @@ export const PublicProfile = () => {
               <NobleBadge tier={profile.noble as any} className="h-4" />
             )}
           </div>
+
+          {/* Messenger-style Active Status */}
+          {!isSelf && (
+            <div className="mt-1 flex items-center gap-1.5">
+              {Boolean(profile.online || profile.isLive || profile.isInParty) ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                  <span className="text-xs font-semibold text-emerald-600">Active now</span>
+                </>
+              ) : (
+                <span className="text-xs font-medium text-ink-muted">
+                  {formatActiveStatus(false, (profile as any).lastActiveAt)}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Role tags */}
           <div className="mt-1.5">
@@ -640,6 +727,11 @@ export const PublicProfile = () => {
         />
       </div>
 
+      {/* ── Fans Contribution Ranking Banner ────────────────────── */}
+      <div className="mx-3 mt-3">
+        <FansContributionBanner userId={profile._id} />
+      </div>
+
       {/* ── Level & Privileges Showcase Card ───────────────────────── */}
       <div className="bg-white mx-3 mt-3 rounded-3xl p-4 shadow-2xs border border-gray-100 space-y-4">
         <div className="flex items-center justify-between">
@@ -698,7 +790,7 @@ export const PublicProfile = () => {
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-black text-sky-900 flex items-center gap-1.5">
               <BroadcastIcon className="w-4 h-4 text-sky-600" />
-              <span>Live Level (Broadcast Time)</span>
+              <span>Live Level (Gifts Received)</span>
             </span>
             <span className="text-xs font-black text-sky-600">Lv.{liveInfo.level}</span>
           </div>
@@ -711,8 +803,8 @@ export const PublicProfile = () => {
           </div>
 
           <div className="flex items-center justify-between text-[10px] text-sky-800/80 mt-1 font-semibold">
-            <span>Streamed: {formatLiveTime(liveInfo.currentPoints)}</span>
-            <span>Next: {liveInfo.tierNext === Infinity ? 'MAX' : formatLiveTime(liveInfo.tierNext)}</span>
+            <span>Gift Exp: {liveInfo.currentPoints.toLocaleString()}</span>
+            <span>Next: {liveInfo.tierNext === Infinity ? 'MAX' : liveInfo.tierNext.toLocaleString()}</span>
           </div>
         </div>
       </div>
@@ -735,12 +827,11 @@ export const PublicProfile = () => {
       <LevelDetailSheet
         isOpen={showLevelSheet}
         onClose={() => setShowLevelSheet(false)}
-        initialTab={levelSheetTab}
-        userWealthExp={profile.wealthExp || profile.diamonds || 0}
-        userLiveTimeMinutes={
-          profile.liveStreamMinutes ||
-          (profile.liveStreamSeconds ? Math.floor(profile.liveStreamSeconds / 60) : 0)
-        }
+        defaultTab={levelSheetTab}
+        userWealthExp={Math.max(0, profile.wealthExp || 0)}
+        userLiveExp={Math.max(0, profile.liveExp || 0)}
+        userWealthLevel={wealthInfo.level}
+        userLiveLevel={liveInfo.level}
       />
 
       {/* Report Modal */}

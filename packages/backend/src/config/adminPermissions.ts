@@ -40,6 +40,9 @@ export const ADMIN_PERMISSIONS: AdminPermissionDef[] = [
   { key: 'payment_info', label: 'Payment Info', section: 'Finance & Economy', description: 'View and update official Nova Agent payment info' },
   { key: 'payment_config', label: 'Payment Config', section: 'Finance & Economy', description: 'Configure payment rates and custom payment methods' },
   { key: 'monitor', label: 'Monitor', section: 'Finance & Economy', description: 'View append-only log of all admin diamond & coin grants' },
+  { key: 'gifts.manage', label: 'Gifts Management', section: 'Finance & Economy', description: 'Create, edit, and soft-disable gifts and revenue split config' },
+  { key: 'giftCategories.manage', label: 'Gift Categories', section: 'Finance & Economy', description: 'Create, edit, reorder, and toggle gift categories' },
+  { key: 'luckyConfig.manage', label: 'Lucky Gift Config & Reports', section: 'Finance & Economy', description: 'Configure Lucky gift RTP, prize tables, kill switch, and view RTP reports' },
 
   // Content & Engagement
   { key: 'streams', label: 'Live Streams', section: 'Content & Engagement', description: 'Monitor live streams and end active streams' },

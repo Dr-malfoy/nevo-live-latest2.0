@@ -298,20 +298,27 @@ export const ActiveUserStrip = ({
                 )}
 
                 {/* Status Badges */}
-                {isLive ? (
-                  <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full bg-gradient-to-r from-pink-500 to-purple-600 text-white text-[9px] font-black uppercase tracking-wider shadow-sm flex items-center gap-0.5 ring-2 ring-white z-10 whitespace-nowrap">
-                    <Radio className="w-2.5 h-2.5 animate-pulse" />
-                    LIVE
-                  </span>
-                ) : hasStory ? (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 ring-2 ring-white shadow-sm flex items-center justify-center z-10">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                  </span>
-                ) : isOnline ? (
+                {isLive && (
+                  <>
+                    <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-white shadow-sm flex items-center justify-center z-20">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                    </span>
+                    <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full bg-gradient-to-r from-pink-500 to-purple-600 text-white text-[9px] font-black uppercase tracking-wider shadow-sm flex items-center gap-0.5 ring-2 ring-white z-10 whitespace-nowrap">
+                      <Radio className="w-2.5 h-2.5 animate-pulse" />
+                      LIVE
+                    </span>
+                  </>
+                )}
+                {!isLive && isOnline && (
                   <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-white shadow-sm flex items-center justify-center z-10">
                     <span className="w-1.5 h-1.5 rounded-full bg-white" />
                   </span>
-                ) : null}
+                )}
+                {!isLive && !isOnline && hasStory && (
+                  <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 ring-2 ring-white shadow-sm flex items-center justify-center z-10">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                  </span>
+                )}
               </div>
 
               {/* Nickname & Status */}

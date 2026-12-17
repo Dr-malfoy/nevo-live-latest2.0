@@ -45,6 +45,9 @@ let liveBets: LiveBet[] = [];
 let cashedOutBets: any[] = [];
 let roundNumber = 0;
 let roundTimer: NodeJS.Timeout | null = null;
+let tickTimer: NodeJS.Timeout | null = null;
+let tickInFlight = false;
+let roundStartInFlight = false;
 
 const getRoom = () => 'aviator:room';
 
@@ -73,12 +76,14 @@ function pushBalance(userId: string, currency: Currency, amount: number) {
 }
 
 function gameState() {
+  const now = Date.now();
   return {
     phase,
     roundNumber,
     multiplier: phase === 'PLAYING' ? multiplier : 0,
     crashPoint: phase === 'CRASHED' ? currentRound?.crashPoint ?? null : null,
     endsAt: phase === 'BET' ? phaseStartedAt + BET_PHASE_MS : phase === 'PLAYING' ? phaseStartedAt : 0,
+    serverTime: now,
     liveBetCount: liveBets.length,
   };
 }
@@ -88,7 +93,7 @@ function broadcastState() {
 }
 
 function getMultiplier(now: number): number {
-  const t = (now - phaseStartedAt) / 1000;
+  const t = Math.max(0, (now - phaseStartedAt) / 1000);
   const m = 1 + 0.06 * t + Math.pow(0.06 * t, 2) - Math.pow(0.04 * t, 3) + Math.pow(0.04 * t, 4);
   return Math.round(m * 100) / 100;
 }
@@ -96,47 +101,58 @@ function getMultiplier(now: number): number {
 // ─── Engine lifecycle ─────────────────────────────────────────────────
 
 async function startRound() {
-  const crashPoint = generateCrashPoint();
+  if (roundStartInFlight) return;
+  roundStartInFlight = true;
+  if (roundTimer) {
+    clearTimeout(roundTimer);
+    roundTimer = null;
+  }
 
-  // Bounded retry: read the DB max, insert, and on a unique-index race
-  // (duplicate roundNumber from a competing instance/restart) re-read and
-  // retry instead of wedging the engine forever.
-  let attempts = 0;
-  while (attempts < 5) {
-    attempts += 1;
-    try {
-      const last = await AviatorRound.findOne().sort({ roundNumber: -1 }).select('roundNumber');
-      roundNumber = (last?.roundNumber || 0) + 1;
-      const round = await AviatorRound.create({
-        roundNumber,
-        crashPoint,
-        status: 'waiting',
-      });
-      currentRound = { roundId: String(round._id), roundNumber, crashPoint };
-      break;
-    } catch (e: any) {
-      const isDup = e?.code === 11000;
-      if (!isDup || attempts >= 5) throw e;
-      // Duplicate key — another instance grabbed the same number. Retry.
+  try {
+    const crashPoint = generateCrashPoint();
+
+    // Bounded retry: read the DB max, insert, and on a unique-index race
+    // (duplicate roundNumber from a competing instance/restart) re-read and
+    // retry instead of wedging the engine forever.
+    let attempts = 0;
+    while (attempts < 5) {
+      attempts += 1;
+      try {
+        const last = await AviatorRound.findOne().sort({ roundNumber: -1 }).select('roundNumber');
+        roundNumber = (last?.roundNumber || 0) + 1;
+        const round = await AviatorRound.create({
+          roundNumber,
+          crashPoint,
+          status: 'waiting',
+        });
+        currentRound = { roundId: String(round._id), roundNumber, crashPoint };
+        break;
+      } catch (e: any) {
+        const isDup = e?.code === 11000;
+        if (!isDup || attempts >= 5) throw e;
+        // Duplicate key — another instance grabbed the same number. Retry.
+      }
     }
+
+    // Mark the previous round's active bets as lost
+    if (liveBets.length > 0) {
+      await AviatorBet.updateMany(
+        { _id: { $in: liveBets.map((b) => b._id) }, status: 'active' },
+        { $set: { status: 'lost' } }
+      );
+    }
+    liveBets = [];
+    cashedOutBets = [];
+
+    phase = 'BET';
+    multiplier = 0;
+    phaseStartedAt = Date.now();
+
+    broadcast('aviator:history', await getHistoryNumbers());
+    broadcastState();
+  } finally {
+    roundStartInFlight = false;
   }
-
-  // Mark the previous round's active bets as lost
-  if (liveBets.length > 0) {
-    await AviatorBet.updateMany(
-      { _id: { $in: liveBets.map((b) => b._id) }, status: 'active' },
-      { $set: { status: 'lost' } }
-    );
-  }
-  liveBets = [];
-  cashedOutBets = [];
-
-  phase = 'BET';
-  multiplier = 0;
-  phaseStartedAt = Date.now();
-
-  broadcast('aviator:history', await getHistoryNumbers());
-  broadcastState();
 }
 
 async function fly() {
@@ -178,6 +194,26 @@ async function settleBet(bet: LiveBet, at: number) {
   });
   if (updated) {
     pushBalance(bet.userId, 'diamond', updated.diamonds);
+    if (win > 0) {
+      Promise.all([
+        import('../models').then((m) => m.GiftEconomyConfig.getConfig()),
+        import('./roomFeed.service'),
+      ])
+        .then(([cfg, { roomFeedService }]) => {
+          const threshold = cfg.globalFeed?.gameWinThreshold ?? 1000;
+          if (win >= threshold) {
+            roomFeedService.emitGlobalFeedEvent({
+              source: 'aviator',
+              highlightName: updated.nickname || 'Player',
+              amount: win,
+              message: `${updated.nickname || 'Player'} won ${win.toLocaleString()} 💎 (${at}x) in Aviator`,
+              ctaLabel: 'Go and see >>',
+              ctaTarget: '/game/aviator',
+            });
+          }
+        })
+        .catch(() => {});
+    }
   }
   cashedOutBets.push({
     betId: bet._id,
@@ -207,6 +243,7 @@ async function crash() {
   // racing in cannot double-broadcast the result.
   if (phase === 'CRASHED') return;
   phase = 'CRASHED';
+  phaseStartedAt = Date.now();
 
   if (currentRound) {
     await AviatorRound.updateOne(
@@ -242,6 +279,7 @@ async function crash() {
 
   broadcastState();
 
+  if (roundTimer) clearTimeout(roundTimer);
   roundTimer = setTimeout(() => {
     startRound().catch((e) => console.error('[Aviator] startRound failed:', e?.message));
   }, RESULT_PAUSE_MS);
@@ -249,38 +287,58 @@ async function crash() {
 
 // Main loop
 async function tick() {
-  if (!running) return;
+  if (!running || tickInFlight) return;
+  tickInFlight = true;
 
   try {
+    const now = Date.now();
     if (phase === 'BET') {
-      if (Date.now() - phaseStartedAt >= BET_PHASE_MS) {
+      if (!currentRound) {
+        await startRound();
+      } else if (now - phaseStartedAt >= BET_PHASE_MS) {
         await fly();
       }
     } else if (phase === 'PLAYING') {
-      multiplier = getMultiplier(Date.now());
-      await processAutoCashOuts();
-      broadcastState();
-
-      const crashPoint = currentRound?.crashPoint ?? MIN_CRASH;
-      if (multiplier >= crashPoint) {
-        multiplier = crashPoint;
+      if (!currentRound) {
         await crash();
+      } else {
+        multiplier = getMultiplier(now);
+        await processAutoCashOuts();
+        broadcastState();
+
+        const crashPoint = currentRound?.crashPoint ?? MIN_CRASH;
+        if (multiplier >= crashPoint) {
+          multiplier = crashPoint;
+          await crash();
+        }
+      }
+    } else if (phase === 'CRASHED') {
+      // Watchdog: if roundTimer failed or was missed, recover automatically
+      if (!roundStartInFlight && now - phaseStartedAt >= RESULT_PAUSE_MS + 1500) {
+        await startRound();
       }
     }
   } catch (e) {
     console.error('[Aviator] tick error:', e);
+  } finally {
+    tickInFlight = false;
   }
 }
 
 async function getHistoryNumbers() {
   const rounds = await AviatorRound.find({ status: 'crashed' })
     .sort({ roundNumber: -1 })
-    .limit(25)
+    .limit(40)
     .select('roundNumber crashPoint');
-  return rounds.map((r) => ({
-    roundNumber: r.roundNumber,
-    crashPoint: r.crashPoint,
-  }));
+  const seen = new Set<number>();
+  const unique: { roundNumber: number; crashPoint: number }[] = [];
+  for (const r of rounds) {
+    if (seen.has(r.roundNumber)) continue;
+    seen.add(r.roundNumber);
+    unique.push({ roundNumber: r.roundNumber, crashPoint: r.crashPoint });
+    if (unique.length >= 25) break;
+  }
+  return unique;
 }
 
 // ─── Public API ───────────────────────────────────────────────────────
@@ -291,19 +349,34 @@ export const aviatorService = {
     running = true;
     console.log('✈️ Aviator game engine started');
 
-    // Seed the next round number from the DB (max + 1)
-    const last = await AviatorRound.findOne().sort({ roundNumber: -1 }).select('roundNumber');
-    roundNumber = last?.roundNumber || 0;
+    try {
+      // Seed the next round number from the DB (max + 1)
+      const last = await AviatorRound.findOne().sort({ roundNumber: -1 }).select('roundNumber');
+      roundNumber = last?.roundNumber || 0;
 
-    // Reconcile orphaned bets/rounds from a previous run
-    await AviatorBet.updateMany({ status: 'active' }, { $set: { status: 'lost' } });
-    await AviatorRound.updateMany(
-      { status: { $in: ['waiting', 'flying'] } },
-      { $set: { status: 'crashed', crashedAt: new Date() } }
-    );
+      // Reconcile orphaned bets/rounds from a previous run
+      await AviatorBet.updateMany({ status: 'active' }, { $set: { status: 'lost' } });
+      await AviatorRound.updateMany(
+        { status: { $in: ['waiting', 'flying'] } },
+        { $set: { status: 'crashed', crashedAt: new Date() } }
+      );
 
-    await startRound();
-    setInterval(tick, TICK_MS);
+      await startRound();
+    } catch (e) {
+      console.error('[Aviator] initial startRound failed (tick watchdog will retry):', e);
+    }
+
+    if (tickTimer) clearInterval(tickTimer);
+    tickTimer = setInterval(tick, TICK_MS);
+  },
+
+  stop() {
+    if (tickTimer) clearInterval(tickTimer);
+    if (roundTimer) clearTimeout(roundTimer);
+    tickTimer = null;
+    roundTimer = null;
+    running = false;
+    console.log('✈️ Aviator game engine stopped');
   },
 
   isRunning() {

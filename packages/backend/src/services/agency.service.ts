@@ -4,7 +4,6 @@ import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
 import { auditService } from './audit.service';
 import { getIO } from '../socket';
-import { calculateWealthLevel } from '../utils/userLevels';
 import {
   resolveAgencyTier,
   AGENCY_TIERS,
@@ -1083,17 +1082,13 @@ export const agencyService = {
       throw new AppError('Insufficient diamond balance', 400);
     }
 
-    const newWealthExp = (target.wealthExp || 0) + cleanAmount;
-    const wealthInfo = calculateWealthLevel(newWealthExp, target.wealthLevel);
-
     const updatedTarget = await User.findByIdAndUpdate(
       target._id,
       {
-        $inc: { diamonds: cleanAmount, wealthExp: cleanAmount },
+        $inc: { diamonds: cleanAmount },
         $set: {
           hasPurchasedDiamonds: true,
           isVip: true,
-          wealthLevel: Math.max(target.wealthLevel || 1, wealthInfo.level),
         },
       },
       { new: true }

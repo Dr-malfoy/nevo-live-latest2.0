@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { PiSparkleFill as Sparkles, PiFireFill as Fire } from 'react-icons/pi';
-import { CoinIcon, DiamondIcon } from '../ui/CurrencyIcon';
 import { getMediaUrl } from '../../lib/media';
 import type { Gift } from '../../types';
+
+const FULLSCREEN_GIFT_THRESHOLD_DIAMONDS = 10000;
 
 export interface GiftBurst {
   id: string;
@@ -68,27 +69,29 @@ const playGiftChime = () => {
 };
 
 export const GiftOverlay = ({ burst, currentUserId }: GiftOverlayProps) => {
+  const count = burst?.count || 1;
+  const unitPrice = burst?.gift?.priceDiamonds || (burst?.gift as any)?.price || 0;
+  const totalDiamonds = unitPrice * count;
+  const isSuppressedHostGift = Boolean(
+    burst?.isFromHost &&
+      burst?.receiverId &&
+      (!currentUserId || String(burst.receiverId) !== String(currentUserId))
+  );
+  const shouldShowFullscreen =
+    Boolean(burst) && !isSuppressedHostGift && totalDiamonds > FULLSCREEN_GIFT_THRESHOLD_DIAMONDS;
+
   useEffect(() => {
-    if (burst) {
+    if (shouldShowFullscreen) {
       playGiftChime();
     }
-  }, [burst?.id]);
+  }, [burst?.id, shouldShowFullscreen]);
 
-  if (!burst) return null;
-
-  // If gift is from host to a specific joined user, do not show center modal for host or other viewers;
-  // only show for the recipient user who received it!
-  if (burst.isFromHost && burst.receiverId && (!currentUserId || String(burst.receiverId) !== String(currentUserId))) {
-    return null;
-  }
+  if (!burst || !shouldShowFullscreen) return null;
 
   const giftName = burst.gift?.name || 'Gift';
-  const count = burst.count || 1;
   const rawIcon = burst.gift?.icon || burst.gift?.animation || (burst.gift as any)?.animationUrl || '🎁';
   const hasMediaIcon = isMediaUrl(rawIcon);
   const mediaUrl = hasMediaIcon ? getMediaUrl(rawIcon) : '';
-  const price = burst.gift?.priceDiamonds || (burst.gift as any)?.price || 1;
-  const totalCoins = Math.round(price * count * 0.7);
 
   return (
     <AnimatePresence>
@@ -194,21 +197,6 @@ export const GiftOverlay = ({ burst, currentUserId }: GiftOverlayProps) => {
             <p className="text-sm sm:text-base text-pink-300 font-extrabold mt-0.5">
               {giftName} <span className="text-yellow-400 font-black">×{count}</span>
             </p>
-            <div className="mt-2 flex items-center justify-center">
-              <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-amber-500/25 via-pink-500/25 to-cyan-500/25 border border-yellow-400/60 text-xs font-black text-white shadow-md">
-                {burst.currency === 'diamond' ? (
-                  <>
-                    <DiamondIcon className="w-4 h-4 text-cyan-300" />
-                    <span className="text-cyan-200 font-black">{totalCoins.toLocaleString()} Diamonds</span>
-                  </>
-                ) : (
-                  <>
-                    <CoinIcon className="w-4 h-4 text-yellow-400" />
-                    <span>{totalCoins.toLocaleString()} Coins</span>
-                  </>
-                )}
-              </div>
-            </div>
           </div>
         </motion.div>
       </motion.div>

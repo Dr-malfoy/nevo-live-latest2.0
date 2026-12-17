@@ -11,6 +11,7 @@ import { Avatar, GenderSelectionModal } from '../components/user';
 import { Loading, VerificationGateModal } from '../components/ui';
 import { canUseLiveFeatures } from '../services/verification';
 import { compactNumber } from '../lib/time';
+import { getMediaUrl } from '../lib/media';
 
 type Tab = 'following' | 'party';
 
@@ -210,7 +211,7 @@ export const PartyList = () => {
               >
                 <div className="w-[84px] h-[84px] rounded-[14px] overflow-hidden bg-surface-sunken shrink-0">
                   {room.thumbnail ? (
-                    <img src={room.thumbnail} alt="" className="w-full h-full object-cover" />
+                    <img src={getMediaUrl(room.thumbnail)} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-ink-ghost">
                       <Video className="w-6 h-6" />
@@ -291,8 +292,7 @@ export const PartyList = () => {
               setShowGate(true);
               return;
             }
-            setPartyName(user?.nickname ? `${user.nickname}'s Party` : 'My Voice Party');
-            setShowCreateModal(true);
+            navigate('/go-live?type=party');
           }}
           className="pointer-events-auto h-12 px-6 rounded-full bg-gradient-to-r from-[#ff9a25] to-[#ff7314] flex items-center justify-center shadow-xl text-white font-black text-[15px] gap-2 active:scale-95 transition-transform"
         >
@@ -428,8 +428,7 @@ export const PartyList = () => {
             navigate(`/party/${pendingRoomId}`);
             setPendingRoomId(null);
           } else {
-            setPartyName(user?.nickname ? `${user.nickname}'s Party` : 'My Voice Party');
-            setShowCreateModal(true);
+            navigate('/go-live?type=party');
           }
         }}
         title="Gender Required for Party Rooms"

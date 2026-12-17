@@ -4,6 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env';
+import roomOverlayRoutes from './routes/roomOverlay.routes';
 import { errorHandler } from './middleware/errorHandler';
 import { rateLimiter } from './middleware/rateLimiter';
 import {
@@ -196,6 +197,7 @@ app.use('/api/achievements', achievementRoutes);
 app.use('/api/diamond-seller', diamondSellerRoutes);
 app.use('/api/lucky-spin', luckySpinRoutes);
 app.use('/api/host-wage', hostWageRoutes);
+app.use('/api/room-overlay', roomOverlayRoutes);
 app.use('/api/app', appReleaseRoutes);
 app.use('/download', downloadRoutes);
 

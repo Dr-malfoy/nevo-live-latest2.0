@@ -192,11 +192,9 @@ export const Match = () => {
     };
 
     socket.on('call:matched', handleMatch);
-    socket.on('call:invite', handleMatch);
 
     return () => {
       socket.off('call:matched', handleMatch);
-      socket.off('call:invite', handleMatch);
     };
   }, [socket, phase, leaveMatch]);
 

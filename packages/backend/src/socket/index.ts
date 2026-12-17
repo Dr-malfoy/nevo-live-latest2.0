@@ -89,6 +89,9 @@ export const initSocket = (httpServer: HTTPServer): Server => {
   io.on('connection', (socket) => {
     console.log(`Socket connected: ${socket.data.user?.uid || 'anonymous'}`);
 
+    // Join global feed room for app-wide "All" tab announcements
+    socket.join('global:feed');
+
     // Join per-user room for notifications
     if (socket.data.user?.userId) {
       socket.join(`user:${socket.data.user.userId}`);

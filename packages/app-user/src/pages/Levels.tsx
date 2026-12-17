@@ -197,7 +197,7 @@ export const Levels = () => {
                 <div className="mt-3.5 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-bold text-white/90">
                     <span>
-                      {state.current.points.toLocaleString()} {kind === 'wealth' ? 'Diamonds' : 'Minutes streamed'}
+                      {state.current.points.toLocaleString()} {kind === 'wealth' ? 'Gift & Spend EXP' : 'Gifts Received EXP'}
                     </span>
                     <span>{Math.round((state.current.progress || 0) * 100)}%</span>
                   </div>
@@ -211,7 +211,7 @@ export const Levels = () => {
 
                   {state.current.remaining != null && (
                     <p className="text-[11px] text-white/70">
-                      Need <strong className="text-white">{state.current.remaining.toLocaleString()}</strong> more {kind === 'wealth' ? 'Diamonds' : 'Mins'} to unlock <strong className="text-white">Lv.{state.current.nextLevel || state.current.level + 1}</strong>
+                      Need <strong className="text-white">{state.current.remaining.toLocaleString()}</strong> more {kind === 'wealth' ? 'EXP (Gifts & Spend)' : 'Gift EXP'} to unlock <strong className="text-white">Lv.{state.current.nextLevel || state.current.level + 1}</strong>
                     </p>
                   )}
                 </div>
@@ -531,7 +531,7 @@ export const Levels = () => {
                   }}
                   className="w-full bg-gradient-to-r from-role-primary to-indigo-600 text-white font-bold"
                 >
-                  {kind === 'wealth' ? 'Get Diamonds to Level Up' : 'Go Live to Level Up'}
+                  {kind === 'wealth' ? 'Send Gifts & Spend to Level Up' : 'Receive Gifts to Level Up'}
                 </Button>
               )}
             </div>

@@ -132,7 +132,7 @@ const AviatorScreen = () => {
       {game.history && game.history.length > 0 && (
         <div className="px-4 pt-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {game.history.slice(0, 15).map((h) => {
+            {game.history.slice(0, 15).map((h, idx) => {
               const isHigh = h.crashPoint >= 10.0;
               const isMidHigh = h.crashPoint >= 2.0;
               const isLowMid = h.crashPoint >= 1.5;
@@ -147,7 +147,7 @@ const AviatorScreen = () => {
 
               return (
                 <span
-                  key={h.roundNumber}
+                  key={`${h.roundNumber}-${idx}`}
                   className={`flex-shrink-0 px-2 py-0.5 rounded-full text-[10px] font-black border shadow-sm select-none ${badgeColor}`}
                   title={`Round #${h.roundNumber}: ${h.crashPoint.toFixed(2)}x`}
                 >

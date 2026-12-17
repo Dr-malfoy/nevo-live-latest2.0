@@ -9,7 +9,6 @@ import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
 import { auditService } from './audit.service';
 import { monitorService } from './monitor.service';
-import { calculateWealthLevel } from '../utils/userLevels';
 import { getIO } from '../socket';
 
 const PAYMENT_METHODS = ['bybit', 'binance', 'bkash', 'nagad', 'rocket'] as const;
@@ -208,12 +207,9 @@ export const paymentService = {
       }
     }
 
-    // Credit the user & auto-grant VIP badge on diamond purchase
+    // Credit the user & auto-grant VIP badge on diamond purchase (Wealth Level increases on spending/gifting, not top-up)
     if (currency === 'diamond') {
       user.diamonds += order.diamonds;
-      user.wealthExp = (user.wealthExp || 0) + order.diamonds;
-      const wealthInfo = calculateWealthLevel(user.wealthExp, user.wealthLevel);
-      user.wealthLevel = Math.max(user.wealthLevel || 1, wealthInfo.level);
       user.hasPurchasedDiamonds = true;
       user.isVip = true;
       if (!user.noble) {
@@ -815,8 +811,14 @@ export const paymentService = {
       throw new AppError('Withdrawals are only available for coins', 400);
     }
 
+    const MIN_WITHDRAWAL_COINS = 100000;
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount < MIN_WITHDRAWAL_COINS) {
+      throw new AppError(`Minimum withdrawal limit is ${MIN_WITHDRAWAL_COINS.toLocaleString()} coins`, 400);
+    }
+
     // Verify sufficient balance
-    if (user.coins < amount) throw new AppError('Insufficient coins', 400);
+    if (user.coins < numericAmount) throw new AppError('Insufficient coins', 400);
 
     const { Agency } = await import('../models');
     const agency = await Agency.findById(user.agencyId);
@@ -1098,12 +1100,9 @@ export const paymentService = {
 
     const balanceBefore = order.currency === 'diamond' ? Number(agent.diamonds || 0) : Number(agent.coins || 0);
 
-    // Credit the agent's balance & auto-grant VIP badge on diamond purchase
+    // Credit the agent's balance & auto-grant VIP badge on diamond purchase (Wealth Level increases on spending/gifting, not top-up)
     if (order.currency === 'diamond') {
       agent.diamonds += order.amount;
-      agent.wealthExp = (agent.wealthExp || 0) + order.amount;
-      const wealthInfo = calculateWealthLevel(agent.wealthExp, agent.wealthLevel);
-      agent.wealthLevel = Math.max(agent.wealthLevel || 1, wealthInfo.level);
       agent.hasPurchasedDiamonds = true;
       agent.isVip = true;
       if (!agent.noble) {

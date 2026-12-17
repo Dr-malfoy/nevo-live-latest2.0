@@ -10,12 +10,18 @@ export interface ISeat {
   giftValue: number;
   /** §4.9 — the crown sits on the seat that has received the most gifts. */
   crown: boolean;
+  videoEnabled?: boolean;
+  agoraUid?: number | null;
 }
 
 export interface IRoomDocument extends Document {
   ownerId: Schema.Types.ObjectId;
   name: string;
   description: string;
+  cover?: string;
+  category?: string;
+  layout?: '4' | '9' | 'featured' | '16';
+  mode?: 'video' | 'voice';
   /** §4.9 — StoreItem id (party_theme) decorating the room. */
   theme?: Schema.Types.ObjectId | string;
   /** §4.9 — the scrolling "Make A Wish" banner. */
@@ -38,6 +44,10 @@ const roomSchema = new Schema<IRoomDocument>(
     ownerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     name: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
+    cover: { type: String, default: '' },
+    category: { type: String, default: 'Chatting' },
+    layout: { type: String, enum: ['4', '9', 'featured', '16'], default: '4' },
+    mode: { type: String, enum: ['video', 'voice'], default: 'voice' },
     theme: { type: Schema.Types.Mixed, default: null },
     announcement: { type: String, default: '' },
     seatCount: { type: Number, default: 16, min: 1, max: 16 },
@@ -50,6 +60,8 @@ const roomSchema = new Schema<IRoomDocument>(
         isMuted: { type: Boolean, default: false },
         giftValue: { type: Number, default: 0 },
         crown: { type: Boolean, default: false },
+        videoEnabled: { type: Boolean, default: false },
+        agoraUid: { type: Number, default: null },
       },
     ],
     isPrivate: { type: Boolean, default: false },

@@ -28,6 +28,13 @@ interface GiftItem {
   animation?: string;
   animationUrl?: string;
   animationTier?: 'corner' | 'medium' | 'fullscreen';
+  categoryId?: { _id: string; slug: string; name: string; isLuckyCategory?: boolean } | string | null;
+  isLucky?: boolean;
+  isNew?: boolean;
+  newUntil?: string | null;
+  isHot?: boolean;
+  tags?: string[];
+  comboEnabled?: boolean;
 }
 
 const DEFAULT_FORM: {
@@ -38,6 +45,13 @@ const DEFAULT_FORM: {
   order: number;
   isActive: boolean;
   animationTier: 'corner' | 'medium' | 'fullscreen';
+  animationUrl: string;
+  categoryId: string;
+  isNew: boolean;
+  newUntil: string;
+  isHot: boolean;
+  tagsText: string;
+  comboEnabled: boolean;
 } = {
   giftId: '',
   name: '',
@@ -46,12 +60,22 @@ const DEFAULT_FORM: {
   order: 0,
   isActive: true,
   animationTier: 'corner',
+  animationUrl: '',
+  categoryId: '',
+  isNew: false,
+  newUntil: '',
+  isHot: false,
+  tagsText: '',
+  comboEnabled: true,
 };
 
 const QUICK_AMOUNTS = [10, 50, 100, 500, 1000, 5000, 10000, 50000];
 
 export const Gifts = () => {
   const [gifts, setGifts] = useState<GiftItem[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [uploadingField, setUploadingField] = useState<'icon' | 'animation' | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
@@ -71,15 +95,17 @@ export const Gifts = () => {
   const load = async () => {
     setLoading(true);
     try {
-      const { data } = await adminApi.getGifts();
-      if (data.success) {
-        setGifts(data.data || []);
+      const [gRes, cRes] = await Promise.all([
+        adminApi.getGifts(),
+        adminApi.getGiftCategories().catch(() => ({ data: { success: false, data: [] } })),
+      ]);
+      if (gRes.data.success) {
+        setGifts(gRes.data.data || []);
+      }
+      if (cRes.data?.success) {
+        setCategories(cRes.data.data || []);
       }
     } catch {
-      // Fallback
-      try {
-        const fallback = await adminApi.createGift({});
-      } catch {}
     } finally {
       setLoading(false);
     }
@@ -90,10 +116,12 @@ export const Gifts = () => {
   }, []);
 
   const openCreateModal = () => {
+    const defaultCat = categories.find((c) => c.slug === 'gift') || categories[0];
     setEditingGift(null);
     setForm({
       ...DEFAULT_FORM,
       giftId: `gift_${Date.now().toString().slice(-4)}`,
+      categoryId: defaultCat?._id || '',
     });
     setError('');
     setSuccessMsg('');
@@ -101,6 +129,7 @@ export const Gifts = () => {
   };
 
   const openEditModal = (gift: GiftItem) => {
+    const catId = typeof gift.categoryId === 'object' ? gift.categoryId?._id : gift.categoryId;
     setEditingGift(gift);
     setForm({
       giftId: gift.giftId || '',
@@ -110,10 +139,33 @@ export const Gifts = () => {
       order: gift.order ?? 0,
       isActive: gift.isActive !== false,
       animationTier: gift.animationTier || 'corner',
+      animationUrl: gift.animationUrl || '',
+      categoryId: catId || '',
+      isNew: Boolean(gift.isNew),
+      newUntil: gift.newUntil ? String(gift.newUntil).slice(0, 10) : '',
+      isHot: Boolean(gift.isHot),
+      tagsText: Array.isArray(gift.tags) ? gift.tags.join(', ') : '',
+      comboEnabled: gift.comboEnabled !== false,
     });
     setError('');
     setSuccessMsg('');
     setIsModalOpen(true);
+  };
+
+  const handleUploadAsset = async (file: File, target: 'icon' | 'animation') => {
+    setUploadingField(target);
+    setError('');
+    try {
+      const { data } = await adminApi.uploadFile(file, 'gifts');
+      const url = data?.data?.url;
+      if (url) {
+        setForm((prev) => ({ ...prev, [target === 'icon' ? 'icon' : 'animationUrl']: url }));
+      }
+    } catch (e: any) {
+      setError(e?.response?.data?.error || 'Asset upload failed');
+    } finally {
+      setUploadingField(null);
+    }
   };
 
   const handleSaveModal = async (e: React.FormEvent) => {
@@ -130,11 +182,30 @@ export const Gifts = () => {
     setSaving(true);
     setError('');
     try {
+      const payload = {
+        giftId: form.giftId,
+        name: form.name,
+        icon: form.icon,
+        priceDiamonds: form.priceDiamonds,
+        order: form.order,
+        isActive: form.isActive,
+        animationTier: form.animationTier,
+        animationUrl: form.animationUrl || undefined,
+        categoryId: form.categoryId || undefined,
+        isNew: form.isNew,
+        newUntil: form.newUntil ? new Date(form.newUntil).toISOString() : null,
+        isHot: form.isHot,
+        tags: form.tagsText
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        comboEnabled: form.comboEnabled,
+      };
       if (editingGift) {
-        await adminApi.updateGift(editingGift._id, form);
+        await adminApi.updateGift(editingGift._id, payload);
         setSuccessMsg('Gift updated successfully!');
       } else {
-        await adminApi.createGift(form);
+        await adminApi.createGift(payload);
         setSuccessMsg('New gift created successfully!');
       }
       setTimeout(() => {
@@ -195,6 +266,9 @@ export const Gifts = () => {
     const matchesSearch =
       g.name.toLowerCase().includes(search.toLowerCase()) ||
       g.giftId.toLowerCase().includes(search.toLowerCase());
+    const catId = typeof g.categoryId === 'object' ? g.categoryId?._id : g.categoryId;
+    const matchesCat = categoryFilter === 'all' || catId === categoryFilter;
+    if (!matchesCat) return false;
     if (statusFilter === 'active') return matchesSearch && g.isActive !== false;
     if (statusFilter === 'inactive') return matchesSearch && g.isActive === false;
     return matchesSearch;
@@ -212,8 +286,33 @@ export const Gifts = () => {
             </span>
           </div>
           <p className="text-sm text-dark-300 mt-1">
-            Configure gift catalogue prices, custom animations, and revenue yield rules (70% host / 30% admin).
+            Configure gift catalogue prices, categories, Lucky flags, animations, and revenue yield rules (70% host / 20% agency / 10% platform).
           </p>
+          {categories.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter('all')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                  categoryFilter === 'all' ? 'bg-primary-500 text-white' : 'bg-dark-700 text-dark-300 hover:text-white'
+                }`}
+              >
+                All Categories
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat._id}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat._id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                    categoryFilter === cat._id ? 'bg-primary-500 text-white' : 'bg-dark-700 text-dark-300 hover:text-white'
+                  }`}
+                >
+                  {cat.name} {cat.isLuckyCategory ? '🍀' : ''}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
@@ -539,14 +638,14 @@ export const Gifts = () => {
                 </div>
               </div>
 
-              {/* Icon / Image URL with Preview */}
+              {/* Icon / Image URL + File Uploader */}
               <div>
                 <label className="block text-xs font-bold text-dark-300 uppercase tracking-wider mb-1">
-                  Icon (Emoji or Image URL) <span className="text-rose-400">*</span>
+                  Icon (Emoji, Image URL, or Upload) <span className="text-rose-400">*</span>
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
                   <div className="w-12 h-12 rounded-xl bg-dark-900 border border-dark-700 flex items-center justify-center shrink-0">
-                    {form.icon?.startsWith('http') ? (
+                    {form.icon?.startsWith('http') || form.icon?.startsWith('/') ? (
                       <img src={form.icon} alt="Preview" className="w-8 h-8 object-contain" />
                     ) : (
                       <span className="text-2xl">{form.icon || '🎁'}</span>
@@ -559,6 +658,114 @@ export const Gifts = () => {
                     onChange={(e) => setForm({ ...form, icon: e.target.value })}
                     placeholder="Enter emoji (🚀, 👑) or https:// image link"
                     className="flex-1 bg-dark-900 border border-dark-700 rounded-xl px-3 py-2 text-sm text-white placeholder:text-dark-500 focus:outline-none focus:border-primary-500"
+                  />
+                  <label className="px-3 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 text-xs font-semibold text-white cursor-pointer shrink-0">
+                    {uploadingField === 'icon' ? '...' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadAsset(f, 'icon');
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Category & Animation URL */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-dark-300 uppercase tracking-wider mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={form.categoryId}
+                    onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
+                    className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3 py-2 text-sm text-white"
+                  >
+                    <option value="">Default (Gift)</option>
+                    {categories.map((c) => (
+                      <option key={c._id} value={c._id}>
+                        {c.name} {c.isLuckyCategory ? '(Lucky)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-dark-300 uppercase tracking-wider mb-1">
+                    Animation URL (MP4 / Lottie / SVGA)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={form.animationUrl}
+                      onChange={(e) => setForm({ ...form, animationUrl: e.target.value })}
+                      placeholder="https://... (.mp4, .json, .svga)"
+                      className="flex-1 bg-dark-900 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                    <label className="px-2.5 py-2 rounded-xl bg-dark-700 hover:bg-dark-600 text-xs font-semibold text-white cursor-pointer shrink-0">
+                      {uploadingField === 'animation' ? '...' : 'Upload'}
+                      <input
+                        type="file"
+                        accept=".json,.svga,video/mp4,video/webm,image/webp,image/gif"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleUploadAsset(f, 'animation');
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Badges & Flags (New / Hot / Combo) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-dark-900/50 border border-dark-700/70 p-3 rounded-xl">
+                <label className="flex items-center gap-2 text-xs text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.isNew}
+                    onChange={(e) => setForm({ ...form, isNew: e.target.checked })}
+                  />
+                  <span>Mark as New</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.isHot}
+                    onChange={(e) => setForm({ ...form, isHot: e.target.checked })}
+                  />
+                  <span>Mark as Hot</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.comboEnabled}
+                    onChange={(e) => setForm({ ...form, comboEnabled: e.target.checked })}
+                  />
+                  <span>Combo Enabled</span>
+                </label>
+                {form.isNew && (
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] text-dark-400 mb-1">New Until (optional)</label>
+                    <input
+                      type="date"
+                      value={form.newUntil}
+                      onChange={(e) => setForm({ ...form, newUntil: e.target.value })}
+                      className="w-full bg-dark-900 border border-dark-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                )}
+                <div className={form.isNew ? '' : 'sm:col-span-3'}>
+                  <label className="block text-[11px] text-dark-400 mb-1">Tags (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={form.tagsText}
+                    onChange={(e) => setForm({ ...form, tagsText: e.target.value })}
+                    placeholder="vip, limited"
+                    className="w-full bg-dark-900 border border-dark-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
                   />
                 </div>
               </div>

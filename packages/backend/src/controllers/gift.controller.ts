@@ -12,15 +12,25 @@ export const giftController = {
     }
   },
 
+  async getCatalog(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const catalog = await giftService.getCatalog();
+      sendSuccess(res, catalog);
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async sendGift(req: Request, res: Response, next: NextFunction) {
     try {
-      const { receiverId, giftId, quantity, sourceType } = req.body;
+      const { receiverId, giftId, quantity, sourceType, idempotencyKey, roomType, roomId, pkBattleId, comboCount } = req.body;
       const result = await giftService.sendGift(
         req.user!.userId,
         receiverId,
         giftId,
         quantity || 1,
-        sourceType || 'other'
+        sourceType || 'other',
+        { idempotencyKey, roomType, roomId, pkBattleId, comboCount }
       );
       sendSuccess(res, result, 'Gift sent successfully');
     } catch (error) {

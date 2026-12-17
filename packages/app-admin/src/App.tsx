@@ -14,6 +14,8 @@ import {
   Streams,
   Transactions,
   Gifts,
+  GiftCategories,
+  LuckyConfig,
   Badges,
   Agents,
   PurchaseOrders,
@@ -322,7 +324,9 @@ export default function App() {
           <Route path="diamond-seller-applications" element={<PermissionRoute permission="diamond_sellers"><DiamondSellerApplications /></PermissionRoute>} />
           <Route path="streams" element={<PermissionRoute permission="streams"><Streams /></PermissionRoute>} />
           <Route path="transactions" element={<PermissionRoute permission="transactions"><Transactions /></PermissionRoute>} />
-          <Route path="gifts" element={<PermissionRoute permission="gifts"><Gifts /></PermissionRoute>} />
+          <Route path="gift-categories" element={<PermissionRoute permission={['giftCategories.manage', 'gifts']}><GiftCategories /></PermissionRoute>} />
+          <Route path="gifts" element={<PermissionRoute permission={['gifts.manage', 'gifts']}><Gifts /></PermissionRoute>} />
+          <Route path="lucky-config" element={<PermissionRoute permission={['luckyConfig.manage', 'gifts']}><LuckyConfig /></PermissionRoute>} />
           <Route path="badges" element={<PermissionRoute permission="badges"><Badges /></PermissionRoute>} />
           <Route path="agents" element={<PermissionRoute permission="agents"><Agents /></PermissionRoute>} />
           <Route path="orders" element={<PermissionRoute permission="orders"><Orders /></PermissionRoute>} />

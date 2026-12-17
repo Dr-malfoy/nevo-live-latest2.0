@@ -101,4 +101,13 @@ export { AppRelease, IAppReleaseDocument } from './AppRelease';
 export { AdminRole, IAdminRoleDocument } from './AdminRole';
 export { CoinDiamondGrantLog, ICoinDiamondGrantLogDocument, GrantSource } from './CoinDiamondGrantLog';
 
+// ── Gift Economy & Live/Party/PK Room Overlay Upgrade ───────────────
+export { GiftCategory, IGiftCategoryDocument } from './GiftCategory';
+export { GiftEconomyConfig, IGiftEconomyConfigDocument, IRevenueSplitConfig, IRoomLevelThreshold } from './GiftEconomyConfig';
+export { LuckyGiftConfig, ILuckyGiftConfigDocument, ILuckyPrizeTier, DEFAULT_LUCKY_PRIZE_TIERS } from './LuckyGiftConfig';
+export { LuckyPayout, ILuckyPayoutDocument } from './LuckyPayout';
+export { RoomLevel, IRoomLevelDocument } from './RoomLevel';
+export { RoomWish, IRoomWishDocument } from './RoomWish';
+
+
 

@@ -28,7 +28,8 @@ export type TransactionType =
   | 'ranking_prize'
   | 'referral_bonus'
   | 'referral_reward'
-  | 'host_bonus';
+  | 'host_bonus'
+  | 'lucky_gift_win';
 
 export interface ITransactionDocument extends Document {
   txId?: string;
@@ -46,6 +47,23 @@ export interface ITransactionDocument extends Document {
   giftId?: Schema.Types.ObjectId;
   status: 'pending' | 'completed' | 'failed';
   description?: string;
+  idempotencyKey?: string;
+  roomType?: 'live' | 'party' | 'pk' | 'other';
+  roomId?: string;
+  split?: {
+    grossAmount: number;
+    hostShare: number;
+    agencyShare: number;
+    platformShare: number;
+    hostPercent: number;
+    agencyPercent: number;
+    platformPercent: number;
+    agencyId?: Schema.Types.ObjectId;
+  };
+  luckyPayout?: {
+    drops: number[];
+    totalPayout: number;
+  };
   createdAt: Date;
 }
 
@@ -54,7 +72,7 @@ const TRANSACTION_TYPES: TransactionType[] = [
   'agent_recharge', 'commission', 'transfer', 'transfer_in', 'income_exchange',
   'game_bet', 'game_win', 'daily_reward', 'task_reward', 'signin_reward',
   'activity_reward', 'spin_reward', 'store_purchase', 'call_payment',
-  'call_earning', 'fanclub_join', 'highlight', 'creator_reward', 'ranking_prize', 'referral_bonus', 'referral_reward', 'host_bonus',
+  'call_earning', 'fanclub_join', 'highlight', 'creator_reward', 'ranking_prize', 'referral_bonus', 'referral_reward', 'host_bonus', 'lucky_gift_win',
 ];
 
 export function getTxPrefix(type: TransactionType | string): 'TRX' | 'TICKET' | 'DEP' | 'WTH' {
@@ -122,6 +140,23 @@ const transactionSchema = new Schema<ITransactionDocument>({
     default: 'pending',
   },
   description: { type: String },
+  idempotencyKey: { type: String },
+  roomType: { type: String, enum: ['live', 'party', 'pk', 'other'] },
+  roomId: { type: String },
+  split: {
+    grossAmount: { type: Number },
+    hostShare: { type: Number },
+    agencyShare: { type: Number },
+    platformShare: { type: Number },
+    hostPercent: { type: Number },
+    agencyPercent: { type: Number },
+    platformPercent: { type: Number },
+    agencyId: { type: Schema.Types.ObjectId, ref: 'Agency' },
+  },
+  luckyPayout: {
+    drops: { type: [Number] },
+    totalPayout: { type: Number },
+  },
   createdAt: { type: Date, default: Date.now, index: true },
 });
 
@@ -135,5 +170,7 @@ transactionSchema.pre('validate', function (next) {
 transactionSchema.index({ userId: 1, createdAt: -1 });
 transactionSchema.index({ type: 1, status: 1 });
 transactionSchema.index({ txId: 1 });
+transactionSchema.index({ targetId: 1, type: 1, status: 1, createdAt: -1 });
+transactionSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 export const Transaction = model<ITransactionDocument>('Transaction', transactionSchema);

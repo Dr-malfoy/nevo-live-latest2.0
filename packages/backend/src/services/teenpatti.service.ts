@@ -543,6 +543,26 @@ async function executeShowdown(table: Table, humanSeat: Seat, betAmount: number)
       );
       if (updatedUser) {
         pushBalance(humanSeat.userId, 'diamond', updatedUser.diamonds);
+        if (winPayout > 0) {
+          Promise.all([
+            import('../models').then((m) => m.GiftEconomyConfig.getConfig()),
+            import('./roomFeed.service'),
+          ])
+            .then(([cfg, { roomFeedService }]) => {
+              const threshold = cfg.globalFeed?.gameWinThreshold ?? 1000;
+              if (winPayout >= threshold) {
+                roomFeedService.emitGlobalFeedEvent({
+                  source: 'teenpatti',
+                  highlightName: updatedUser.nickname || 'Player',
+                  amount: winPayout,
+                  message: `${updatedUser.nickname || 'Player'} won ${winPayout.toLocaleString()} 💎 in Teen Patti`,
+                  ctaLabel: 'Go and see >>',
+                  ctaTarget: '/game/teenpatti',
+                });
+              }
+            })
+            .catch(() => {});
+        }
       }
 
       if (table.roundId) {

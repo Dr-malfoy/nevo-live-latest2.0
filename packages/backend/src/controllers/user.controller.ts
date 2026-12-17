@@ -349,4 +349,23 @@ export const userController = {
       next(error);
     }
   },
+  /** GET /api/users/me/contribution-ranking or /api/users/:id/contribution-ranking */
+  async getContributionRanking(req: Request, res: Response, next: NextFunction) {
+    try {
+      const targetId = req.params.id || req.user!.userId;
+      const rawPeriod = String(req.query.period || 'today').toLowerCase();
+      const period: 'today' | '7days' | 'monthly' =
+        rawPeriod === '7days' || rawPeriod === 'monthly' ? rawPeriod : 'today';
+      const limit = parseInt(String(req.query.limit || '50'), 10) || 50;
+      const result = await userService.getContributionRanking(
+        targetId,
+        period,
+        req.user?.userId,
+        limit
+      );
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  },
 };

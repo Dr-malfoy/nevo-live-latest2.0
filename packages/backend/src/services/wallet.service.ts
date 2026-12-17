@@ -4,7 +4,6 @@ import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
 import { auditService } from './audit.service';
 import { monitorService } from './monitor.service';
-import { calculateWealthLevel } from '../utils/userLevels';
 
 export const MAX_ADMIN_WALLET_AMOUNT = 1_000_000_000;
 
@@ -119,16 +118,10 @@ export const walletService = {
         console.warn('[WalletService] Platform wallet balance update warning:', walletErr);
       }
 
-      // Credit target user balance atomically
+      // Credit target user balance atomically (Wealth Level increases on spending/gifting, not top-up)
       let updateQuery: any = {};
       if (currency === 'diamond') {
-        const currentWealthExp = target.wealthExp || 0;
-        const newWealthExp = currentWealthExp + numAmount;
-        const wealthInfo = calculateWealthLevel(newWealthExp, target.wealthLevel);
-        const newWealthLevel = Math.max(target.wealthLevel || 1, wealthInfo.level);
-
         const setObj: any = {
-          wealthLevel: newWealthLevel,
           hasPurchasedDiamonds: true,
           isVip: true,
         };
@@ -141,7 +134,7 @@ export const walletService = {
         }
 
         updateQuery = {
-          $inc: { diamonds: numAmount, wealthExp: numAmount },
+          $inc: { diamonds: numAmount },
           $set: setObj,
         };
       } else {

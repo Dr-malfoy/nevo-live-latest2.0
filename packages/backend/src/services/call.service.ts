@@ -34,6 +34,19 @@ const getDisplayProfile = async (userId: string) => {
   return { userId, nickname: u?.nickname || 'User', avatar: u?.avatar || '' };
 };
 
+/** Sync wealthLevel & overall level on a user after wealthExp increases from call billing. */
+const syncCallerWealthLevel = async (userDoc: any): Promise<number> => {
+  const newWealthLevel = calculateWealthLevel(userDoc?.wealthExp || 0).level;
+  const newLevel = Math.max(newWealthLevel, userDoc?.liveLevel || 1, 1);
+  if (newWealthLevel !== userDoc?.wealthLevel || newLevel !== userDoc?.level) {
+    await User.updateOne(
+      { _id: userDoc._id },
+      { $set: { wealthLevel: newWealthLevel, level: newLevel } }
+    );
+  }
+  return newWealthLevel;
+};
+
 /**
  * 1:1 and group audio/video calls over the existing Agora infrastructure.
  * All participants use a wildcard publisher token (mode 'rtc' on the client).
@@ -249,9 +262,7 @@ export const callService = {
       }).catch((err) => console.warn('[call] Error sending incoming call push:', err));
     }
 
-    if (recipientOnline) {
-      emitSafe('call:ringing', `user:${initiatorId}`, { callId, recipientId: recipients[0], online: true });
-    } else {
+    if (!recipientOnline) {
       emitSafe('call:calling', `user:${initiatorId}`, { callId, recipientId: recipients[0], online: false });
     }
 
@@ -288,6 +299,9 @@ export const callService = {
     if (call.status !== 'ringing' && call.status !== 'active') {
       throw new AppError('Call is no longer ringing', 400);
     }
+    if (call.status === 'ringing' && call.initiatorId.toString() === userId) {
+      throw new AppError('Caller cannot accept their own call', 400);
+    }
 
     call.status = 'active';
     if (!call.startedAt) call.startedAt = new Date();
@@ -302,10 +316,10 @@ export const callService = {
     let minutesRemaining = 0;
 
     if (call.audienceId && call.coinsPerMinute > 0 && call.minutesBilled === 0) {
-      // Deduct DIAMONDS from caller (1 diamond = 1 coin)
+      // Deduct DIAMONDS from caller (1 diamond = 1 coin) + Wealth EXP
       const audience = await User.findOneAndUpdate(
         { _id: call.audienceId, diamonds: { $gte: call.coinsPerMinute } },
-        { $inc: { diamonds: -call.coinsPerMinute } },
+        { $inc: { diamonds: -call.coinsPerMinute, wealthExp: call.coinsPerMinute } },
         { new: true }
       );
 
@@ -318,6 +332,8 @@ export const callService = {
         emitSafe('call:diamonds-finished', `user:${call.audienceId.toString()}`, { callId });
         throw new AppError('Caller has insufficient diamonds for the first minute', 402);
       }
+
+      const callerWealthLevel = await syncCallerWealthLevel(audience);
 
       call.minutesBilled = 1;
       call.totalCoins = call.coinsPerMinute;
@@ -342,6 +358,8 @@ export const callService = {
       emitSafe('balance:update', `user:${call.audienceId.toString()}`, {
         diamonds: audience.diamonds,
         coins: audience.coins,
+        wealthExp: audience.wealthExp,
+        wealthLevel: callerWealthLevel,
         minutesBilled: 1,
         totalCoins: call.coinsPerMinute,
         isLowBalance,
@@ -354,7 +372,7 @@ export const callService = {
     const token = generateAgoraToken(call.channel, 0, 'publisher');
     const callIdStr = call._id.toString();
 
-    emitSafe('call:accept', `user:${call.initiatorId.toString()}`, {
+    const acceptPayload = {
       callId: callIdStr,
       channel: call.channel,
       type: call.type,
@@ -366,7 +384,9 @@ export const callService = {
       minutesBilled: call.minutesBilled,
       isLowBalance,
       minutesRemaining,
-    });
+    };
+    emitSafe('call:accept', `user:${call.initiatorId.toString()}`, acceptPayload);
+    emitSafe('call:accept', `call:${callIdStr}`, acceptPayload);
 
     const profile = await getDisplayProfile(userId);
     emitSafe('call:member-joined', `call:${callIdStr}`, {
@@ -484,7 +504,7 @@ export const callService = {
           _id: audienceId,
           diamonds: { $gte: call.coinsPerMinute },
         },
-        { $inc: { diamonds: -call.coinsPerMinute } },
+        { $inc: { diamonds: -call.coinsPerMinute, wealthExp: call.coinsPerMinute } },
         { new: true }
       );
 
@@ -493,6 +513,8 @@ export const callService = {
         await this._endCallInsufficientCoins(callId, audienceId);
         return { coinsFinished: true, diamondsFinished: true };
       }
+
+      const newWealthLevel = await syncCallerWealthLevel(audience);
 
       // Update billing tallies on the call record
       call.minutesBilled += 1;
@@ -519,6 +541,8 @@ export const callService = {
       emitSafe('balance:update', `user:${audienceId}`, {
         diamonds: audience.diamonds,
         coins: audience.coins,
+        wealthExp: audience.wealthExp,
+        wealthLevel: newWealthLevel,
         minutesBilled: call.minutesBilled,
         totalCoins: call.totalCoins,
         isLowBalance,
@@ -607,13 +631,15 @@ export const callService = {
 
           const chargedDiamonds = call.coinsPerMinute;
 
-          // Deduct from audience diamonds
+          // Deduct from audience diamonds + Wealth EXP
           const chargedAudience = await User.findOneAndUpdate(
             { _id: call.audienceId, diamonds: { $gte: chargedDiamonds } },
-            { $inc: { diamonds: -chargedDiamonds } }
+            { $inc: { diamonds: -chargedDiamonds, wealthExp: chargedDiamonds } },
+            { new: true }
           );
 
           if (chargedAudience) {
+            await syncCallerWealthLevel(chargedAudience);
             call.minutesBilled = 1;
             call.totalCoins = chargedDiamonds;
             await call.save();
@@ -772,8 +798,8 @@ export const callService = {
 
       // Emit updated balance to host & audience
       const [updatedHost, audience] = await Promise.all([
-        User.findById(call.hostId).select('coins diamonds wealthExp wealthLevel').lean(),
-        call.audienceId ? User.findById(call.audienceId).select('coins diamonds wealthExp wealthLevel').lean() : null,
+        User.findById(call.hostId).select('coins diamonds wealthExp wealthLevel liveExp liveLevel').lean(),
+        call.audienceId ? User.findById(call.audienceId).select('coins diamonds wealthExp wealthLevel liveExp liveLevel').lean() : null,
       ]);
       if (updatedHost) {
         emitSafe('balance:update', `user:${call.hostId!.toString()}`, {
@@ -781,6 +807,8 @@ export const callService = {
           diamonds: updatedHost.diamonds,
           wealthExp: updatedHost.wealthExp,
           wealthLevel: updatedHost.wealthLevel,
+          liveExp: updatedHost.liveExp,
+          liveLevel: updatedHost.liveLevel,
         });
       }
       if (audience) {
@@ -789,6 +817,8 @@ export const callService = {
           diamonds: audience.diamonds,
           wealthExp: audience.wealthExp,
           wealthLevel: audience.wealthLevel,
+          liveExp: audience.liveExp,
+          liveLevel: audience.liveLevel,
         });
       }
 

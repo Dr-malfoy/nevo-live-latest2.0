@@ -28,13 +28,17 @@ export type HostWageStatus =
       currentTier: ComputedWageTier;
       tiers: HostWageTier[];
       liveMinutes: number;
+      liveSeconds?: number;
+      isLive?: boolean;
       completedHours: number;
       claimedHours: number;
       maxHoursPerDay: number;
       claimableHours: number;
       maxHoursReached: boolean;
       currentHourMinutes: number;
+      currentHourSeconds?: number;
       targetMinutesPerHour: number;
+      targetSecondsPerHour?: number;
       rewardEarnedToday: number;
     };
 

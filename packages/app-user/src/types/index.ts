@@ -69,6 +69,7 @@ export interface User {
   wealthLevel?: number;
   liveLevel?: number;
   wealthExp?: number;
+  liveExp?: number;
   liveStreamSeconds?: number;
   liveStreamMinutes?: number;
   exp: number;
@@ -124,6 +125,7 @@ export interface UserPublic {
   wealthLevel?: number;
   liveLevel?: number;
   wealthExp?: number;
+  liveExp?: number;
   liveStreamSeconds?: number;
   liveStreamMinutes?: number;
   isAgent: boolean;
@@ -145,6 +147,12 @@ export interface UserPublic {
   verification?: VerificationState;
   coins?: number;
   diamonds?: number;
+  isLive?: boolean;
+  liveStreamId?: string | null;
+  liveStream?: { _id: string; title?: string; cover?: string; type?: string; viewerCount?: number } | null;
+  isInParty?: boolean;
+  partyRoomId?: string | null;
+  partyRoom?: { _id: string; name?: string; isPrivate?: boolean; viewerCount?: number } | null;
 }
 
 /** Requirement #2 — the four counts shown on a profile. */
@@ -316,4 +324,30 @@ export interface RewardStatus {
   tiers: RewardTier[];
   giftUserShare: number;
   giftAdminShare: number;
+}
+
+export type ContributionPeriod = 'today' | '7days' | 'monthly';
+
+export interface ContributionRankRow {
+  rank: number;
+  score: number;
+  user: UserPublic;
+}
+
+export interface ContributionRankingResponse {
+  targetUser: {
+    _id: string;
+    uid: string;
+    nickname: string;
+    avatar: string;
+  };
+  period: ContributionPeriod;
+  totalParticipants: number;
+  rows: ContributionRankRow[];
+  top3: ContributionRankRow[];
+  me: {
+    rank: number | null;
+    score: number;
+  };
+  hasTodayContributors?: boolean;
 }

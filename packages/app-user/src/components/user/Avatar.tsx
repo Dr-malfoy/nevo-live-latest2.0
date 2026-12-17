@@ -89,8 +89,8 @@ export const Avatar = ({
     </div>
   );
 
-  // No presence or frame to show — skip the relative wrapper.
-  if (online === undefined && !frame) {
+  // No active dot or frame to show — skip the relative wrapper.
+  if (!online && !frame) {
     return (
       <div className={`shrink-0 ${cursorClass} ${className}`} onClick={isClickable ? handleClick : undefined}>
         {inner}
@@ -102,9 +102,9 @@ export const Avatar = ({
     <div className={`relative shrink-0 overflow-visible ${cursorClass} ${className}`} onClick={isClickable ? handleClick : undefined}>
       {inner}
       {frame && <AvatarFrame frame={frame} size={size} />}
-      {online !== undefined && (
+      {Boolean(online) && (
         <OnlineDot
-          online={online}
+          online={true}
           size={size === 'xs' || size === 'sm' ? 'sm' : size === 'xl' || size === '2xl' ? 'lg' : 'md'}
           ringed
           className={`absolute z-30 ${dotOffset[size]}`}

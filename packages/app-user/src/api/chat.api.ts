@@ -2,7 +2,7 @@ import client from './client';
 import type { ApiResponse } from '../types';
 
 /** Official inbox categories — requirement #16C / #65. */
-export type OfficialChatKey = 'system' | 'arrival_notice' | 'new_followers' | 'income_reminder';
+export type OfficialChatKey = 'system' | 'wallet_transactions' | 'security_alerts' | 'arrival_notice' | 'new_followers' | 'income_reminder';
 
 export interface OfficialChatRow {
   key: OfficialChatKey;
