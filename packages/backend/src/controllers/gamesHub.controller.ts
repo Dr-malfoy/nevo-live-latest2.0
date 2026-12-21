@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { gamesHubService } from '../services/gamesHub.service';
+import { gameWalletService } from '../services/gameWallet.service';
 import { sendSuccess } from '../utils/response';
 
 export const gamesHubController = {
@@ -18,6 +19,24 @@ export const gamesHubController = {
   async getWinners(_req: Request, res: Response, next: NextFunction) {
     try {
       sendSuccess(res, await gamesHubService.getWinners());
+    } catch (error) { next(error); }
+  },
+
+  async placeGameBet(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { gameKey } = req.params;
+      const { betAmount, roundId } = req.body;
+      const result = await gameWalletService.placeBet(req.user!.userId, gameKey, betAmount, roundId);
+      sendSuccess(res, result, 'Bet placed');
+    } catch (error) { next(error); }
+  },
+
+  async settleGameRound(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { gameKey } = req.params;
+      const { winAmount, roundId } = req.body;
+      const result = await gameWalletService.settleRound(req.user!.userId, gameKey, winAmount, roundId);
+      sendSuccess(res, result, 'Round settled');
     } catch (error) { next(error); }
   },
 

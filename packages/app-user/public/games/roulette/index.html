@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Roulette Game</title>
+  <link rel="stylesheet" href="styles.css?v=30" />
+</head>
+<body>
+  <div class="stage">
+    <main class="game-shell" aria-label="Roulette Game">
+      <!-- Felt Game Table -->
+      <section class="felt-table" aria-label="Roulette Table">
+        <!-- Wheel Container overlapping top edge of felt -->
+        <div class="wheel-stage">
+          <canvas
+            id="rouletteWheel"
+            class="wheel-canvas"
+            width="600"
+            height="600"
+            aria-label="European Roulette Wheel"
+          ></canvas>
+          <span id="phaseBanner" class="sr-only" aria-live="polite"></span>
+        </div>
+
+        <!-- Top Controls Row on Felt -->
+        <div class="felt-top-controls">
+          <button
+            type="button"
+            class="circle-btn btn-back"
+            id="btnBack"
+            aria-label="Back"
+            title="Back"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
+            </svg>
+          </button>
+
+          <div class="right-controls">
+            <button
+              type="button"
+              class="circle-btn btn-settings"
+              id="btnSettings"
+              command="show-modal"
+              commandfor="settingsDialog"
+              aria-label="Game Settings"
+              title="Game Settings"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19.14 12.94a7.9 7.9 0 0 0 .06-.94 7.9 7.9 0 0 0-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.49-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54a7.2 7.2 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.9 7.9 0 0 0-.06.94 7.9 7.9 0 0 0 .06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54a.5.5 0 0 0 .49.42h3.84a.5.5 0 0 0 .49-.42l.36-2.54a7.2 7.2 0 0 0 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" fill="currentColor"/>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="circle-btn btn-help"
+              id="btnHelp"
+              command="show-modal"
+              commandfor="rulesDialog"
+              aria-label="Game Rules & Payouts"
+              title="Rules & Payouts"
+            >
+              <span>?</span>
+            </button>
+            <button
+              type="button"
+              class="circle-btn btn-sound"
+              id="btnSound"
+              aria-label="Toggle Sound"
+              aria-pressed="true"
+              title="Toggle Sound"
+            >
+              <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
+              </svg>
+              <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Status & Timer Panel: Timer on Top, Last 7 Numbers in Landscape underneath -->
+        <div class="status-panel">
+          <!-- Top Row: Stopwatch Timer on Left -->
+          <div class="status-top-row">
+            <button
+              type="button"
+              class="timer-widget"
+              id="btnTimerSpin"
+              aria-label="Countdown timer, click to spin immediately"
+              title="Click to spin now"
+            >
+              <div class="stopwatch-head">
+                <span class="sw-ear ear-l"></span>
+                <span class="sw-crown"></span>
+                <span class="sw-ear ear-r"></span>
+              </div>
+              <div class="timer-ring">
+                <span class="timer-digits" id="timerDigits">30</span>
+              </div>
+            </button>
+          </div>
+
+          <!-- Bottom Row: Landscape Horizontal Strip for Last 7 Winning Numbers + Winning Pill on Right -->
+          <div class="recent-bar-wrap">
+            <button
+              type="button"
+              class="recent-landscape-bar"
+              id="btnHistory"
+              command="show-modal"
+              commandfor="historyDialog"
+              aria-label="Last 7 winning numbers, click for full history"
+              title="Last 7 winning numbers (click for full history)"
+            >
+              <div class="recent-track" id="recentNumbersTrack">
+                <!-- Dynamically rendered last 7 winning numbers -->
+              </div>
+            </button>
+
+            <!-- Winning Number Display (Shown during RESULT phase in empty space next to recent numbers) -->
+            <div class="winning-pill" id="winningPill" aria-label="Winning Number" role="status" hidden>
+              <span class="win-pill-title">WIN</span>
+              <span class="win-pill-ball is-green" id="winPillNum">0</span>
+              <span class="win-pill-color" id="winPillColor">GREEN</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6 Betting Zones Grid (2x3 Layout; RED & BLACK hidden) -->
+        <div class="bet-grid" id="betGrid" role="group" aria-label="Betting options">
+          <!-- Row 1: 0, 1-12, 13-24 -->
+          <button type="button" class="bet-card zone-zero" data-zone="zero">
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">1.1K</span></div>
+            <span class="bet-label label-green">0</span>
+            <span class="bet-mult mult-green">0X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+
+          <button type="button" class="bet-card zone-dozen1" data-zone="dozen1">
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">4.4K</span></div>
+            <span class="bet-label label-cyan">1-12</span>
+            <span class="bet-mult mult-cyan">1X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+
+          <button type="button" class="bet-card zone-dozen2" data-zone="dozen2">
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">2.4K</span></div>
+            <span class="bet-label label-cyan">13-24</span>
+            <span class="bet-mult mult-cyan">2X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+
+          <!-- Row 2: 25-36, ODD, EVEN (RED & BLACK hidden) -->
+          <button type="button" class="bet-card zone-dozen3" data-zone="dozen3">
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">2.1K</span></div>
+            <span class="bet-label label-cyan">25-36</span>
+            <span class="bet-mult mult-cyan">3X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+
+          <button type="button" class="bet-card zone-red" data-zone="red" hidden>
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">2.4K</span></div>
+            <span class="bet-label label-red">RED</span>
+            <span class="bet-mult mult-red">1.9X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+
+          <button type="button" class="bet-card zone-black" data-zone="black" hidden>
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">100</span></div>
+            <span class="bet-label label-black">BLACK</span>
+            <span class="bet-mult mult-black">1.9X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+
+          <button type="button" class="bet-card zone-odd" data-zone="odd">
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">2.2K</span></div>
+            <span class="bet-label label-cyan">ODD</span>
+            <span class="bet-mult mult-cyan">1X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+
+          <button type="button" class="bet-card zone-even" data-zone="even">
+            <div class="bet-cap"><span class="my-bet">0</span>/<span class="total-bet">5K</span></div>
+            <span class="bet-label label-cyan">EVEN</span>
+            <span class="bet-mult mult-cyan">2X</span>
+            <div class="chip-layer" aria-hidden="true"></div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Bottom Wood Dock: Balance, 4 Chips with Selection Pointer, Repeat -->
+      <footer class="wood-dock" aria-label="Betting controls">
+        <div class="balance-pill" title="Your diamond balance" aria-label="Diamond balance">
+          <span class="diamond-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <polygon points="5,4 19,4 23,10 12,21 1,10" fill="#4de8ff" stroke="#d8fcff" stroke-width="1.2"/>
+              <polygon points="5,4 12,10 1,10" fill="#8df3ff"/>
+              <polygon points="5,4 19,4 12,10" fill="#bcf9ff"/>
+              <polygon points="19,4 23,10 12,10" fill="#58dcfa"/>
+              <polygon points="1,10 12,10 12,21" fill="#1bb8eb"/>
+              <polygon points="12,10 23,10 12,21" fill="#0d8ec9"/>
+            </svg>
+          </span>
+          <span class="balance-value" id="balanceValue">10K</span>
+        </div>
+
+        <div class="chip-rack" role="radiogroup" aria-label="Select bet chip">
+          <div class="chip-wrap is-selected-wrap" id="wrap100">
+            <span class="chip-pointer" aria-hidden="true">▲</span>
+            <button
+              type="button"
+              class="chip-btn chip-100 is-selected"
+              data-value="100"
+              role="radio"
+              aria-checked="true"
+              aria-label="100 chip"
+            >
+              <span>100</span>
+            </button>
+          </div>
+
+          <div class="chip-wrap" id="wrap1k">
+            <span class="chip-pointer" aria-hidden="true">▲</span>
+            <button
+              type="button"
+              class="chip-btn chip-1k"
+              data-value="1000"
+              role="radio"
+              aria-checked="false"
+              aria-label="1K chip"
+            >
+              <span>1K</span>
+            </button>
+          </div>
+
+          <div class="chip-wrap" id="wrap10k">
+            <span class="chip-pointer" aria-hidden="true">▲</span>
+            <button
+              type="button"
+              class="chip-btn chip-10k"
+              data-value="10000"
+              role="radio"
+              aria-checked="false"
+              aria-label="10K chip"
+            >
+              <span>10K</span>
+            </button>
+          </div>
+
+          <div class="chip-wrap" id="wrap100k">
+            <span class="chip-pointer" aria-hidden="true">▲</span>
+            <button
+              type="button"
+              class="chip-btn chip-100k"
+              data-value="100000"
+              role="radio"
+              aria-checked="false"
+              aria-label="100K chip"
+            >
+              <span>100K</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="repeat-btn" id="btnRepeat">
+          Repeat
+        </button>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Native Modal Dialog: Rules & Payouts -->
+  <dialog id="rulesDialog" closedby="any" aria-labelledby="rulesTitle">
+    <div class="dialog-head">
+      <h2 id="rulesTitle">Roulette Rules &amp; Payouts</h2>
+      <form method="dialog">
+        <button class="dialog-close" value="close" aria-label="Close rules" autofocus>✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <p>Pick a chip from the bottom dock and tap any of the 6 betting boxes before the timer reaches zero (or tap the timer to spin right away).</p>
+      <table class="payout-table">
+        <thead>
+          <tr>
+            <th>Bet Zone</th>
+            <th>Winning Numbers</th>
+            <th>Payout</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong class="t-green">0</strong></td><td>0 (Green)</td><td>0X</td></tr>
+          <tr><td><strong class="t-cyan">1-12</strong></td><td>1 to 12</td><td>1X</td></tr>
+          <tr><td><strong class="t-cyan">13-24</strong></td><td>13 to 24</td><td>2X</td></tr>
+          <tr><td><strong class="t-cyan">25-36</strong></td><td>25 to 36</td><td>3X</td></tr>
+          <tr><td><strong class="t-cyan">ODD</strong></td><td>Odd numbers (1–35)</td><td>1X–3X (Random)</td></tr>
+          <tr><td><strong class="t-cyan">EVEN</strong></td><td>Even numbers (2–36)</td><td>1X–3X (Random)</td></tr>
+        </tbody>
+      </table>
+      <p class="dialog-note">Note: Landing on <strong>0</strong> wins only on the <strong>0</strong> box.</p>
+    </div>
+  </dialog>
+
+  <!-- Native Modal Dialog: History -->
+  <dialog id="historyDialog" closedby="any" aria-labelledby="historyTitle">
+    <div class="dialog-head">
+      <h2 id="historyTitle">Recent Winning Numbers</h2>
+      <form method="dialog">
+        <button class="dialog-close" value="close" aria-label="Close history" autofocus>✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div class="history-grid" id="historyGrid"></div>
+    </div>
+  </dialog>
+
+  <!-- Native Modal Dialog: Game Settings -->
+  <dialog id="settingsDialog" class="settings-dialog" closedby="any" aria-labelledby="settingsTitle">
+    <div class="dialog-head settings-head">
+      <h2 id="settingsTitle" class="settings-title">Game Settings</h2>
+      <form method="dialog">
+        <button type="submit" class="dialog-close red-close-btn" value="close" aria-label="Close settings" autofocus>✕</button>
+      </form>
+    </div>
+    <div class="dialog-body settings-body">
+      <label class="setting-row">
+        <span>Sound Effects</span>
+        <input type="checkbox" id="toggleSound" checked>
+      </label>
+      <label class="setting-row">
+        <span>Simulate Crowd Bets</span>
+        <input type="checkbox" id="toggleBots" checked>
+      </label>
+    </div>
+  </dialog>
+
+  <!-- Detached Overlay Notification Toast -->
+  <div class="result-toast toast-floating" id="resultToast" role="status" aria-live="polite" hidden>
+    <span class="result-number-badge" id="resultToastNum" hidden>0</span>
+    <span class="result-text" id="resultToastText"></span>
+  </div>
+
+  <script type="module" src="app.js?v=25"></script>
+</body>
+</html>

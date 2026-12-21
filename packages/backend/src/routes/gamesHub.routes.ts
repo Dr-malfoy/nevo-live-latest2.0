@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { gamesHubController } from '../controllers/gamesHub.controller';
+import { authenticate } from '../middleware/auth';
 
 const router = Router();
 
@@ -9,5 +10,10 @@ router.get('/', gamesHubController.getGames);
 router.get('/home', gamesHubController.getHome);
 // GET /api/games/winners -> winners
 router.get('/winners', gamesHubController.getWinners);
+
+// POST /api/games/:gameKey/bet -> atomic diamond deduction
+router.post('/:gameKey/bet', authenticate, gamesHubController.placeGameBet);
+// POST /api/games/:gameKey/settle -> atomic diamond win credit
+router.post('/:gameKey/settle', authenticate, gamesHubController.settleGameRound);
 
 export default router;

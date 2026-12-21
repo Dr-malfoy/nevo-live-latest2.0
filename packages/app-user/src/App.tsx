@@ -8,6 +8,7 @@ import { useAuthStore, useSocketStore, useUIStore, useCallStore, useAppUpdateSto
 import { useAndroidBackHandler } from './hooks/useAndroidBackHandler';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { CallScreen } from './components/call/CallScreen';
+import { IframeGamePage } from './components/games/IframeGamePage';
 import { GlobalLivePlayer } from './components/live';
 import { GlobalPartyPlayer } from './components/party/GlobalPartyPlayer';
 import { UpdateModal } from './components/update/UpdateModal';
@@ -881,6 +882,42 @@ export default function App() {
               element={<ProtectedRoute><TeenPattiGame /></ProtectedRoute>}
             />
             <Route
+              path="/game/fortune-royal"
+              element={
+                <ProtectedRoute>
+                  <IframeGamePage
+                    gameKey="fortune-royal"
+                    title="Fortune Royal"
+                    src="/games/fortune-royal/index.html"
+                  />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/game/plinko"
+              element={
+                <ProtectedRoute>
+                  <IframeGamePage
+                    gameKey="plinko"
+                    title="Plinko"
+                    src="/games/plinko/index.html"
+                  />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/game/lucky-99"
+              element={
+                <ProtectedRoute>
+                  <IframeGamePage
+                    gameKey="lucky-99"
+                    title="Lucky 99"
+                    src="/games/lucky-99/index.html"
+                  />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/teenpatti"
               element={<ProtectedRoute><TeenPattiGame /></ProtectedRoute>}
             />
@@ -888,9 +925,11 @@ export default function App() {
               path="/game/roulette"
               element={
                 <ProtectedRoute>
-                  <Suspense fallback={<div className="min-h-screen bg-white flex items-center justify-center text-ink-muted">Loading Roulette…</div>}>
-                    <RouletteGame />
-                  </Suspense>
+                  <IframeGamePage
+                    gameKey="roulette"
+                    title="Roulette"
+                    src="/games/roulette/index.html"
+                  />
                 </ProtectedRoute>
               }
             />

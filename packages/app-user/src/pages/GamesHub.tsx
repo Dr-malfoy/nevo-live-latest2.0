@@ -34,6 +34,38 @@ const BUILT_IN_GAMES: GameItem[] = [
     badge: 'POPULAR ♠️',
     color: 'linear-gradient(135deg, #11998E 0%, #38EF7D 100%)',
   },
+  {
+    key: 'fortune-royal',
+    name: 'Fortune Royal',
+    currency: 'diamond',
+    launchUrl: '/game/fortune-royal',
+    badge: 'NEW 👑',
+    color: 'linear-gradient(135deg, #F7971E 0%, #FFD200 100%)',
+  },
+  {
+    key: 'plinko',
+    name: 'Plinko',
+    currency: 'diamond',
+    launchUrl: '/game/plinko',
+    badge: 'HOT 🔵',
+    color: 'linear-gradient(135deg, #4776E6 0%, #8E54E9 100%)',
+  },
+  {
+    key: 'lucky-99',
+    name: 'Lucky 99',
+    currency: 'diamond',
+    launchUrl: '/game/lucky-99',
+    badge: 'JACKPOT 🍉',
+    color: 'linear-gradient(135deg, #FF512F 0%, #DD2476 100%)',
+  },
+  {
+    key: 'roulette',
+    name: 'Roulette',
+    currency: 'diamond',
+    launchUrl: '/game/roulette',
+    badge: 'CLASSIC 🎡',
+    color: 'linear-gradient(135deg, #834d9b 0%, #d04ed6 100%)',
+  },
 ];
 
 const QUICK_ACTIONS = [
@@ -68,7 +100,6 @@ export const GamesHub = () => {
         if (cancelled) return;
         const rawItems = home?.data?.games ?? list?.data ?? [];
         const items = rawItems
-          .filter((item: GameItem) => item.key !== 'roulette')
           .map((item: GameItem) => {
             if (item.key === 'aviator') {
               return {
@@ -112,7 +143,6 @@ export const GamesHub = () => {
   }, []);
 
   const visible = games
-    .filter((g) => g.key !== 'roulette')
     .filter((g) =>
       tab === 'diamonds' ? g.currency === 'diamond' : g.currency === 'coupon'
     );

@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Lucky 99 Wheel</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="game-shell" aria-label="Lucky 99 Wheel Game">
+    <!-- Stage background layers -->
+    <div class="stage-bg" aria-hidden="true">
+      <div class="spotlight spotlight-left"></div>
+      <div class="spotlight spotlight-right"></div>
+      <div class="stage-glow"></div>
+      <div class="stage-sparkles"></div>
+      <div class="stage-grid"></div>
+    </div>
+
+    <!-- Top HUD -->
+    <header class="top-bar">
+      <div class="top-left">
+        <button type="button" id="btn-back" class="hud-btn" aria-label="Reset session">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6L4 12l6 6v-4h8a2 2 0 0 0 0-4h-8V6z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" id="btn-players" class="hud-btn" command="show-modal" commandfor="players-dialog" aria-label="Table players">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-6 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm12 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM12 13c-2.67 0-5 1.34-5 3v2h10v-2c0-1.66-2.33-3-5-3zm-6.5 1c-1.83 0-3.5.9-3.5 2v2h4v-2c0-.73.26-1.4.7-1.95-.38-.03-.78-.05-1.2-.05zm13 0c-.42 0-.82.02-1.2.05.44.55.7 1.22.7 1.95v2h4v-2c0-1.1-1.67-2-3.5-2z" fill="currentColor"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="top-right">
+        <div class="top-right-btns">
+          <button type="button" id="btn-help" class="hud-btn" command="show-modal" commandfor="help-dialog" aria-label="Game rules and payouts">
+            <span class="hud-question">?</span>
+          </button>
+          <button type="button" id="btn-sound" class="hud-btn" aria-label="Toggle sound" aria-pressed="true">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" fill="currentColor"/>
+            </svg>
+            <svg id="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true" hidden>
+              <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+        <div class="ping-indicator" aria-label="Connection latency 60 milliseconds">
+          <svg viewBox="0 0 24 24" class="wifi-icon" aria-hidden="true">
+            <path d="M12 18c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-4.95-2.83l1.41 1.41C9.42 15.63 10.65 15 12 15s2.58.63 3.54 1.58l1.41-1.41C15.63 13.85 13.91 13 12 13s-3.63.85-4.95 2.17zm-2.83-2.83l1.41 1.41C7.34 12.04 9.56 11 12 11s4.66 1.04 6.37 2.75l1.41-1.41C17.71 10.27 15 9 12 9s-5.71 1.27-7.78 3.34z" fill="currentColor"/>
+          </svg>
+          <span id="ping-text">60ms</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Center Wheel Stage -->
+    <section class="wheel-stage" aria-label="Spinning prize wheel">
+      <!-- 3D Side Stepped Wings & Ornate Sculpted Stand -->
+      <svg class="wheel-stand-svg" viewBox="0 0 440 430" aria-hidden="true">
+        <defs>
+          <linearGradient id="goldStand" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#fff3a6"/>
+            <stop offset="30%" stop-color="#f5ba36"/>
+            <stop offset="70%" stop-color="#c97a10"/>
+            <stop offset="100%" stop-color="#7d4103"/>
+          </linearGradient>
+          <linearGradient id="goldBevel" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fff8c4"/>
+            <stop offset="45%" stop-color="#f2b22c"/>
+            <stop offset="100%" stop-color="#9e5908"/>
+          </linearGradient>
+          <linearGradient id="wingStep" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#2a0a4d"/>
+            <stop offset="55%" stop-color="#5d2294"/>
+            <stop offset="100%" stop-color="#8a3dc9"/>
+          </linearGradient>
+        </defs>
+        <!-- Left 3D ribbed fan/stairs -->
+        <g stroke="#d4952a" stroke-width="1.6" stroke-linejoin="round">
+          <polygon points="62,155 8,136 16,258 66,245" fill="url(#wingStep)"/>
+          <line x1="11" y1="154" x2="63" y2="170" stroke="#a664d9" stroke-width="2"/>
+          <line x1="12" y1="172" x2="64" y2="185" stroke="#a664d9" stroke-width="2"/>
+          <line x1="13" y1="190" x2="64" y2="200" stroke="#a664d9" stroke-width="2"/>
+          <line x1="14" y1="208" x2="65" y2="215" stroke="#a664d9" stroke-width="2"/>
+          <line x1="15" y1="226" x2="65" y2="230" stroke="#a664d9" stroke-width="2"/>
+          <line x1="16" y1="244" x2="66" y2="242" stroke="#a664d9" stroke-width="2"/>
+        </g>
+        <!-- Right 3D ribbed fan/stairs -->
+        <g stroke="#d4952a" stroke-width="1.6" stroke-linejoin="round">
+          <polygon points="378,155 432,136 424,258 374,245" fill="url(#wingStep)"/>
+          <line x1="429" y1="154" x2="377" y2="170" stroke="#a664d9" stroke-width="2"/>
+          <line x1="428" y1="172" x2="376" y2="185" stroke="#a664d9" stroke-width="2"/>
+          <line x1="427" y1="190" x2="376" y2="200" stroke="#a664d9" stroke-width="2"/>
+          <line x1="426" y1="208" x2="375" y2="215" stroke="#a664d9" stroke-width="2"/>
+          <line x1="425" y1="226" x2="375" y2="230" stroke="#a664d9" stroke-width="2"/>
+          <line x1="424" y1="244" x2="374" y2="242" stroke="#a664d9" stroke-width="2"/>
+        </g>
+        <!-- Bottom 3D sculpted gold stand -->
+        <g stroke="#5c2d02" stroke-width="2" stroke-linejoin="round">
+          <path d="M108 345 L332 345 L318 368 L122 368 Z" fill="url(#goldStand)"/>
+          <path d="M142 356 C125 385 95 405 62 407 C45 408 38 395 48 384 C58 374 75 381 70 391 C92 389 108 372 117 348 Z" fill="url(#goldBevel)"/>
+          <path d="M298 356 C315 385 345 405 378 407 C395 408 402 395 392 384 C382 374 365 381 370 391 C348 389 332 372 323 348 Z" fill="url(#goldBevel)"/>
+          <!-- Inner scroll curls -->
+          <circle cx="152" cy="364" r="9" fill="url(#goldBevel)"/>
+          <circle cx="288" cy="364" r="9" fill="url(#goldBevel)"/>
+        </g>
+      </svg>
+
+      <!-- Rotating Wheel SVG -->
+      <div class="wheel-container">
+        <svg id="wheel-svg" class="wheel-svg" viewBox="-200 -200 400 400" role="img" aria-label="9-segment wheel with watermelon, plum, and 99">
+          <defs>
+            <radialGradient id="wedgeDark" cx="50%" cy="50%" r="75%">
+              <stop offset="18%" stop-color="#0a2e82"/>
+              <stop offset="65%" stop-color="#175fd4"/>
+              <stop offset="100%" stop-color="#2286ff"/>
+            </radialGradient>
+            <radialGradient id="wedgeLight" cx="50%" cy="50%" r="75%">
+              <stop offset="18%" stop-color="#1052ba"/>
+              <stop offset="65%" stop-color="#228ff5"/>
+              <stop offset="100%" stop-color="#48b8ff"/>
+            </radialGradient>
+            <radialGradient id="wedgePink" cx="50%" cy="50%" r="75%">
+              <stop offset="18%" stop-color="#9e0ca3"/>
+              <stop offset="65%" stop-color="#e334db"/>
+              <stop offset="100%" stop-color="#ff78f8"/>
+            </radialGradient>
+
+            <!-- 3D Fruit & 99 Gradients -->
+            <radialGradient id="plumBody3D" cx="35%" cy="32%" r="65%">
+              <stop offset="0%" stop-color="#e2a6ff"/>
+              <stop offset="28%" stop-color="#9e2df0"/>
+              <stop offset="72%" stop-color="#5d0e99"/>
+              <stop offset="100%" stop-color="#2e0352"/>
+            </radialGradient>
+            <linearGradient id="leaf3D" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#8cf763"/>
+              <stop offset="50%" stop-color="#38b832"/>
+              <stop offset="100%" stop-color="#145c12"/>
+            </linearGradient>
+            <radialGradient id="melonRed3D" cx="42%" cy="38%" r="65%">
+              <stop offset="0%" stop-color="#ff7a7a"/>
+              <stop offset="45%" stop-color="#f22929"/>
+              <stop offset="100%" stop-color="#9e0909"/>
+            </radialGradient>
+            <linearGradient id="melonRind3D" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#54c949"/>
+              <stop offset="50%" stop-color="#1d8523"/>
+              <stop offset="100%" stop-color="#0b450f"/>
+            </linearGradient>
+            <linearGradient id="num99Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#ffb8fc"/>
+              <stop offset="40%" stop-color="#d435fa"/>
+              <stop offset="85%" stop-color="#750ec4"/>
+              <stop offset="100%" stop-color="#480482"/>
+            </linearGradient>
+            <linearGradient id="num99Gold" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fff8bf"/>
+              <stop offset="40%" stop-color="#f5ba36"/>
+              <stop offset="100%" stop-color="#9c5406"/>
+            </linearGradient>
+
+            <filter id="dropShadow3D" x="-25%" y="-25%" width="150%" height="150%">
+              <feDropShadow dx="1" dy="4" stdDeviation="3.5" flood-color="#080214" flood-opacity="0.65"/>
+            </filter>
+          </defs>
+
+          <g id="wheel-rotator">
+            <!-- Wedges and 3D symbols injected by game.js -->
+          </g>
+        </svg>
+
+        <!-- Static Outer 3D Gold Rim, Glossy Center Dome & V-Pointer -->
+        <svg class="wheel-overlay-svg" viewBox="-210 -224 420 434" aria-hidden="true">
+          <defs>
+            <linearGradient id="rimMetallic" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fff7ba"/>
+              <stop offset="22%" stop-color="#f7c443"/>
+              <stop offset="50%" stop-color="#b5670b"/>
+              <stop offset="78%" stop-color="#f7c948"/>
+              <stop offset="100%" stop-color="#fff3ad"/>
+            </linearGradient>
+            <linearGradient id="pointerGold" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#9c5607"/>
+              <stop offset="35%" stop-color="#ffef9e"/>
+              <stop offset="65%" stop-color="#f2b129"/>
+              <stop offset="100%" stop-color="#7a3e02"/>
+            </linearGradient>
+            <radialGradient id="hubHalo" cx="40%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#995cff" stop-opacity="0.72"/>
+              <stop offset="55%" stop-color="#531db3" stop-opacity="0.86"/>
+              <stop offset="100%" stop-color="#270863" stop-opacity="0.94"/>
+            </radialGradient>
+            <linearGradient id="gemFacet1" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffabff"/>
+              <stop offset="100%" stop-color="#b022e8"/>
+            </linearGradient>
+            <linearGradient id="gemFacet2" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#8b14bd"/>
+              <stop offset="100%" stop-color="#420466"/>
+            </linearGradient>
+            <filter id="rimShadow" x="-15%" y="-15%" width="130%" height="130%">
+              <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000" flood-opacity="0.55"/>
+            </filter>
+          </defs>
+
+          <!-- Inner Shadow Ring cast onto wheel -->
+          <circle cx="0" cy="0" r="175" fill="none" stroke="#000000" stroke-width="8" opacity="0.35"/>
+
+          <!-- 3D Beveled Outer Gold Ring -->
+          <g filter="url(#rimShadow)">
+            <circle cx="0" cy="0" r="186" fill="none" stroke="#5e2e02" stroke-width="22"/>
+            <circle cx="0" cy="0" r="186" fill="none" stroke="url(#rimMetallic)" stroke-width="16"/>
+            <circle cx="0" cy="0" r="191" fill="none" stroke="#fff8c9" stroke-width="1.8" opacity="0.75"/>
+            <circle cx="0" cy="0" r="178" fill="none" stroke="#7d4004" stroke-width="2" opacity="0.85"/>
+          </g>
+
+          <!-- Translucent 3D Glossy Purple Center Dome -->
+          <circle cx="0" cy="0" r="68" fill="url(#hubHalo)" stroke="#b382ff" stroke-width="2"/>
+          <path d="M -48 -24 A 54 54 0 0 1 48 -24 A 56 32 0 0 0 -48 -24 Z" fill="#ffffff" opacity="0.24"/>
+
+          <!-- Top 3D V-Shaped Gold Pointer Arms -->
+          <g stroke="#592a02" stroke-width="1.5" filter="url(#rimShadow)">
+            <path d="M -6 0 L -65 -172 L -55 -175 L 3 0 Z" fill="url(#pointerGold)"/>
+            <path d="M 6 0 L 65 -172 L 55 -175 L -3 0 Z" fill="url(#pointerGold)"/>
+          </g>
+
+          <!-- Top Crown Filigree & Faceted 3D Purple Diamond -->
+          <g transform="translate(0, -193)" filter="url(#rimShadow)">
+            <path d="M-48 9 C-35 -13 -16 -15 -8 -4 L0 -20 L8 -4 C16 -15 35 -13 48 9 C29 2 14 6 0 15 C-14 6 -29 2 -48 9 Z" fill="url(#rimMetallic)" stroke="#5c2d02" stroke-width="2"/>
+            <!-- Faceted Diamond -->
+            <polygon points="0,-18 15,-2 0,14 -15,-2" fill="#6d0da3" stroke="#ffe98a" stroke-width="2"/>
+            <polygon points="0,-18 0,-2 -15,-2" fill="url(#gemFacet1)"/>
+            <polygon points="0,-18 15,-2 0,-2" fill="#d946ef"/>
+            <polygon points="0,-2 15,-2 0,14" fill="url(#gemFacet2)"/>
+            <polygon points="0,-2 -15,-2 0,14" fill="#891bc2"/>
+            <polygon points="0,-11 7,-2 0,6 -7,-2" fill="#ffffff" opacity="0.28"/>
+          </g>
+        </svg>
+
+        <!-- Center Countdown / Status Hub -->
+        <button type="button" id="center-hub" class="center-hub" aria-label="Round timer">
+          <span id="hub-text">30</span>
+        </button>
+
+        <!-- Floating Win Banner -->
+        <div id="win-banner" class="win-banner" role="status" aria-live="polite" hidden>
+          <span id="win-banner-label">YOU WIN!</span>
+          <span id="win-banner-amount">+0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Betting Cards Panel -->
+    <section class="bet-panel" aria-label="Betting options">
+      <button type="button" class="bet-card" data-bet="watermelon" aria-label="Bet on Watermelon 2x">
+        <span class="pot-total" id="pot-watermelon">100</span>
+        <div class="card-emblem">
+          <svg viewBox="0 0 80 80" class="emblem-icon" aria-hidden="true">
+            <defs>
+              <radialGradient id="cMelonRed" cx="42%" cy="38%" r="65%">
+                <stop offset="0%" stop-color="#ff7a7a"/>
+                <stop offset="48%" stop-color="#f22929"/>
+                <stop offset="100%" stop-color="#9e0909"/>
+              </radialGradient>
+              <linearGradient id="cMelonRind" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#54c949"/>
+                <stop offset="55%" stop-color="#1d8523"/>
+                <stop offset="100%" stop-color="#0b450f"/>
+              </linearGradient>
+            </defs>
+            <g transform="translate(40,42) rotate(-18)" filter="drop-shadow(0 3px 3px rgba(0,0,0,0.45))">
+              <!-- 3D rind bottom thickness -->
+              <ellipse cx="0" cy="3.5" rx="28" ry="19" fill="url(#cMelonRind)" stroke="#09360c" stroke-width="1.5"/>
+              <ellipse cx="0" cy="0" rx="27" ry="18" fill="#d9fcb8"/>
+              <ellipse cx="0" cy="-1.5" rx="23.5" ry="15" fill="url(#cMelonRed)"/>
+              <ellipse cx="-5" cy="-5" rx="12" ry="6" fill="#ff9e9e" opacity="0.38"/>
+              <g fill="#1c0d07">
+                <ellipse cx="-11" cy="-3" rx="1.7" ry="2.8" transform="rotate(20 -11 -3)"/>
+                <ellipse cx="-3" cy="-8" rx="1.7" ry="2.8"/>
+                <ellipse cx="6" cy="-7" rx="1.7" ry="2.8" transform="rotate(-15 6 -7)"/>
+                <ellipse cx="12" cy="-1" rx="1.7" ry="2.8" transform="rotate(-30 12 -1)"/>
+                <ellipse cx="-4" cy="3" rx="1.7" ry="2.8" transform="rotate(10 -4 3)"/>
+                <ellipse cx="5" cy="3" rx="1.7" ry="2.8" transform="rotate(-10 5 3)"/>
+              </g>
+            </g>
+          </svg>
+        </div>
+        <span class="multiplier">2x</span>
+        <span class="my-bet" id="mybet-watermelon">0</span>
+        <div class="chip-stack" id="chips-watermelon" aria-hidden="true"></div>
+      </button>
+
+      <button type="button" class="bet-card bet-card-jackpot" data-bet="99" aria-label="Bet on 99 8x">
+        <span class="pot-total" id="pot-99">700</span>
+        <div class="card-emblem emblem-99">
+          <svg viewBox="0 0 110 80" class="emblem-icon" aria-hidden="true">
+            <defs>
+              <linearGradient id="card99Fill" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#ffb8fc"/>
+                <stop offset="42%" stop-color="#d435fa"/>
+                <stop offset="85%" stop-color="#750ec4"/>
+                <stop offset="100%" stop-color="#480482"/>
+              </linearGradient>
+              <linearGradient id="card99Stroke" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#fff8bf"/>
+                <stop offset="45%" stop-color="#f5b62b"/>
+                <stop offset="100%" stop-color="#9e5a08"/>
+              </linearGradient>
+            </defs>
+            <g transform="translate(55,44) skewX(-9)">
+              <!-- Deep 3D extrusion shadow -->
+              <text x="-20" y="21" text-anchor="middle" font-family="Impact, Arial Black, sans-serif" font-size="60" font-weight="900" fill="#2e034d" stroke="#2e034d" stroke-width="11" stroke-linejoin="round">9</text>
+              <text x="22" y="21" text-anchor="middle" font-family="Impact, Arial Black, sans-serif" font-size="60" font-weight="900" fill="#2e034d" stroke="#2e034d" stroke-width="11" stroke-linejoin="round">9</text>
+              <!-- Gold 3D bevel -->
+              <text x="-22" y="18" text-anchor="middle" font-family="Impact, Arial Black, sans-serif" font-size="60" font-weight="900" fill="url(#card99Fill)" stroke="url(#card99Stroke)" stroke-width="6.5" paint-order="stroke fill" stroke-linejoin="round">9</text>
+              <text x="20" y="18" text-anchor="middle" font-family="Impact, Arial Black, sans-serif" font-size="60" font-weight="900" fill="url(#card99Fill)" stroke="url(#card99Stroke)" stroke-width="6.5" paint-order="stroke fill" stroke-linejoin="round">9</text>
+            </g>
+          </svg>
+        </div>
+        <span class="multiplier">8x</span>
+        <span class="my-bet" id="mybet-99">0</span>
+        <div class="chip-stack" id="chips-99" aria-hidden="true"></div>
+      </button>
+
+      <button type="button" class="bet-card" data-bet="plum" aria-label="Bet on Plum 2x">
+        <span class="pot-total" id="pot-plum">200</span>
+        <div class="card-emblem">
+          <svg viewBox="0 0 80 80" class="emblem-icon" aria-hidden="true">
+            <defs>
+              <radialGradient id="cPlum3D" cx="34%" cy="30%" r="68%">
+                <stop offset="0%" stop-color="#e5adff"/>
+                <stop offset="28%" stop-color="#a231f2"/>
+                <stop offset="72%" stop-color="#5d0e99"/>
+                <stop offset="100%" stop-color="#2c024f"/>
+              </radialGradient>
+              <linearGradient id="cLeaf3D" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#8cf763"/>
+                <stop offset="50%" stop-color="#38b832"/>
+                <stop offset="100%" stop-color="#145c12"/>
+              </linearGradient>
+            </defs>
+            <g transform="translate(40,42)" filter="drop-shadow(0 3px 3px rgba(0,0,0,0.45))">
+              <path d="M7 -19 C12 -29 25 -27 27 -17 C19 -12 12 -14 7 -19 Z" fill="url(#cLeaf3D)" stroke="#124a10" stroke-width="1.6"/>
+              <path d="M4 -23 C6 -16 4 -11 1 -9" stroke="#4d260c" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+              <ellipse cx="0" cy="3" rx="22" ry="20" fill="url(#cPlum3D)" stroke="#2c044d" stroke-width="1.5"/>
+              <ellipse cx="-7" cy="-4" rx="5.5" ry="9.5" transform="rotate(-22 -7 -4)" fill="#ffffff" opacity="0.35"/>
+              <circle cx="-10" cy="-9" r="3" fill="#ffffff" opacity="0.72"/>
+            </g>
+          </svg>
+        </div>
+        <span class="multiplier">2x</span>
+        <span class="my-bet" id="mybet-plum">0</span>
+        <div class="chip-stack" id="chips-plum" aria-hidden="true"></div>
+      </button>
+    </section>
+
+    <!-- Result History Strip -->
+    <section class="result-bar" aria-label="Recent results">
+      <span class="result-label">Result:</span>
+      <div id="result-history" class="result-history"></div>
+    </section>
+
+    <!-- Bottom Chips & Controls -->
+    <footer class="bottom-bar">
+      <div class="chips-row" role="radiogroup" aria-label="Select bet chip">
+        <button type="button" class="chip chip-100 is-selected" data-value="100" role="radio" aria-checked="true" aria-label="100 chip">
+          <span>100</span>
+        </button>
+        <button type="button" class="chip chip-500" data-value="500" role="radio" aria-checked="false" aria-label="500 chip">
+          <span>500</span>
+        </button>
+        <button type="button" class="chip chip-1k" data-value="1000" role="radio" aria-checked="false" aria-label="1K chip">
+          <span>1K</span>
+        </button>
+        <button type="button" class="chip chip-10k" data-value="10000" role="radio" aria-checked="false" aria-label="10K chip">
+          <span>10K</span>
+        </button>
+        <button type="button" class="chip chip-50k" data-value="50000" role="radio" aria-checked="false" aria-label="50K chip">
+          <span>50K</span>
+        </button>
+      </div>
+
+      <div class="action-col">
+        <button type="button" id="btn-repeat" class="repeat-btn">Repeat</button>
+        <div class="balance-pill" aria-label="Your balance">
+          <span class="coin-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="diamond-icon">
+              <defs>
+                <linearGradient id="balDiamondTop" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#e0faff"/>
+                  <stop offset="100%" stop-color="#38bdf8"/>
+                </linearGradient>
+                <linearGradient id="balDiamondBot" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#0284c7"/>
+                  <stop offset="100%" stop-color="#1e3a8a"/>
+                </linearGradient>
+              </defs>
+              <g id="bal-diamond">
+                <polygon points="5,4 19,4 23,10 12,21 1,10" fill="url(#balDiamondBot)" stroke="#bae6fd" stroke-width="1"/>
+                <polygon points="5,4 19,4 23,10 1,10" fill="url(#balDiamondTop)"/>
+                <polygon points="8,4 16,4 17,10 7,10" fill="#ffffff" opacity="0.45"/>
+                <polygon points="7,10 17,10 12,21" fill="#38bdf8" opacity="0.7"/>
+              </g>
+            </svg>
+          </span>
+          <span id="balance-text">3.2B</span>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Lucky 99 Pro Modal (Setting / History / Rule) -->
+  <dialog id="help-dialog" class="pro-dialog" closedby="any" aria-labelledby="help-title">
+    <div class="pro-crown-banner" aria-hidden="true">
+      <svg viewBox="0 0 260 64" class="pro-crown-svg">
+        <defs>
+          <linearGradient id="proGold" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#fff5b8"/>
+            <stop offset="45%" stop-color="#f7be38"/>
+            <stop offset="100%" stop-color="#b86b09"/>
+          </linearGradient>
+        </defs>
+        <!-- Left & right golden wings -->
+        <polygon points="48,30 6,16 18,34 12,42 26,48 22,56 54,54" fill="url(#proGold)" stroke="#7a4003" stroke-width="1.5"/>
+        <polygon points="212,30 254,16 242,34 248,42 234,48 238,56 206,54" fill="url(#proGold)" stroke="#7a4003" stroke-width="1.5"/>
+        <!-- Top small crown -->
+        <polygon points="116,18 122,8 130,14 130,3 138,14 146,8 144,18" fill="url(#proGold)" stroke="#7a4003" stroke-width="1.2"/>
+        <!-- Hexagonal center plaque -->
+        <polygon points="62,20 198,20 212,38 198,56 62,56 48,38" fill="#59129c" stroke="url(#proGold)" stroke-width="3"/>
+      </svg>
+      <h1 id="help-title" class="pro-title">Lucky 99 Pro</h1>
+    </div>
+
+    <button type="button" class="pro-close-btn" command="close" commandfor="help-dialog" aria-label="Close">✕</button>
+
+    <div class="pro-tabs" role="tablist" aria-label="Game menu">
+      <button type="button" class="pro-tab" role="tab" aria-selected="false" data-tab="setting">Setting</button>
+      <button type="button" class="pro-tab is-active" role="tab" aria-selected="true" data-tab="history">History</button>
+      <button type="button" class="pro-tab" role="tab" aria-selected="false" data-tab="rule">Rule</button>
+    </div>
+
+    <div class="pro-body">
+      <!-- Setting Tab -->
+      <div id="tab-setting" class="pro-tabpanel" role="tabpanel" hidden>
+        <div class="slider-row">
+          <svg viewBox="0 0 24 24" class="slider-icon" aria-hidden="true">
+            <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" fill="currentColor"/>
+          </svg>
+          <div class="pro-slider-wrap">
+            <input type="range" id="music-slider" class="pro-range" min="0" max="100" value="100" aria-label="Music volume" />
+            <div id="music-fill" class="pro-range-fill" style="width: 100%"></div>
+            <span id="music-badge" class="pro-range-badge" style="left: 100%">100%</span>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <svg viewBox="0 0 24 24" class="slider-icon" aria-hidden="true">
+            <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" fill="currentColor"/>
+          </svg>
+          <div class="pro-slider-wrap">
+            <input type="range" id="sfx-slider" class="pro-range" min="0" max="100" value="50" aria-label="Sound effects volume" />
+            <div id="sfx-fill" class="pro-range-fill" style="width: 50%"></div>
+            <span id="sfx-badge" class="pro-range-badge" style="left: 50%">50%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- History Tab -->
+      <div id="tab-history" class="pro-tabpanel" role="tabpanel">
+        <div id="bet-history-list" class="bet-history-list"></div>
+      </div>
+
+      <!-- Rule Tab -->
+      <div id="tab-rule" class="pro-tabpanel" role="tabpanel" hidden>
+        <ol class="pro-rules-list">
+          <li>1. After each game starts, you can place bets on any fruit.</li>
+          <li>2. After the betting options are closed, the selected fruit wins.</li>
+          <li>3. Supporters of the winning fruit will receive rewards. The reward in gold coins = bet amount * multiple</li>
+          <li>4. The gold coins bet by the losing supporters will be confiscated.</li>
+        </ol>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- BIG WINNER Leaderboard Dialog (People Icon) -->
+  <dialog id="players-dialog" class="winner-dialog" closedby="any" aria-labelledby="players-title">
+    <div class="winner-ribbon-wrap">
+      <svg viewBox="0 0 320 62" class="winner-ribbon-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="redRibbon" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#ef4444"/>
+            <stop offset="50%" stop-color="#dc2626"/>
+            <stop offset="100%" stop-color="#991b1b"/>
+          </linearGradient>
+          <linearGradient id="redRibbonDark" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#991b1b"/>
+            <stop offset="100%" stop-color="#5c0a0a"/>
+          </linearGradient>
+        </defs>
+        <!-- Folded ribbon tails -->
+        <polygon points="36,16 4,24 14,38 2,52 46,44" fill="url(#redRibbonDark)"/>
+        <polygon points="284,16 316,24 306,38 318,52 274,44" fill="url(#redRibbonDark)"/>
+        <!-- Main curved front ribbon -->
+        <path d="M36 12 Q160 2 284 12 L276 48 Q160 38 44 48 Z" fill="url(#redRibbon)" stroke="#fca5a5" stroke-width="0.8" stroke-opacity="0.4"/>
+      </svg>
+      <h1 id="players-title" class="winner-title">BIG WINNER</h1>
+    </div>
+
+    <button type="button" class="winner-close-btn" command="close" commandfor="players-dialog" aria-label="Close">✕</button>
+
+    <ul class="winner-list">
+      <li class="winner-row">
+        <span class="winner-rank" aria-label="Rank 1">
+          <svg viewBox="0 0 36 28" class="rank-crown">
+            <path d="M4 22 L2 8 L11 14 L18 4 L25 14 L34 8 L32 22 Z" fill="#facc15" stroke="#92400e" stroke-width="1.5" stroke-linejoin="round"/>
+            <text x="18" y="20" text-anchor="middle" font-size="11" font-weight="900" fill="#78350f">1</text>
+          </svg>
+        </span>
+        <span class="winner-avatar av-mia" aria-hidden="true">M</span>
+        <span class="winner-name">Mia</span>
+        <span class="winner-prize"><span class="winner-coin" aria-hidden="true"><svg viewBox="0 0 24 24" class="diamond-icon"><use href="#bal-diamond"/></svg></span>12800</span>
+      </li>
+
+      <li class="winner-row">
+        <span class="winner-rank" aria-label="Rank 2">
+          <svg viewBox="0 0 36 28" class="rank-crown">
+            <path d="M4 22 L2 8 L11 14 L18 4 L25 14 L34 8 L32 22 Z" fill="#bae6fd" stroke="#0369a1" stroke-width="1.5" stroke-linejoin="round"/>
+            <text x="18" y="20" text-anchor="middle" font-size="11" font-weight="900" fill="#0c4a6e">2</text>
+          </svg>
+        </span>
+        <span class="winner-avatar av-ava" aria-hidden="true">A</span>
+        <span class="winner-name">Ava</span>
+        <span class="winner-prize"><span class="winner-coin" aria-hidden="true"><svg viewBox="0 0 24 24" class="diamond-icon"><use href="#bal-diamond"/></svg></span>9400</span>
+      </li>
+
+      <li class="winner-row">
+        <span class="winner-rank" aria-label="Rank 3">
+          <svg viewBox="0 0 36 28" class="rank-crown">
+            <path d="M4 22 L2 8 L11 14 L18 4 L25 14 L34 8 L32 22 Z" fill="#fdba74" stroke="#9a3412" stroke-width="1.5" stroke-linejoin="round"/>
+            <text x="18" y="20" text-anchor="middle" font-size="11" font-weight="900" fill="#7c2d12">3</text>
+          </svg>
+        </span>
+        <span class="winner-avatar av-david" aria-hidden="true">D</span>
+        <span class="winner-name">David</span>
+        <span class="winner-prize"><span class="winner-coin" aria-hidden="true"><svg viewBox="0 0 24 24" class="diamond-icon"><use href="#bal-diamond"/></svg></span>7800</span>
+      </li>
+
+      <li class="winner-row">
+        <span class="winner-rank rank-num">4</span>
+        <span class="winner-avatar av-emily" aria-hidden="true">E</span>
+        <span class="winner-name">Emily</span>
+        <span class="winner-prize"><span class="winner-coin" aria-hidden="true"><svg viewBox="0 0 24 24" class="diamond-icon"><use href="#bal-diamond"/></svg></span>6600</span>
+      </li>
+
+      <li class="winner-row">
+        <span class="winner-rank rank-num">5</span>
+        <span class="winner-avatar av-michael" aria-hidden="true">M</span>
+        <span class="winner-name">Michael</span>
+        <span class="winner-prize"><span class="winner-coin" aria-hidden="true"><svg viewBox="0 0 24 24" class="diamond-icon"><use href="#bal-diamond"/></svg></span>5400</span>
+      </li>
+    </ul>
+  </dialog>
+
+  <script src="game.js"></script>
+</body>
+</html>

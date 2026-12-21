@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Fortune Royal — Diamond Slot</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <main class="game-stage" id="gameStage" aria-label="Fortune Royal Slot Machine">
+      <!-- Temple Background Layers -->
+      <div class="temple-bg" aria-hidden="true">
+        <div class="temple-sky"></div>
+        <div class="pillar pillar-left">
+          <div class="pillar-ring top"></div>
+          <div class="pillar-ring mid"></div>
+        </div>
+        <div class="pillar pillar-right">
+          <div class="pillar-ring top"></div>
+          <div class="pillar-ring mid"></div>
+        </div>
+        <div class="torch torch-left"><span class="flame"></span></div>
+        <div class="torch torch-right"><span class="flame"></span></div>
+        <div class="ambient-glow"></div>
+        <div class="floor-coins"></div>
+      </div>
+
+      <!-- Top Navigation Bar -->
+      <header class="top-bar">
+        <button type="button" class="circle-nav-btn" id="btnBack" aria-label="Exit game" title="Back">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 12H5" />
+            <path d="M12 19l-7-7 7-7" />
+          </svg>
+        </button>
+
+        <div class="top-right-actions">
+          <button type="button" class="circle-nav-btn sound-btn" id="btnSound" aria-label="Toggle sound" aria-pressed="true" title="Sound On/Off">
+            <svg id="iconSoundOn" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+            </svg>
+            <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>
+            </svg>
+          </button>
+
+          <button type="button" class="circle-nav-btn" id="btnMenu" aria-label="Paytable and rules" title="Paytable & Rules">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="4" width="7" height="7" rx="1.5" />
+              <rect x="13" y="4" width="7" height="7" rx="1.5" />
+              <rect x="4" y="13" width="7" height="7" rx="1.5" />
+              <rect x="13" y="13" width="7" height="7" rx="1.5" transform="rotate(-12 16.5 16.5)" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Top Lucky Wheel Section -->
+      <section class="lucky-wheel-stage" aria-label="Lucky Wheel">
+        <div class="wheel-wrapper" id="wheelWrapper">
+          <div class="wheel-glow" id="wheelGlow" aria-hidden="true"></div>
+          <canvas id="luckyWheelCanvas" width="440" height="440" aria-label="Lucky Wheel Prizes"></canvas>
+          <!-- Ornate Twin-Arm Pointer -->
+          <div class="wheel-pointer" aria-hidden="true">
+            <svg viewBox="0 0 120 170" width="100%" height="100%" preserveAspectRatio="xMidYMin meet">
+              <defs>
+                <linearGradient id="ptrGold" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fff6b8"/>
+                  <stop offset="40%" stop-color="#f7bd2e"/>
+                  <stop offset="100%" stop-color="#8c4e05"/>
+                </linearGradient>
+              </defs>
+              <!-- Top Crown with Meander Scrolls -->
+              <path d="M26 14 L44 4 L60 11 L76 4 L94 14 L84 29 L60 35 L36 29 Z" fill="url(#ptrGold)" stroke="#4f2600" stroke-width="2.5" stroke-linejoin="round"/>
+              <!-- Twin Arms reaching down to Center Medallion -->
+              <path d="M36 24 L54 156 L58 156 L45 24 Z" fill="url(#ptrGold)" stroke="#4f2600" stroke-width="1.6"/>
+              <path d="M84 24 L66 156 L62 156 L75 24 Z" fill="url(#ptrGold)" stroke="#4f2600" stroke-width="1.6"/>
+              <!-- Ruby Gem -->
+              <polygon points="60,7 67,17 60,27 53,17" fill="#ff1e42" stroke="#ffe17d" stroke-width="1.6"/>
+              <polygon points="60,10 64,17 60,22 56,17" fill="#ff8599" opacity="0.7"/>
+            </svg>
+          </div>
+          <!-- Center Garuda Medallion -->
+          <div class="wheel-center-medallion" id="wheelCenterMedallion" aria-hidden="true"></div>
+        </div>
+
+        <!-- Super Lucky Wheel Multiplier Badge (shown during Super Lucky Wheel) -->
+        <div class="super-wheel-badge hidden" id="superWheelBadge">
+          <span class="super-label">SUPER WHEEL</span>
+          <span class="super-mult" id="superWheelMult">1x</span>
+        </div>
+
+        <!-- Extra Bet Toggle & Info (?) Button -->
+        <div class="ex-controls">
+          <button type="button" class="ex-toggle-btn" id="btnExtraBet" aria-pressed="false" title="Toggle Extra Bet (+50% bet, removes 1x, upgrades Lucky Wheel)">
+            <span class="ex-badge-svg" id="exBadgeIcon"></span>
+          </button>
+          <button type="button" class="ex-info-btn" id="btnExInfo" aria-label="Extra Bet information" title="Extra Bet & Rules">?</button>
+        </div>
+      </section>
+
+      <!-- Main Slot Machine Cabinet -->
+      <section class="slot-cabinet" aria-label="Slot Reels">
+        <!-- Instruction Banner -->
+        <div class="cabinet-header-row">
+          <div class="hold-hint-bar" id="holdHintBar">
+            Press and hold the SPIN button to automatically SPIN
+          </div>
+          <div class="special-wheel-plaque">
+            <span>SPECIAL</span>
+            <span>WHEEL</span>
+          </div>
+        </div>
+
+        <!-- 3x3 Main Reels + 4th Special Wheel -->
+        <div class="reels-frame">
+          <div class="main-reels-grid" id="mainReelsGrid">
+            <div class="reel-col" data-col="0">
+              <div class="reel-strip" id="reelStrip0"></div>
+            </div>
+            <div class="reel-col" data-col="1">
+              <div class="reel-strip" id="reelStrip1"></div>
+            </div>
+            <div class="reel-col" data-col="2">
+              <div class="reel-strip" id="reelStrip2"></div>
+            </div>
+
+            <!-- Payline SVG Overlay -->
+            <svg class="paylines-svg" id="paylinesSvg" viewBox="0 0 300 300" preserveAspectRatio="none" aria-hidden="true"></svg>
+          </div>
+
+          <!-- 4th Reel: Special Wheel -->
+          <div class="special-reel-col" data-col="3">
+            <div class="reel-strip special-strip" id="reelStrip3"></div>
+            <div class="special-center-frame" aria-hidden="true"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Win Banner -->
+      <section class="win-banner" aria-live="polite">
+        <div class="win-crest" aria-hidden="true">
+          <svg viewBox="0 0 80 28" width="66" height="22">
+            <defs>
+              <linearGradient id="crestGold" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fff4ad"/>
+                <stop offset="55%" stop-color="#e8a725"/>
+                <stop offset="100%" stop-color="#874f04"/>
+              </linearGradient>
+            </defs>
+            <path d="M40 2 L47 22 L33 22 Z" fill="url(#crestGold)" stroke="#4f2a00" stroke-width="1.4"/>
+            <path d="M27 8 L38 22 L28 24 Z" fill="url(#crestGold)" stroke="#4f2a00" stroke-width="1.4"/>
+            <path d="M53 8 L42 22 L52 24 Z" fill="url(#crestGold)" stroke="#4f2a00" stroke-width="1.4"/>
+            <path d="M12 16 L32 23 L16 26 Z" fill="url(#crestGold)" stroke="#4f2a00" stroke-width="1.4"/>
+            <path d="M68 16 L48 23 L64 26 Z" fill="url(#crestGold)" stroke="#4f2a00" stroke-width="1.4"/>
+          </svg>
+        </div>
+        <div class="win-banner-inner">
+          <span class="win-label">Win:</span>
+          <span class="win-diamond-mini" id="winDiamondIcon" aria-hidden="true"></span>
+          <span class="win-amount" id="winAmount">0</span>
+        </div>
+      </section>
+
+      <!-- Bottom Control Deck -->
+      <footer class="control-deck">
+        <div class="controls-row">
+          <!-- Diamond Balance Pill -->
+          <div class="balance-pill" title="Your App Diamond Balance">
+            <span class="diamond-icon-wrap" id="balanceDiamondIcon" aria-hidden="true"></span>
+            <span class="balance-value" id="diamondBalance">100,000</span>
+          </div>
+
+          <!-- FAST Toggle -->
+          <button type="button" class="fast-btn" id="btnFast" aria-pressed="false" title="Toggle Fast Spin">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/>
+            </svg>
+            <span>FAST</span>
+          </button>
+
+          <!-- SPIN / HOLD FOR AUTOSPIN -->
+          <button type="button" class="spin-btn" id="btnSpin" aria-label="Spin reels, press and hold for autospin">
+            <span class="spin-main-text" id="spinMainText">SPIN</span>
+            <span class="spin-sub-text" id="spinSubText">HOLD FOR AUTOSPIN</span>
+            <span class="hold-progress" id="holdProgress" aria-hidden="true"></span>
+          </button>
+
+          <!-- Bet Selector -->
+          <div class="bet-control" aria-label="Bet Amount">
+            <button type="button" class="bet-step-btn" id="btnBetDown" aria-label="Decrease bet">−</button>
+            <div class="bet-display">
+              <span class="bet-value" id="betValue">500</span>
+              <span class="bet-ex-tag hidden" id="betExTag">+50% EX</span>
+            </div>
+            <button type="button" class="bet-step-btn" id="btnBetUp" aria-label="Increase bet">+</button>
+          </div>
+        </div>
+
+        <div class="status-bar" id="statusBar" aria-live="polite">Ready</div>
+      </footer>
+
+      <!-- Big Win / Lucky Wheel Celebration Overlay -->
+      <div class="win-celebration hidden" id="winCelebration" aria-live="assertive">
+        <div class="celebration-card">
+          <div class="celebration-title" id="celebrationTitle">LUCKY WHEEL!</div>
+          <div class="celebration-sub" id="celebrationSub">SUPER MULTIPLIER</div>
+          <div class="celebration-amount-row">
+            <span class="celebration-diamond" id="celebrationDiamondIcon"></span>
+            <span class="celebration-amount" id="celebrationAmount">0</span>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Native Info / Paytable / Rules / Extra Bet / App Diamond Modal -->
+  <dialog id="infoDialog" class="game-dialog" closedby="any" aria-labelledby="infoDialogTitle">
+    <div class="dialog-frame">
+      <div class="dialog-header">
+        <h1 id="infoDialogTitle" class="dialog-title">Payout Table & Rules</h1>
+        <form method="dialog">
+          <button type="submit" class="dialog-close-btn" aria-label="Close dialog">✕</button>
+        </form>
+      </div>
+
+      <div class="dialog-tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="tabPaytable" role="tab" aria-selected="true">Payouts</button>
+        <button type="button" class="tab-btn" data-tab="tabSpecial" role="tab" aria-selected="false">Special & Wheel</button>
+        <button type="button" class="tab-btn" data-tab="tabExtra" role="tab" aria-selected="false">Extra Bet</button>
+        <button type="button" class="tab-btn" data-tab="tabRules" role="tab" aria-selected="false">Rules</button>
+      </div>
+
+      <div class="dialog-body">
+        <!-- Tab 1: Payout Table -->
+        <section id="tabPaytable" class="tab-panel active">
+          <h2 class="panel-heading">Payout Table</h2>
+          <div class="paytable-grid" id="paytableGrid"></div>
+          <div class="wild-info-card">
+            <div class="wild-info-icon" id="wildInfoIcon"></div>
+            <p>This is the <strong>WILD</strong> symbol, which appears in each column and can replace any symbol.</p>
+          </div>
+        </section>
+
+        <!-- Tab 2: Special Wheel & Lucky Wheel -->
+        <section id="tabSpecial" class="tab-panel hidden">
+          <h2 class="panel-heading">Special Wheel</h2>
+          <p class="panel-copy">The fourth reel is a Special Wheel containing only multiplier symbols and Lucky Wheel triggers.</p>
+          <p class="panel-copy">All winnings will be multiplied by the multiplier in the center of the Special Wheel.</p>
+          <p class="panel-copy">There are 6 multiplication symbols in the general betting mode: <strong>1x, 2x, 3x, 5x, 10x, and 15x</strong>.</p>
+          <p class="panel-copy">When the Lucky Wheel appears in the middle of the Special Wheel, the Lucky Wheel gameplay will be triggered.</p>
+
+          <h2 class="panel-heading" style="margin-top:16px;">Lucky Wheel</h2>
+          <div class="wheel-icons-row" id="wheelIconsRow"></div>
+          <p class="panel-copy">Triggering the Lucky Wheel will randomly award a prize of <strong>1x, 3x, 5x, 8x, 10x, 15x, 20x, 30x, 50x, 100x, 200x or 1000x</strong> your normal bet amount (in Diamonds).</p>
+        </section>
+
+        <!-- Tab 3: Extra Bet -->
+        <section id="tabExtra" class="tab-panel hidden">
+          <h2 class="panel-heading">Extra Bet</h2>
+          <div class="ex-modal-icon" id="exModalIcon"></div>
+          <p class="panel-copy">Extra Bet requires payment of an additional <strong>50%</strong> of the bet amount.</p>
+          <p class="panel-copy">In the Extra Bet mode, the <strong>1x</strong> multiplier symbol will be removed from the Special Wheel and the probability of getting a high multiplier symbol will be increased.</p>
+          <p class="panel-copy">In the Extra Bet mode, the Normal Lucky Wheel will be upgraded to the <strong>Super Lucky Wheel</strong> and the prize on the Super Lucky Wheel will be randomly multiplied by <strong>1x, 2x, 3x, 5x, 10x, or 15x</strong>.</p>
+        </section>
+
+        <!-- Tab 4: Rules & Paylines -->
+        <section id="tabRules" class="tab-panel hidden">
+          <h2 class="panel-heading">Rules of the Game</h2>
+          <p class="panel-copy">This is a slot with 3 rows and 3 reels plus 1 Special Wheel, and the number of paylines is fixed at <strong>5</strong>.</p>
+          <p class="panel-copy">All winning symbols are paid from left to right on the designated payline.</p>
+          <div class="payline-diagrams">
+            <div class="pl-card"><span>1</span><div class="pl-grid"><i class="b"></i><i class="b"></i><i class="b"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="b"></i><i class="b"></i><i class="b"></i></div></div>
+            <div class="pl-card"><span>2</span><div class="pl-grid"><i class="y"></i><i class="y"></i><i class="y"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i></div></div>
+            <div class="pl-card"><span>3</span><div class="pl-grid"><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="y"></i><i class="y"></i><i class="y"></i></div></div>
+            <div class="pl-card"><span>4</span><div class="pl-grid"><i class="y"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="y"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="y"></i></div></div>
+            <div class="pl-card"><span>5</span><div class="pl-grid"><i class="b"></i><i class="b"></i><i class="y"></i><i class="b"></i><i class="y"></i><i class="b"></i><i class="y"></i><i class="b"></i><i class="b"></i></div></div>
+          </div>
+          <p class="panel-copy">When there are multiple winning lines, all winning prizes will be added together.</p>
+          <p class="panel-copy">The winning amount of the Extra Bet mode is calculated based on the Normal Bet amount. All bets and payouts use your app's <strong>Diamond</strong> currency.</p>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="symbols.js"></script>
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

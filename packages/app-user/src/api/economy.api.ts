@@ -197,6 +197,18 @@ export const gamesApi = {
 
   winners: () => client.get<ApiResponse<GameWinner[]>>('/games/winners'),
 
+  placeBet: (gameKey: string, betAmount: number, roundId: string) =>
+    client.post<ApiResponse<{ balance: number; duplicate?: boolean }>>(`/games/${gameKey}/bet`, {
+      betAmount,
+      roundId,
+    }),
+
+  settleRound: (gameKey: string, winAmount: number, roundId: string) =>
+    client.post<ApiResponse<{ balance: number; winAmount: number; duplicate?: boolean }>>(
+      `/games/${gameKey}/settle`,
+      { winAmount, roundId }
+    ),
+
   getActivities: (status: 'ongoing' | 'closed' = 'ongoing') =>
     client.get<ApiResponse<ActivityItem[]>>('/activities', { params: { status } }),
 

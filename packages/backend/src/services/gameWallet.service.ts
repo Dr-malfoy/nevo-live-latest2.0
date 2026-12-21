@@ -1,0 +1,108 @@
+import { User, Transaction } from '../models';
+import { AppError } from '../middleware/errorHandler';
+
+const GAME_CONFIG: Record<string, { name: string; minBet: number; maxBet: number; maxWin: number }> = {
+  'fortune-royal': { name: 'Fortune Royal', minBet: 1, maxBet: 100000, maxWin: 5000000 },
+  'plinko': { name: 'Plinko', minBet: 1, maxBet: 100000, maxWin: 5000000 },
+  'lucky-99': { name: 'Lucky 99', minBet: 1, maxBet: 100000, maxWin: 5000000 },
+  'roulette': { name: 'Roulette', minBet: 1, maxBet: 100000, maxWin: 5000000 },
+};
+
+export const gameWalletService = {
+  async placeBet(userId: string, gameKey: string, betAmount: number, roundId: string) {
+    const cfg = GAME_CONFIG[gameKey];
+    if (!cfg) throw new AppError('Invalid game key', 400);
+
+    const amount = Math.floor(Number(betAmount));
+    if (!Number.isFinite(amount) || amount < cfg.minBet || amount > cfg.maxBet) {
+      throw new AppError(`Bet must be between ${cfg.minBet} and ${cfg.maxBet} diamonds`, 400);
+    }
+    if (!roundId || typeof roundId !== 'string' || roundId.length > 100) {
+      throw new AppError('Invalid roundId', 400);
+    }
+
+    const idempotencyKey = `game:${gameKey}:${userId}:${roundId}:bet`;
+    const existingTx = await Transaction.findOne({ idempotencyKey }).lean();
+    if (existingTx) {
+      const user = await User.findById(userId).select('diamonds').lean();
+      return { balance: Math.floor(user?.diamonds ?? 0), duplicate: true };
+    }
+
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: userId, diamonds: { $gte: amount } },
+      { $inc: { diamonds: -amount } },
+      { new: true, select: 'diamonds' }
+    ).lean();
+
+    if (!updatedUser) {
+      throw new AppError('Insufficient diamond balance', 400);
+    }
+
+    await Transaction.create({
+      userId,
+      type: 'game_bet',
+      amount,
+      currency: 'diamond',
+      sourceType: 'other',
+      status: 'completed',
+      description: `${cfg.name} bet (round ${roundId})`,
+      idempotencyKey,
+    });
+
+    return { balance: Math.floor(updatedUser.diamonds ?? 0), duplicate: false };
+  },
+
+  async settleRound(userId: string, gameKey: string, winAmount: number, roundId: string) {
+    const cfg = GAME_CONFIG[gameKey];
+    if (!cfg) throw new AppError('Invalid game key', 400);
+
+    const payout = Math.floor(Number(winAmount));
+    if (!Number.isFinite(payout) || payout < 0 || payout > cfg.maxWin) {
+      throw new AppError('Invalid win amount', 400);
+    }
+    if (!roundId || typeof roundId !== 'string' || roundId.length > 100) {
+      throw new AppError('Invalid roundId', 400);
+    }
+
+    const betKey = `game:${gameKey}:${userId}:${roundId}:bet`;
+    const betTx = await Transaction.findOne({ idempotencyKey: betKey }).lean();
+    if (!betTx) {
+      throw new AppError('No matching bet found for this round', 400);
+    }
+
+    const winKey = `game:${gameKey}:${userId}:${roundId}:win`;
+    const existingWin = await Transaction.findOne({ idempotencyKey: winKey }).lean();
+    if (existingWin) {
+      const user = await User.findById(userId).select('diamonds').lean();
+      return { balance: Math.floor(user?.diamonds ?? 0), winAmount: existingWin.amount, duplicate: true };
+    }
+
+    if (payout === 0) {
+      const user = await User.findById(userId).select('diamonds').lean();
+      return { balance: Math.floor(user?.diamonds ?? 0), winAmount: 0, duplicate: false };
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      { $inc: { diamonds: payout } },
+      { new: true, select: 'diamonds' }
+    ).lean();
+
+    if (!updatedUser) {
+      throw new AppError('User not found', 404);
+    }
+
+    await Transaction.create({
+      userId,
+      type: 'game_win',
+      amount: payout,
+      currency: 'diamond',
+      sourceType: 'other',
+      status: 'completed',
+      description: `${cfg.name} win (round ${roundId})`,
+      idempotencyKey: winKey,
+    });
+
+    return { balance: Math.floor(updatedUser.diamonds ?? 0), winAmount: payout, duplicate: false };
+  },
+};
