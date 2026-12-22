@@ -5,16 +5,16 @@ import { getIO } from '../socket';
 import { generateAgoraToken } from '../config/agora';
 
 export const pkService = {
-  /** Available PK type configs — aligned with PkTypeCard */
+  /** Available PK type configs Ã¢â‚¬â€ aligned with PkTypeCard */
   async getPkTypes() {
     return [
-      { type: 'friend', title: 'Friend PK', subtitle: 'Invite a friend to battle', emoji: '⚔️', isDefault: true },
-      { type: 'random', title: 'Random PK', subtitle: 'Quick match with a random host', emoji: '🎲' },
-      { type: 'team', title: 'Team PK', subtitle: '3 vs 3 Team Battle', emoji: '🛡️' },
+      { type: 'friend', title: 'Friend PK', subtitle: 'Invite a friend to battle', emoji: 'Ã¢Å¡â€Ã¯Â¸Â', isDefault: true },
+      { type: 'random', title: 'Random PK', subtitle: 'Quick match with a random host', emoji: 'Ã°Å¸Å½Â²' },
+      { type: 'team', title: 'Team PK', subtitle: '3 vs 3 Team Battle', emoji: 'Ã°Å¸â€ºÂ¡Ã¯Â¸Â' },
     ];
   },
 
-  /** PK Rank info — aligned with PkRank */
+  /** PK Rank info Ã¢â‚¬â€ aligned with PkRank */
   async getPkRank(userId?: string) {
     let rank = 1;
     let points = 5000;
@@ -461,6 +461,71 @@ export const pkService = {
     return { success: true, accepted: true, battle: startPayload };
   },
 
+  async updatePkWish(battleId: string, userId: string, wish: { name: string; icon?: string; targetCount: number } | null) {
+    const battle = await PkBattle.findById(battleId);
+    if (!battle) throw new AppError('PK battle not found', 404);
+    const isHost = [battle.teamA[0], battle.teamB[0]].some((id) => id?.toString() === userId);
+    if (!isHost) throw new AppError('Only PK hosts can update the wish', 403);
+    battle.wish = wish ? { ...wish, targetCount: Math.max(1, Math.floor(wish.targetCount)), receivedCount: 0, status: 'active' } : undefined;
+    await battle.save();
+    const payload = { battleId, wish: battle.wish || null, eventId: `${battleId}:wish:${Date.now()}` };
+    const io = getIO();
+    io.to(`stream:${battle.streamIdA}`).emit('pk:wish:update', payload);
+    io.to(`stream:${battle.streamIdB}`).emit('pk:wish:update', payload);
+    return payload;
+  },
+
+  async updatePkGuests(battleId: string, userId: string, coGuests: any[]) {
+    const battle = await PkBattle.findById(battleId);
+    if (!battle) throw new AppError('PK battle not found', 404);
+    const isHost = [battle.teamA[0], battle.teamB[0]].some((id) => id?.toString() === userId);
+    if (!isHost) throw new AppError('Only PK hosts can update guests', 403);
+    battle.coGuests = coGuests.slice(0, 3).map((guest) => ({ userId: guest.userId, nickname: String(guest.nickname || 'Guest'), avatar: guest.avatar || '', muted: Boolean(guest.muted) })) as any;
+    await battle.save();
+    const payload = { battleId, coGuests: battle.coGuests, eventId: `${battleId}:guest:${Date.now()}` };
+    const io = getIO();
+    io.to(`stream:${battle.streamIdA}`).emit('pk:guest:update', payload);
+    io.to(`stream:${battle.streamIdB}`).emit('pk:guest:update', payload);
+    return payload;
+  },
+
+  async claimPkReward(battleId: string, userId: string) {
+    const battle = await PkBattle.findById(battleId);
+    if (!battle) throw new AppError('PK battle not found', 404);
+    if (!battle.rewardEndsAt || battle.rewardEndsAt.getTime() < Date.now()) throw new AppError('PK reward expired', 400);
+    if ((battle.rewardClaimedBy || []).some((id) => id.toString() === userId)) throw new AppError('Reward already claimed', 409);
+    battle.rewardClaimedBy = [...(battle.rewardClaimedBy || []), userId as any];
+    await battle.save();
+    const payload = { battleId, claimedBy: userId, eventId: `${battleId}:reward:${userId}` };
+    const io = getIO();
+    io.to(`stream:${battle.streamIdA}`).emit('pk:reward:claimed', payload);
+    io.to(`stream:${battle.streamIdB}`).emit('pk:reward:claimed', payload);
+    return payload;
+  },
+  /** Return the authoritative live battle snapshot for reconnects and late joins. */
+  async getLivePkSnapshot(battleId: string) {
+    const battle = await PkBattle.findById(battleId).lean();
+    if (!battle) throw new AppError('PK battle not found', 404);
+    return {
+      battleId: battle._id.toString(),
+      streamIdA: battle.streamIdA?.toString() || '',
+      streamIdB: battle.streamIdB?.toString() || '',
+      status: battle.status,
+      durationSeconds: battle.durationSeconds || 180,
+      startedAt: battle.startedAt,
+      endsAt: battle.endsAt,
+      scoreA: Math.max(0, battle.scoreA || 0),
+      scoreB: Math.max(0, battle.scoreB || 0),
+      winnerSide: battle.winnerSide || null,
+      forfeitedBy: battle.forfeitedBy?.toString() || null,
+      bonusPoints: battle.bonusPoints || 0,
+      wish: battle.wish || null,
+      topGifters: battle.topGifters || [],
+      coGuests: battle.coGuests || [],
+      rewardEndsAt: battle.rewardEndsAt || null,
+      rewardClaimedBy: battle.rewardClaimedBy || [],
+    };
+  },
   /** Add score when a gift is sent during active live PK */
   async addLivePkScore({
     battleId,
@@ -502,7 +567,7 @@ export const pkService = {
         senderName: senderName || 'Audience',
         senderAvatar: senderAvatar || '',
         giftName: giftName || 'Gift',
-        giftIcon: giftIcon || '🎁',
+        giftIcon: giftIcon || 'Ã°Å¸Å½Â',
         points: amount,
         targetSide,
       },

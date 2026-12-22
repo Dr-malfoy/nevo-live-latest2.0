@@ -1,0 +1,41 @@
+{
+  "portalTitle": "NEXUS // 3D ARCADE",
+  "adminPasscode": "admin123",
+  "tokenSecret": "d28b2655d81e6b6b25053847f871dc120bdab068d09e871e8f9688863fcf55ba",
+  "games": [
+    {
+      "id": "game_plinko_builtin",
+      "slug": "plinko-arcade",
+      "title": "Plinko Arcade",
+      "subtitle": "Diamond Edition",
+      "description": "High-speed physics peg-board arcade game with 12/14/16 row modes, risk levels, procedural audio, and Diamond Bridge SDK.",
+      "category": "Arcade",
+      "icon": "💎",
+      "accentColor": "#00e5ff",
+      "thumbnailUrl": null,
+      "builtin": true,
+      "entryFile": "index.html",
+      "featured": true,
+      "active": true,
+      "plays": 1,
+      "createdAt": "2026-12-02T11:37:51.805Z"
+    }
+  ],
+  "apiKeys": [
+    {
+      "id": "key_demo_default",
+      "name": "Demo Partner Key",
+      "key": "pk_demo_nexus_arcade_2026",
+      "allowedDomains": [
+        "*"
+      ],
+      "allowedGames": [
+        "*"
+      ],
+      "active": true,
+      "usageCount": 0,
+      "lastUsedAt": null,
+      "createdAt": "2026-12-02T11:37:51.806Z"
+    }
+  ]
+}

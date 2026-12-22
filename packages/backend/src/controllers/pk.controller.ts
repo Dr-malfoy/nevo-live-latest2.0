@@ -108,6 +108,20 @@ export const pkController = {
     } catch (error) { next(error); }
   },
 
+  async updatePkWish(req: Request, res: Response, next: NextFunction) {
+    try { sendSuccess(res, await pkService.updatePkWish(req.params.battleId, req.user!.userId, req.body.wish || null)); } catch (error) { next(error); }
+  },
+  async updatePkGuests(req: Request, res: Response, next: NextFunction) {
+    try { sendSuccess(res, await pkService.updatePkGuests(req.params.battleId, req.user!.userId, Array.isArray(req.body.coGuests) ? req.body.coGuests : [])); } catch (error) { next(error); }
+  },
+  async claimPkReward(req: Request, res: Response, next: NextFunction) {
+    try { sendSuccess(res, await pkService.claimPkReward(req.params.battleId, req.user!.userId)); } catch (error) { next(error); }
+  },
+  async getLivePkSnapshot(req: Request, res: Response, next: NextFunction) {
+    try {
+      sendSuccess(res, await pkService.getLivePkSnapshot(req.params.battleId));
+    } catch (error) { next(error); }
+  },
   async addLivePkScore(req: Request, res: Response, next: NextFunction) {
     try {
       const { battleId, targetSide, amount, senderName, senderAvatar, giftName, giftIcon } = req.body;

@@ -187,11 +187,11 @@ export function createRouletteApp(customConfig = {}) {
 
     onStateChange(state, meta) {
       customConfig.onStateChange?.(state, meta);
-      if (meta && meta.type === 'RESULT' && state.lastWin > 0 && window._rouletteLastBetRoundId) {
+      if (state.phase === 'RESULT' && state.lastResult && state.lastResult.totalWin > 0 && window._rouletteLastBetRoundId) {
         const rid = window._rouletteLastBetRoundId;
         window._rouletteLastBetRoundId = null;
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'GAME_SETTLE', roundId: rid, winAmount: Math.floor(state.lastWin) }, '*');
+          window.parent.postMessage({ type: 'GAME_SETTLE', roundId: rid, winAmount: Math.floor(state.lastResult.totalWin) }, '*');
         }
       }
 
@@ -411,6 +411,20 @@ export function createRouletteApp(customConfig = {}) {
   };
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if ((data.type === 'WALLET_INIT' || data.type === 'WALLET_UPDATE' || data.type === 'GAME_BET_RESULT' || data.type === 'GAME_SETTLE_RESULT') && typeof data.balance === 'number') {
+      const bal = Math.max(0, Math.floor(data.balance));
+      if (game.state) game.state.balance = bal;
+      if ('balance' in game) game.balance = bal;
+      if (els.balanceValue) els.balanceValue.textContent = formatCompact(bal);
+    }
+  });
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'GAME_READY' }, '*');
+  }
 
   game.start();
   return game;

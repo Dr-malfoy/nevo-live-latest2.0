@@ -66,6 +66,14 @@ const BUILT_IN_GAMES: GameItem[] = [
     badge: 'CLASSIC 🎡',
     color: 'linear-gradient(135deg, #834d9b 0%, #d04ed6 100%)',
   },
+  {
+    key: 'ace-master',
+    name: 'Ace Master',
+    currency: 'diamond',
+    launchUrl: '/game/ace-master',
+    badge: 'NEW 🃏',
+    color: 'linear-gradient(135deg, #f59e0b 0%, #b45309 100%)',
+  },
 ];
 
 const QUICK_ACTIONS = [

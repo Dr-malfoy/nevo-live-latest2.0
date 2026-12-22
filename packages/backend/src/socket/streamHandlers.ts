@@ -1376,6 +1376,52 @@ export const registerStreamHandlers = (socket: Socket): void => {
     }
   });
 
+  socket.on('pk:wish:update', (data: any) => {
+    if (!data?.battleId) return;
+    getIO().to(`pk:${data.battleId}`).emit('pk:wish:update', {
+      battleId: data.battleId,
+      wish: data.wish || null,
+      eventId: `${data.battleId}:wish:${Date.now()}`,
+    });
+  });
+
+  socket.on('pk:seat:update', (data: any) => {
+    if (!data?.battleId) return;
+    getIO().to(`pk:${data.battleId}`).emit('pk:seat:update', {
+      battleId: data.battleId,
+      topGifters: Array.isArray(data.topGifters) ? data.topGifters.slice(0, 3) : [],
+      coGuests: Array.isArray(data.coGuests) ? data.coGuests.slice(0, 3) : [],
+      eventId: `${data.battleId}:seat:${Date.now()}`,
+    });
+  });
+
+  socket.on('pk:guest:update', (data: any) => {
+    if (!data?.battleId) return;
+    getIO().to(`pk:${data.battleId}`).emit('pk:guest:update', {
+      battleId: data.battleId,
+      coGuests: Array.isArray(data.coGuests) ? data.coGuests.slice(0, 3) : [],
+      eventId: `${data.battleId}:guest:${Date.now()}`,
+    });
+  });
+
+  socket.on('pk:reward:claimed', (data: any) => {
+    if (!data?.battleId || !data?.claimedBy) return;
+    getIO().to(`pk:${data.battleId}`).emit('pk:reward:claimed', {
+      battleId: data.battleId,
+      claimedBy: data.claimedBy,
+      eventId: `${data.battleId}:reward:${data.claimedBy}`,
+    });
+  });
+  socket.on('pk:opponentAudioMute', (data: { battleId?: string; roomId?: string; muted?: boolean }) => {
+    const roomId = typeof data?.roomId === 'string' ? data.roomId.trim() : '';
+    if (!roomId) return;
+    getIO().to(`stream:${roomId}`).emit('pk:opponentAudioMute', {
+      battleId: data?.battleId,
+      roomId,
+      muted: Boolean(data?.muted),
+    });
+  });
+
   // PK-only subscriber token renewal for long PK battles (backward-compatible optional event)
   socket.on('pk:live:renew-token', async (data: any, ack?: (res: any) => void) => {
     try {

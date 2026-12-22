@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plinko App Integration Test & Demo</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f0c20;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    h1 {
+      margin-bottom: 6px;
+      color: #00e5ff;
+      font-size: 24px;
+    }
+    p {
+      color: #94a3b8;
+      font-size: 14px;
+      margin-top: 0;
+      margin-bottom: 20px;
+      text-align: center;
+    }
+    .demo-layout {
+      display: flex;
+      gap: 24px;
+      width: 100%;
+      max-width: 1050px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .phone-frame {
+      width: 380px;
+      height: 740px;
+      border: 8px solid #2d2657;
+      border-radius: 36px;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.8), 0 0 20px rgba(0, 229, 255, 0.2);
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
+    .control-panel {
+      flex: 1;
+      min-width: 340px;
+      max-width: 520px;
+      background: #1a1638;
+      border: 1px solid #3c3275;
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .section-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffea79;
+      border-bottom: 1px solid #362d66;
+      padding-bottom: 8px;
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    button.test-btn {
+      background: linear-gradient(180deg, #382c75 0%, #20174a 100%);
+      border: 1px solid #5d4daf;
+      color: #ffffff;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    button.test-btn:hover {
+      border-color: #00e5ff;
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.4);
+    }
+    .log-box {
+      background: #0c0a1a;
+      border: 1px solid #261f4c;
+      border-radius: 8px;
+      padding: 10px;
+      height: 250px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 11.5px;
+      color: #38bdf8;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log-entry {
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      padding-bottom: 3px;
+    }
+    .log-time {
+      color: #64748b;
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Plinko App Integration Test & Bridge Monitor</h1>
+  <p>Test bidirectional communication with your mobile app (Flutter, React Native, Android, iOS, or Web iframe).</p>
+
+  <div class="demo-layout">
+    
+    <!-- Simulated Mobile Device Frame -->
+    <div class="phone-frame">
+      <iframe id="plinko-frame" src="index.html"></iframe>
+    </div>
+
+    <!-- Host App Controller & Event Log -->
+    <div class="control-panel">
+      <div class="section-title">Host App Controls (Send to Game)</div>
+      <div class="btn-grid">
+        <button class="test-btn" onclick="sendToGame('SET_DIAMONDS', { amount: 50000000 })">💎 Set 50M Diamonds</button>
+        <button class="test-btn" onclick="sendToGame('SET_DIAMONDS', { amount: 50000 })">💎 Set 50K Diamonds</button>
+        <button class="test-btn" onclick="sendToGame('ADD_DIAMONDS', { amount: 1000000 })">➕ Add 1M Diamonds</button>
+        <button class="test-btn" onclick="sendToGame('TRIGGER_DROP')">🔴 Trigger Ball Drop</button>
+        <button class="test-btn" onclick="sendToGame('MUTE_AUDIO')">🔇 Mute Audio</button>
+        <button class="test-btn" onclick="sendToGame('UNMUTE_AUDIO')">🔊 Unmute Audio</button>
+      </div>
+
+      <div class="section-title">Live Host Event Stream (Received from Game)</div>
+      <div class="log-box" id="event-log">
+        <div class="log-entry"><span class="log-time">[System]</span> Bridge ready. Waiting for events...</div>
+      </div>
+      <button class="test-btn" style="align-self: flex-start;" onclick="document.getElementById('event-log').innerHTML = ''">Clear Logs</button>
+    </div>
+
+  </div>
+
+  <script>
+    const iframe = document.getElementById('plinko-frame');
+    const logEl = document.getElementById('event-log');
+
+    function logEvent(action, data) {
+      const now = new Date().toLocaleTimeString();
+      const entry = document.createElement('div');
+      entry.className = 'log-entry';
+      entry.innerHTML = `<span class="log-time">[${now}]</span> <strong>${action}:</strong> ${JSON.stringify(data)}`;
+      logEl.appendChild(entry);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function sendToGame(action, payload = {}) {
+      iframe.contentWindow.postMessage({
+        action: action,
+        ...payload
+      }, '*');
+      logEvent('SENT_TO_GAME', { action, ...payload });
+    }
+
+    // Listen to messages emitted by Plinko game SDK
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (msg && msg.source === 'PLINKO_GAME') {
+        logEvent(msg.action, msg.data);
+
+        // Simulated Host App Responses
+        if (msg.action === 'OPEN_DEPOSIT') {
+          alert('Host App: Opening Native Diamond Store / Recharge Sheet!');
+        } else if (msg.action === 'EXIT_GAME') {
+          alert('Host App: Exit Button Tapped. Closing WebView or navigating back!');
+        }
+      }
+    });
+  </script>
+
+</body>
+</html>

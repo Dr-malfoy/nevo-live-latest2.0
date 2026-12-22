@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   PiFlameFill as Flame,
@@ -29,6 +29,7 @@ import {
   PiTrendUpBold as TrendUp,
   PiArrowsOutBold as MaximizeIcon,
   PiPhonePlusFill as PhonePlus,
+  PiPlusBold as PlusIcon,
 } from 'react-icons/pi';
 import AgoraRTC from 'agora-rtc-sdk-ng';
 import { getMediaUrl } from '../../lib/media';
@@ -36,8 +37,18 @@ import { MicRequestBanner } from './MicRequestBanner';
 import { GiftPopupStack } from '../room-overlay/GiftPopupStack';
 import { RoomChatPanel } from '../room-overlay/RoomChatPanel';
 import { WomenHostMissionWidget } from '../room-overlay/WomenHostMissionWidget';
+import { MakeAWishModal } from '../room-overlay/MakeAWishModal';
+import { roomOverlayApi, type RoomWishState } from '../../api/roomOverlay.api';
 import { useUIStore, useBeautyStore } from '../../stores';
 import type { LiveHost, RoomMessage } from './types';
+import { selectPkPerspective, type PkPerspective } from './pk/perspective';
+import { PKTopBar } from './pk/PKTopBar';
+import { PKScoreBar } from './pk/PKScoreBar';
+import { PKSupporters } from './pk/PKSupporters';
+import { PKEventCard } from './pk/PKEventCard';
+import { PKBottomBar } from './pk/PKBottomBar';
+import { PKCoGuestPanel } from './pk/PKCoGuestPanel';
+import { pkApi } from '../../api/pk.api';
 
 const AGORA_APP_ID = import.meta.env.VITE_AGORA_APP_ID || '920b9d6ba006455f84f6a7106ea67a98';
 // 1x1 transparent GIF prevents Android WebView from ever showing its default grey "video pause" / play placeholder icon
@@ -118,7 +129,7 @@ function createLiveCanvasStream(title: string): MediaStream {
     // Live Status
     ctx.font = 'bold 22px sans-serif';
     ctx.fillStyle = '#f43f5e';
-    ctx.fillText('🔴 LIVE IN BATTLE', 360, 800);
+    ctx.fillText('ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ‚Â´ LIVE IN BATTLE', 360, 800);
 
     animId = requestAnimationFrame(draw);
   };
@@ -134,7 +145,7 @@ function createLiveCanvasStream(title: string): MediaStream {
 
 /** Renders gift icon as image when URL/path is provided, or as emoji/icon */
 function renderGiftIcon(iconStr?: string) {
-  if (!iconStr) return <span className="text-sm shrink-0">🎁</span>;
+  if (!iconStr) return <span className="text-sm shrink-0">ÃƒÂ°Ã…Â¸Ã…Â½Ã‚Â</span>;
   const isImage =
     iconStr.startsWith('http://') ||
     iconStr.startsWith('https://') ||
@@ -156,7 +167,7 @@ function renderGiftIcon(iconStr?: string) {
             e.currentTarget.style.display = 'none';
             const fallback = document.createElement('span');
             fallback.className = 'text-sm shrink-0';
-            fallback.textContent = '🎁';
+            fallback.textContent = 'ÃƒÂ°Ã…Â¸Ã…Â½Ã‚Â';
             parent.appendChild(fallback);
           }
         }}
@@ -262,6 +273,14 @@ export interface PKBattleViewProps {
   agoraChannelB?: string;
   agoraTokenB?: string;
   pkBattle?: any;
+  wish?: { name?: string; targetCount?: number; receivedCount?: number; icon?: string } | null;
+  topGifters?: Array<{ userId: string; nickname: string; avatar?: string; amount?: number }>;
+  coGuests?: Array<{ userId: string; nickname: string; avatar?: string; muted?: boolean }>;
+  viewers?: Array<{ userId: string; nickname: string; avatar?: string }>;
+  onUserClick?: (user: { _id: string; nickname: string; avatar?: string }) => void;
+  onOpenViewers?: () => void;
+  roomUid?: string | number;
+
 }
 
 export const PKBattleView: React.FC<PKBattleViewProps> = ({
@@ -323,6 +342,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   onOpenGift,
   onShare,
   onOpenInviteCall,
+  wish: initialWish = null,
+  topGifters: initialTopGifters = [],
+  coGuests: initialCoGuests = [],
+  viewers = [],
+  onUserClick,
+  onOpenViewers,
+  roomUid,
 }) => {
   // Resilient target end time calculated from endsAt timestamp or initial duration
   const targetEndTimeRef = useRef<number>(
@@ -336,6 +362,68 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const [autoCloseCountdown, setAutoCloseCountdown] = useState<number | null>(null);
 
   const [textInput, setTextInput] = useState('');
+  const [showChatInput, setShowChatInput] = useState(false);
+  const [liveWish, setLiveWish] = useState(initialWish);
+  const [liveTopGifters, setLiveTopGifters] = useState(initialTopGifters);
+  const [liveCoGuests, setLiveCoGuests] = useState(initialCoGuests);
+  const [rewardClaimed, setRewardClaimed] = useState(false);
+  const claimReward = async () => {
+    try {
+      await pkApi.claimReward(battleId);
+      setRewardClaimed(true);
+    } catch (error) {
+      showToast((error as any)?.response?.data?.message || 'Reward is unavailable', 'error');
+    }
+  };
+  const [rewardSeconds, setRewardSeconds] = useState(Number((pkBattle as any)?.rewardEndsAt ? Math.max(0, (new Date((pkBattle as any).rewardEndsAt).getTime() - Date.now()) / 1000) : 600));
+  const processedEventIdsRef = useRef<Set<string>>(new Set());
+  const acceptPkEvent = (data: any) => {
+    const eventId = data?.eventId || data?.id;
+    if (!eventId) return true;
+    if (processedEventIdsRef.current.has(String(eventId))) return false;
+    processedEventIdsRef.current.add(String(eventId));
+    if (processedEventIdsRef.current.size > 200) {
+      const first = processedEventIdsRef.current.values().next().value;
+      if (first) processedEventIdsRef.current.delete(first);
+    }
+    return true;
+  };
+  useEffect(() => {
+    if (!socket) return;
+    const onWish = (data: any) => {
+      if (data?.battleId && data.battleId !== battleId) return;
+      setLiveWish(data?.wish ?? null);
+    };
+    const onSeats = (data: any) => {
+      if (data?.battleId && data.battleId !== battleId) return;
+      if (Array.isArray(data?.topGifters)) setLiveTopGifters(data.topGifters);
+      if (Array.isArray(data?.coGuests)) setLiveCoGuests(data.coGuests);
+    };
+    const onGuest = (data: any) => {
+      if (data?.battleId && data.battleId !== battleId) return;
+      if (Array.isArray(data?.coGuests)) setLiveCoGuests(data.coGuests);
+    };
+    const onReward = (data: any) => {
+      if (data?.battleId && data.battleId !== battleId) return;
+      if (data?.claimedBy && currentUserId && String(data.claimedBy) === String(currentUserId)) setRewardClaimed(true);
+    };
+    socket.on('pk:wish:update', onWish);
+    socket.on('pk:seat:update', onSeats);
+    socket.on('pk:guest:update', onGuest);
+    socket.on('pk:reward:claimed', onReward);
+    return () => {
+      socket.off('pk:wish:update', onWish);
+      socket.off('pk:seat:update', onSeats);
+      socket.off('pk:guest:update', onGuest);
+      socket.off('pk:reward:claimed', onReward);
+    };
+  }, [socket, battleId, currentUserId]);
+
+  useEffect(() => {
+    if (rewardSeconds <= 0) return;
+    const timer = setInterval(() => setRewardSeconds((value) => Math.max(0, value - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [rewardSeconds]);
   const hasActiveBeauty = useBeautyStore(
     (s) => s.smoothness > 0.001 || s.whitening > 0.001 || s.activeSticker !== 'none'
   );
@@ -361,8 +449,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     : currentStreamIdStr && streamIdAStr
     ? currentStreamIdStr === streamIdAStr
     : true;
-  const mySide = isSideA ? 'left' : 'right';
-  const opponentSide = isSideA ? 'right' : 'left';
+  const perspective: PkPerspective = isSideA ? 'host1' : 'host2';
+  const perspectiveView = useMemo(
+    () => selectPkPerspective({ host1: leftHost, host2: rightHost, perspective }),
+    [leftHost, rightHost, perspective]
+  );
+  const mySide = perspectiveView.ownSide;
+  const opponentSide = perspectiveView.opponentSide;
   const opponentStreamId = isSideA ? streamIdBStr : streamIdAStr;
   const opponentHostId = isSideA ? hostBId : hostAId;
 
@@ -502,6 +595,26 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     onQuitPKRef.current = onQuitPK;
   });
 
+  useEffect(() => {
+    if (!socket || !battleId) return;
+    const hydrate = async () => {
+      try {
+        const snapshot = await pkApi.getLivePkSnapshot(battleId);
+        if (!snapshot) return;
+        if (typeof snapshot.scoreA === 'number') setLiveScoreA((prev) => Math.max(prev, snapshot.scoreA));
+        if (typeof snapshot.scoreB === 'number') setLiveScoreB((prev) => Math.max(prev, snapshot.scoreB));
+        if (snapshot.endsAt) targetEndTimeRef.current = new Date(snapshot.endsAt).getTime();
+        if (snapshot.status === 'ended') setIsFinished(true);
+        if (snapshot.winnerSide) setServerWinnerSide(snapshot.winnerSide);
+      } catch (error) {
+        console.warn('[PK] snapshot hydration failed:', error);
+      }
+    };
+    hydrate();
+    const onReconnect = () => hydrate();
+    socket.on('connect', onReconnect);
+    return () => socket.off('connect', onReconnect);
+  }, [socket, battleId]);
   // Score computation: monotonically accumulating scores that ONLY INCREASE, never decrease!
   const [liveScoreA, setLiveScoreA] = useState<number>(() => Math.max(0, Number(leftHost.score) || 0));
   const [liveScoreB, setLiveScoreB] = useState<number>(() => Math.max(0, Number(rightHost.score) || 0));
@@ -519,6 +632,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   useEffect(() => {
     if (!socket) return;
     const onPkLiveScore = (data: any) => {
+      if (!acceptPkEvent(data)) return;
       if (data.battleId && battleId && data.battleId !== battleId) return;
       if (typeof data.scoreA === 'number') {
         setLiveScoreA((prev) => Math.max(prev, data.scoreA));
@@ -565,6 +679,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   useEffect(() => {
     if (!socket) return;
     const onPkEnd = (data: any) => {
+      if (!acceptPkEvent(data)) return;
       if (data.battleId && battleId && data.battleId !== battleId) return;
       setIsFinished(true);
       if (typeof data.scoreA === 'number') {
@@ -592,6 +707,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     };
   }, [socket, battleId]);
 
+  const ownHost = perspectiveView.own;
+  const opponentHost = perspectiveView.opponent;
+  const ownScore = isSideA ? liveScoreA : liveScoreB;
+  const opponentScore = isSideA ? liveScoreB : liveScoreA;
   const leftScore = liveScoreA;
   const rightScore = liveScoreB;
   const totalScore = leftScore + rightScore;
@@ -722,6 +841,33 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   };
 
   const showToast = useUIStore((s) => s.showToast);
+  const [rewardSecondsLeft, setRewardSecondsLeft] = useState<number>(600);
+  const [rewardClaiming, setRewardClaiming] = useState(false);
+
+  useEffect(() => {
+    if (rewardClaimed) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setRewardSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [rewardClaimed]);
+
+  const handleClaimReward = async () => {
+    if (rewardClaimed || rewardClaiming || !battleId) return;
+    setRewardClaiming(true);
+    try {
+      const res = await pkApi.claimReward(battleId);
+      const reward = res?.reward ?? res?.coins ?? 0;
+      setRewardClaimed(true);
+      showToast(`Claimed ${reward} coins watch reward!`, 'success');
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Reward not ready yet', 'info');
+    } finally {
+      setRewardClaiming(false);
+    }
+  };
   const [hasGivenPkLove, setHasGivenPkLove] = useState(false);
   const syntheticStreamRef = useRef<MediaStream | null>(null);
 
@@ -758,22 +904,95 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     isOpponentMutedRef.current = false;
   }, [battleId]);
 
+  const [showWishModal, setShowWishModal] = useState(false);
+  const [overlayRoomLevel, setOverlayRoomLevel] = useState<{ level: number; progressPercent: number }>({
+    level: (ownHost as any)?.liveLevel || ownHost.level || 1,
+    progressPercent: 0,
+  });
+  const [overlayWish, setOverlayWish] = useState<RoomWishState | null>(null);
+
+  useEffect(() => {
+    const rid = currentStreamId || (isSideA ? streamIdA : streamIdB);
+    if (!rid) return;
+    let cancelled = false;
+    roomOverlayApi
+      .getState('live', rid)
+      .then((res) => {
+        if (cancelled) return;
+        const d = res.data?.data;
+        if (d?.roomLevel) {
+          setOverlayRoomLevel({
+            level: Number(d.roomLevel.level) || 1,
+            progressPercent: Number(d.roomLevel.progressPercent) || 0,
+          });
+        }
+        if (d && 'wish' in d) {
+          setOverlayWish(d.wish ?? null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStreamId, isSideA, streamIdA, streamIdB]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onLevel = (payload: any) => {
+      if (!payload) return;
+      setOverlayRoomLevel({
+        level: Number(payload.level) || 1,
+        progressPercent: Number(payload.progressPercent) || 0,
+      });
+    };
+    const onWish = (payload: RoomWishState | null) => {
+      setOverlayWish(payload ?? null);
+    };
+    socket.on('room:level-update', onLevel);
+    socket.on('room:wish-update', onWish);
+    return () => {
+      socket.off('room:level-update', onLevel);
+      socket.off('room:wish-update', onWish);
+    };
+  }, [socket]);
+
   const handleToggleOpponentMute = (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsOpponentMuted((prev) => {
       const next = !prev;
       isOpponentMutedRef.current = next;
       applyOpponentMuteRef.current?.(next);
+      socket?.emit('pk:opponentAudioMute', {
+        battleId,
+        roomId: currentStreamId || (isSideA ? streamIdA : streamIdB),
+        muted: next,
+      });
       showToast(next ? 'Opponent speaker muted' : 'Opponent speaker unmuted', 'info');
       return next;
     });
   };
 
+  useEffect(() => {
+    if (!socket) return;
+    const myRoomId = String(currentStreamId || (isSideA ? streamIdA : streamIdB) || '');
+    const onOppMute = (data: { roomId?: string; muted?: boolean }) => {
+      if (data?.roomId && myRoomId && String(data.roomId) !== myRoomId) return;
+      const muted = Boolean(data?.muted);
+      setIsOpponentMuted(muted);
+      isOpponentMutedRef.current = muted;
+      applyOpponentMuteRef.current?.(muted);
+    };
+    socket.on('pk:opponentAudioMute', onOppMute);
+    return () => {
+      socket.off('pk:opponentAudioMute', onOppMute);
+    };
+  }, [socket, currentStreamId, isSideA, streamIdA, streamIdB]);
+
   const handleHeartClick = () => {
     onLike?.();
 
     if (hasGivenPkLove) {
-      showToast('You already sent your Love points for this battle! (1 per battle) ❤️', 'info');
+      showToast('You already sent your Love points for this battle! (1 per battle) ÃƒÂ¢Ã‚ÂÃ‚Â¤ÃƒÂ¯Ã‚Â¸Ã‚Â', 'info');
       return;
     }
 
@@ -789,7 +1008,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         streamId: targetStream,
       });
     }
-    showToast(`+100 PK Points sent to ${targetNickname}! ❤️`, 'success');
+    showToast(`+100 PK Points sent to ${targetNickname}! ÃƒÂ¢Ã‚ÂÃ‚Â¤ÃƒÂ¯Ã‚Â¸Ã‚Â`, 'success');
   };
 
   const handleHostQuitClick = () => {
@@ -873,7 +1092,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         const src = v.srcObject as MediaStream | null;
         const vTrack = src?.getVideoTracks?.()[0];
         if (vTrack && vTrack.readyState !== 'live') return;
-        console.warn('[PK-DEBUG] unexpected <video> pause detected — auto-resuming:', {
+        console.warn('[PK-DEBUG] unexpected <video> pause detected ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â auto-resuming:', {
           ts: Date.now(),
           containerId: container.id,
           kind,
@@ -1201,7 +1420,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       if (isCancelled || agoraSubClient !== client || fallbackStarted) return;
       const uidStr = String(user.uid);
       const numUid = Number(user.uid);
-      // Co-speaker guests join with UIDs 2,000,000..9,999,999 — isolate them strictly to their own host's room
+      // Co-speaker guests join with UIDs 2,000,000..9,999,999 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â isolate them strictly to their own host's room
       // so the opposite side of the PK battle never hears opponent co-speakers.
       if (Number.isFinite(numUid) && numUid >= 2000000 && numUid < 10000000) {
         console.log('[PK-DEBUG] Skipping opponent guest co-speaker (isolated to opponent room):', { uid: uidStr, mediaType });
@@ -1761,7 +1980,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           g.targetSide === 'B';
         const item: PKRecentGift = {
           id: g.id || g._id || Math.random().toString(),
-          icon: g.icon || g.giftIcon || '🎁',
+          icon: g.icon || g.giftIcon || 'ÃƒÂ°Ã…Â¸Ã…Â½Ã‚Â',
           name: g.name || g.giftName || 'Gift',
           points: g.points || g.amount || 10,
           count: g.count || 1,
@@ -1783,7 +2002,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           (m as any).receiverId === rightHost.userId || (m as any).targetSide === 'B';
         const item: PKRecentGift = {
           id: `${m.userId}-${m.gift._id || m.gift.name}-${pts}`,
-          icon: m.gift.icon || m.gift.animation || '🎁',
+          icon: m.gift.icon || m.gift.animation || 'ÃƒÂ°Ã…Â¸Ã…Â½Ã‚Â',
           name: m.gift.name || 'Gift',
           points: pts,
           count: m.count || 1,
@@ -1814,6 +2033,107 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     };
   }, [recentGifts, messages, rightHost.userId]);
 
+  // Merge liveTopGifters + gift messages + recentGifts so top 3 seats update in realtime (deduplicated)
+  const { ownTopSupporters, oppTopSupporters } = useMemo(() => {
+    const ownList: Array<{ userId: string; nickname: string; avatar?: string; amount: number }> = [];
+    const oppList: Array<{ userId: string; nickname: string; avatar?: string; amount: number }> = [];
+
+    const addEntry = (
+      list: Array<{ userId: string; nickname: string; avatar?: string; amount: number }>,
+      userId: string,
+      nickname: string,
+      avatar: string | undefined,
+      amount: number
+    ) => {
+      const cleanName = (nickname || '').trim();
+      if (!cleanName) return;
+      const cleanUid = userId && userId !== 'undefined' && userId !== 'null' ? String(userId) : '';
+      const existing = list.find(
+        (item) =>
+          (cleanUid && item.userId === cleanUid) ||
+          item.nickname.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (existing) {
+        existing.amount = Math.max(existing.amount, amount);
+        if (!existing.avatar && avatar) existing.avatar = avatar;
+      } else {
+        list.push({ userId: cleanUid || cleanName, nickname: cleanName, avatar, amount });
+      }
+    };
+
+    liveTopGifters.forEach((g: any, idx: number) => {
+      const targetList = idx < 3 ? ownList : oppList;
+      addEntry(targetList, String(g.userId || ''), g.nickname || 'Supporter', g.avatar, Number(g.amount) || 1);
+    });
+
+    if (Array.isArray(messages)) {
+      for (const m of messages) {
+        if (!m.isGift || !m.gift) continue;
+        const pts = (m.gift.diamondPrice || m.gift.coinPrice || 10) * (m.count || 1);
+        const receiverId = (m as any).receiverId ? String((m as any).receiverId) : '';
+        const isOpp =
+          (opponentHost.userId && receiverId === String(opponentHost.userId)) ||
+          (isSideA ? (m as any).targetSide === 'B' : (m as any).targetSide === 'A');
+        addEntry(isOpp ? oppList : ownList, String(m.userId || ''), m.nickname || 'Viewer', m.avatar, pts);
+      }
+    }
+
+    if (Array.isArray(recentGifts)) {
+      for (const g of recentGifts) {
+        if (!g) continue;
+        const pts = Number(g.points || g.amount || 10) * Number(g.count || 1);
+        const isRightA = g.hostSide === 'right' || g.hostSide === 'B' || g.targetSide === 'right' || g.targetSide === 'B';
+        const isOpp = isSideA ? isRightA : !isRightA;
+        addEntry(isOpp ? oppList : ownList, String((g as any).senderId || ''), g.senderName || 'Supporter', g.senderAvatar, pts);
+      }
+    }
+
+    return {
+      ownTopSupporters: ownList.sort((a, b) => b.amount - a.amount).slice(0, 3),
+      oppTopSupporters: oppList.sort((a, b) => b.amount - a.amount).slice(0, 3),
+    };
+  }, [liveTopGifters, messages, recentGifts, opponentHost.userId, isSideA]);
+
+  const nonHostViewers = useMemo(
+    () =>
+      (viewers || []).filter(
+        (v) =>
+          String(v.userId) !== String(ownHost.userId) &&
+          String(v.userId) !== String(opponentHost.userId)
+      ),
+    [viewers, ownHost.userId, opponentHost.userId]
+  );
+
+  // Own host's active call/mic guests (never opponent's)
+  const ownRoomCoGuests = useMemo(() => {
+    const map = new Map<string, { userId: string; nickname: string; avatar?: string; muted?: boolean; giftCount?: number }>();
+    for (const s of speakers || []) {
+      const uid = String(s.userId || '');
+      if (!uid || uid === String(ownHost.userId) || uid === String(opponentHost.userId)) continue;
+      map.set(uid, {
+        userId: uid,
+        nickname: s.nickname || 'Guest',
+        avatar: s.avatar,
+        muted: Boolean((s as any).isMuted),
+        giftCount: 0,
+      });
+    }
+    for (const g of liveCoGuests || []) {
+      const uid = String(g.userId || '');
+      if (!uid || uid === String(ownHost.userId) || uid === String(opponentHost.userId)) continue;
+      if (!map.has(uid)) {
+        map.set(uid, {
+          userId: uid,
+          nickname: g.nickname || 'Guest',
+          avatar: g.avatar,
+          muted: Boolean(g.muted),
+          giftCount: (g as any).giftCount || 0,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [speakers, liveCoGuests, ownHost.userId, opponentHost.userId]);
+
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!textInput.trim()) return;
@@ -1826,9 +2146,52 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       className={
         isMiniOrPip
           ? 'absolute inset-0 z-30 flex flex-col bg-[#080511] text-white overflow-hidden select-none rounded-2xl'
-          : 'absolute inset-0 z-30 flex flex-col bg-[#080511] text-white overflow-hidden select-none'
+          : 'absolute inset-0 z-30 flex flex-col bg-[linear-gradient(180deg,#2a1659_0%,#1e1145_55%,#12082b_100%)] text-white overflow-hidden select-none safe-top safe-bottom'
       }
     >
+      {!isMiniOrPip && (
+        <PKTopBar
+          ownHost={ownHost}
+          likeCount={likeCount}
+          onFollow={onLike}
+          topGifter={ownTopSupporters[0] || liveTopGifters[0] || null}
+          viewers={nonHostViewers}
+          mergedViewerCount={isSideA ? liveLeftViewers : liveRightViewers}
+          roomIdDisplay={String(roomUid || currentStreamId || streamIdA || '').slice(-8) || '79616886'}
+          isHost={isCurrentHost}
+          roomLevel={overlayRoomLevel}
+          wish={overlayWish}
+          onOpenWish={() => {
+            if (isCurrentHost) setShowWishModal(true);
+          }}
+          onViewerSendWish={() => {
+            if (onOpenGift) onOpenGift();
+            else onSendGift(ownHost.userId, 'left');
+          }}
+          rewardSecondsLeft={rewardSecondsLeft}
+          rewardClaimed={rewardClaimed}
+          rewardClaiming={rewardClaiming}
+          onClaimReward={handleClaimReward}
+          onOpenViewers={onOpenViewers}
+          onOpenVipBanner={onOpenPKRank}
+          onClose={() => {
+            if (isCurrentHost) {
+              setShowQuitConfirm(true);
+            } else if (onMinimize) {
+              onMinimize();
+            } else {
+              onLeaveStream?.();
+            }
+          }}
+          onUserClick={onUserClick}
+        />
+      )}
+      {!isMiniOrPip && (
+        <PKScoreBar
+          ownScore={ownScore}
+          opponentScore={opponentScore}
+        />
+      )}
       {/* Dynamic atmospheric ambient glow behind the battle arena (full-screen only) */}
       {!isMiniOrPip && (
         <>
@@ -1838,173 +2201,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         </>
       )}
 
-      {/* 1. TOP HEADER: Back + Merged User Count + Center Remaining Time (Min:Sec) + Tools/Exit */}
-      {!isMiniOrPip && isHost && (
-        <div className="absolute top-14 left-2.5 z-30 pointer-events-none">
-          <WomenHostMissionWidget socket={socket} onBeforeNavigate={onMinimize} />
-        </div>
-      )}
-      {!isMiniOrPip && (
-        <GiftPopupStack
-          socket={socket}
-          roomId={currentStreamId || streamIdA || ''}
-          acceptedRoomIds={[streamIdA, streamIdB].filter(Boolean) as string[]}
-        />
-      )}
-      {!isMiniOrPip && (
-      <div className="relative z-20 flex items-center justify-between px-3 pt-3 pb-2 shrink-0 border-b border-white/5 bg-black/40 backdrop-blur-md">
-        {/* Left: Minimize button & Merged Total Viewers */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onMinimize}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 transition-all active:scale-95 flex items-center justify-center text-white/90"
-            aria-label="Back"
-          >
-            <CaretLeft className="w-5 h-5" />
-          </button>
-
-          {/* Merged Audience / User Count */}
-          <div
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-purple-500/30 backdrop-blur-md shadow-sm"
-            title="Total Merged Viewers"
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
-            <UsersIcon className="w-3.5 h-3.5 text-purple-300" />
-            <span className="text-xs font-black tracking-wide text-white tabular-nums">
-              {formatViewerNumber(mergedViewerCount)}
-            </span>
-            <span className="text-[9px] font-bold uppercase tracking-wider text-purple-200/70 hidden sm:inline">
-              Viewers
-            </span>
-          </div>
-        </div>
-
-        {/* Center: Prominent Remaining Time Capsule (Min:Sec) */}
-        <div className="flex flex-col items-center">
-          <div className="flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-purple-950/90 via-black to-pink-950/90 border border-purple-400/40 backdrop-blur-xl shadow-[0_0_20px_rgba(168,85,247,0.35)]">
-            <TimerIcon className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-            <span className="text-sm sm:text-base font-black tracking-widest text-amber-300 tabular-nums drop-shadow">
-              {formatTime(timeLeft)}
-            </span>
-          </div>
-          <span className="text-[9px] font-extrabold text-white/50 uppercase tracking-widest mt-0.5">
-            Round 1 of 1
-          </span>
-        </div>
-
-        {/* Right: Host Mic, Tools button / Settings & Exit */}
-        <div className="flex items-center gap-1.5">
-          {/* Quick Host Mic On/Off button */}
-          {isHost && onToggleMic && (
-            <button
-              type="button"
-              onClick={onToggleMic}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black transition-all shadow-sm active:scale-95 ${
-                micOn
-                  ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.3)]'
-                  : 'bg-red-500/25 border-red-400/50 text-red-300'
-              }`}
-              title={micOn ? 'Microphone On (Tap to Mute)' : 'Microphone Muted (Tap to Unmute)'}
-            >
-              {micOn ? <Mic className="w-3.5 h-3.5 text-emerald-300 animate-pulse" /> : <MicOff className="w-3.5 h-3.5 text-red-400" />}
-              <span className="hidden sm:inline">{micOn ? 'Mic On' : 'Muted'}</span>
-            </button>
-          )}
-
-          {/* Quick Host Opponent Speaker Mute/Unmute button */}
-          {isHost && (
-            <button
-              type="button"
-              onClick={handleToggleOpponentMute}
-              className={`flex items-center gap-1 px-2 py-1 rounded-full border text-[11px] font-black transition-all shadow-sm active:scale-95 ${
-                isOpponentMuted
-                  ? 'bg-red-500/25 border-red-400/50 text-red-300'
-                  : 'bg-purple-500/25 border-purple-400/50 text-purple-200'
-              }`}
-              title={isOpponentMuted ? 'Opponent Speaker Muted (Tap to Unmute)' : 'Opponent Speaker On (Tap to Mute)'}
-            >
-              {isOpponentMuted ? <SpeakerOff className="w-3.5 h-3.5 text-red-400" /> : <SpeakerOn className="w-3.5 h-3.5 text-purple-200" />}
-              <span className="hidden sm:inline">{isOpponentMuted ? 'Spk Off' : 'Speaker'}</span>
-            </button>
-          )}
-
-          {/* Quick Co-Speakers Pill if any guest on mic */}
-          {speakers && speakers.length > 0 && (
-            <button
-              type="button"
-              onClick={onOpenTools}
-              className="flex items-center gap-1 px-2 py-1 rounded-full bg-pink-500/20 border border-pink-400/40 text-[10px] font-bold text-pink-300 active:scale-95 shadow-sm"
-              title="Active Guest Speakers on Mic"
-            >
-              <Mic className="w-3 h-3 text-pink-400" />
-              <span>{speakers.length}</span>
-            </button>
-          )}
-
-          {/* Quick Host Call Invite Button (Invite Friends + Viewers to Call in PK) */}
-          {isHost && onOpenInviteCall && (
-            <button
-              type="button"
-              onClick={onOpenInviteCall}
-              className="flex items-center gap-1 px-2 py-1 rounded-full bg-gradient-to-r from-pink-500/80 to-purple-600/80 hover:from-pink-500 hover:to-purple-600 border border-pink-400/50 text-[11px] font-black text-white transition-all shadow-sm active:scale-95"
-              title="Invite Friends & Viewers to Call"
-            >
-              <PhonePlus className="w-3.5 h-3.5 text-white" />
-              <span className="hidden sm:inline">Invite</span>
-            </button>
-          )}
-
-          {/* Quick Host Live Tools button if Host */}
-          {isHost && (
-            <button
-              type="button"
-              onClick={onOpenTools}
-              className="flex items-center gap-1 px-2 py-1 rounded-full bg-gradient-to-r from-purple-600/60 to-pink-600/60 hover:from-purple-600 hover:to-pink-600 border border-purple-400/40 text-[11px] font-black text-white transition-all shadow-sm active:scale-95"
-              title="Host Live Tools"
-            >
-              <Sliders className="w-3.5 h-3.5 text-purple-200" />
-              <span className="hidden sm:inline">Tools</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenTools}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 transition-all flex items-center justify-center text-white/80 active:scale-95"
-            title="Settings & Tools"
-          >
-            <SettingsIcon className="w-4 h-4" />
-          </button>
-
-          {isHost ? (
-            <button
-              type="button"
-              onClick={handleHostQuitClick}
-              className="w-8 h-8 rounded-full bg-red-600/40 hover:bg-red-600/70 border border-red-500/40 transition-all flex items-center justify-center text-red-200 active:scale-95"
-              title="Quit PK"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          ) : (
-            onLeaveStream && (
-              <button
-                type="button"
-                onClick={onLeaveStream}
-                className="flex items-center gap-1 px-2.5 h-8 rounded-full bg-red-600/40 hover:bg-red-600/70 border border-red-500/40 transition-all text-[11px] font-black text-red-100 active:scale-95"
-                title="Leave Live"
-                aria-label="Leave Live"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Leave</span>
-              </button>
-            )
-          )}
-        </div>
-      </div>
-      )}
-
-      {/* Host Incoming Mic Request Popup Banner */}
+      {/* Legacy header controls are intentionally replaced by the reference header above. */}      {/* Host Incoming Mic Request Popup Banner */}
       {!isMiniOrPip && isHost && pendingMicRequester && onAcceptMicRequest && onDeclineMicRequest && (
         <MicRequestBanner
           requester={pendingMicRequester}
@@ -2013,19 +2210,42 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         />
       )}
 
-      {/* 2. LIVE STAGE: Two Hosts' Live Videos — always mounted in BOTH full-screen and minimized {[live-1][live-2]} split view */}
+      {/* 2. LIVE STAGE: Two Hosts' Live Videos ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â always mounted in BOTH full-screen and minimized {[live-1][live-2]} split view */}
       <div
         className={
           isMiniOrPip
             ? 'relative z-10 w-full h-full flex-1 flex flex-col p-0 m-0'
-            : 'relative z-10 px-2 shrink-0 h-[48dvh] max-h-[50dvh] flex flex-col justify-center my-1'
+            : 'relative z-20 mt-1.5 shrink-0 h-[38dvh] min-h-[260px] max-h-[360px] flex flex-col justify-center'
         }
       >
+        {!isMiniOrPip && (
+          <div
+            className={`pointer-events-none absolute top-0 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1 rounded-b-lg bg-black/45 px-2.5 py-0.5 text-[11px] backdrop-blur-sm ${
+              timeLeft <= 10 && !isFinished ? 'animate-pulse text-red-400' : ''
+            }`}
+          >
+            <span className="bg-gradient-to-b from-[#FFC83D] to-[#FF9F1C] bg-clip-text font-black italic tracking-wide text-transparent">
+              PK
+            </span>
+            <span className={`font-bold tabular-nums ${timeLeft <= 10 && !isFinished ? 'text-red-400' : 'text-white'}`}>
+              {formatTime(timeLeft)}
+            </span>
+          </div>
+        )}
+        {!isMiniOrPip && (
+          <div className="pointer-events-none absolute bottom-3 left-2 z-40 w-[88%] max-w-[320px]">
+            <GiftPopupStack
+              socket={socket}
+              roomId={currentStreamId || streamIdA || ''}
+              acceptedRoomIds={[streamIdA || '', streamIdB || ''].filter(Boolean)}
+            />
+          </div>
+        )}
         <div
           className={
             isMiniOrPip
               ? 'relative flex gap-[2px] h-full w-full bg-black overflow-hidden'
-              : 'relative flex gap-2 h-full rounded-2xl overflow-hidden p-1 bg-gradient-to-r from-purple-950/40 via-black to-pink-950/40 border border-purple-500/30 shadow-2xl'
+              : 'relative flex gap-[1px] h-full w-full bg-white/20 overflow-hidden'
           }
         >
           {/* Compact Top Overlay when Minimized / PiP */}
@@ -2076,10 +2296,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             className={
               isMiniOrPip
                 ? 'relative flex-1 h-full overflow-hidden bg-[#120d22]'
-                : `relative flex-1 h-full rounded-xl overflow-hidden bg-[#120d22] border-2 transition-colors cursor-pointer ${
+                : `relative flex-1 h-full overflow-hidden bg-[#120d22] transition-colors cursor-pointer ${
                     selectedSide === 'left'
-                      ? 'border-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.5)]'
-                      : 'border-white/10 hover:border-purple-500/50'
+                      ? 'border-fuchsia-300 shadow-[0_0_22px_rgba(244,114,182,0.7)]'
+                      : 'border-white/20 hover:border-fuchsia-300/60'
                   }`
             }
           >
@@ -2092,128 +2312,32 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 leftVideoReady && !isLeftVoiceOnly ? 'opacity-0' : 'opacity-100'
               }`}
             >
-              {leftHost.avatar ? (
-                <img
-                  src={getMediaUrl(leftHost.avatar)}
-                  alt={leftHost.nickname}
-                  className="w-full h-full object-cover scale-105 filter brightness-90"
-                />
+              {ownHost.avatar ? (
+                <img src={getMediaUrl(ownHost.avatar)} alt={ownHost.nickname} className="w-full h-full object-cover scale-105 filter brightness-90" />
               ) : (
-                <div className="w-full h-full bg-gradient-to-br from-purple-950 to-indigo-950 flex items-center justify-center font-black text-4xl text-purple-300">
-                  {leftHost.nickname.charAt(0)}
-                </div>
+                <div className="w-full h-full bg-gradient-to-br from-purple-950 to-indigo-950 flex items-center justify-center font-black text-4xl text-purple-300">{ownHost.nickname.charAt(0)}</div>
               )}
               <div className="absolute w-28 h-28 rounded-full bg-purple-500/15 pointer-events-none" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/60 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/35 pointer-events-none" />
             </div>
-
             {isMiniOrPip ? (
               <div className="absolute bottom-1 inset-x-1 z-10 pointer-events-none flex items-center justify-between gap-1 bg-black/60 rounded px-1 py-0.5">
-                <span className="text-[9px] font-bold text-white truncate">{leftHost.nickname}</span>
-                <span className="text-[9px] font-black text-purple-300 tabular-nums shrink-0">{leftScore}</span>
+                <span className="text-[9px] font-bold text-white truncate">{ownHost.nickname}</span>
+                <span className="text-[9px] font-black text-pink-300 tabular-nums shrink-0">{ownScore}</span>
               </div>
             ) : (
               <>
-            {/* Top Badges: LIVE + Individual Viewers + Voice / Audio Speaking Waves */}
-            <div className="absolute top-2 inset-x-2 flex items-center justify-between z-10 pointer-events-none">
-              <div className="flex items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-full bg-red-600 text-[9px] font-black text-white flex items-center gap-1 shadow-md">
-                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                  {isLeftVoiceOnly ? 'AUDIO' : 'LIVE'}
-                </span>
-
-                {/* Animated Speaking / Audio wave equalizer OR Host Mute/Unmute Opponent Speaker */}
-                {isHost && opponentSide === 'left' ? (
-                  <button
-                    type="button"
-                    onClick={handleToggleOpponentMute}
-                    className={`pointer-events-auto flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-black transition-all active:scale-95 ${
-                      isOpponentMuted
-                        ? 'bg-red-600/80 border-red-400/60 text-white'
-                        : 'bg-black/70 border-emerald-400/50 text-emerald-300'
-                    }`}
-                    title={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
-                    aria-label={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
-                  >
-                    {isOpponentMuted ? <SpeakerOff className="w-3 h-3" /> : <SpeakerOn className="w-3 h-3" />}
-                    <span>{isOpponentMuted ? 'Muted' : 'Sound'}</span>
-                  </button>
-                ) : (
-                  <div
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
-                    title="Microphone Active"
-                  >
-                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="w-1 h-3 rounded-full bg-emerald-400 animate-pulse [animation-delay:150ms]" />
-                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse [animation-delay:300ms]" />
+                <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5 pointer-events-none">
+                  <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
+                    <Trophy className="h-3 w-3 text-amber-300" />
+                    <span>Win x{ownHost.winStreak ?? 0}</span>
                   </div>
-                )}
-              </div>
-
-              {/* Host A Individual Viewer Count */}
-              <span className="px-2 py-0.5 rounded-full bg-black/70 border border-white/10 text-[10px] font-bold text-white/90">
-                👁 {formatViewerNumber(leftViewers)}
-              </span>
-            </div>
-
-            {/* Bottom Overlay: Host Info & PK Score */}
-            <div className="absolute bottom-2 inset-x-2 z-10 pointer-events-none">
-              <div className="flex items-center gap-1.5 mb-1">
-                <div className="w-7 h-7 rounded-full overflow-hidden border-2 border-purple-400 shrink-0 shadow-md">
-                  {leftHost.avatar ? (
-                    <img
-                      src={getMediaUrl(leftHost.avatar)}
-                      alt=""
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-purple-800 flex items-center justify-center text-xs font-bold text-white">
-                      {leftHost.nickname.charAt(0)}
-                    </div>
-                  )}
+                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-black/50 px-1 text-[10px] font-bold text-white border border-white/15 tabular-nums">0</span>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-white truncate leading-tight drop-shadow">
-                    {leftHost.nickname}
-                  </p>
-                  <span className="px-1.5 py-0.2 rounded bg-purple-500/30 border border-purple-400/30 text-[8px] text-purple-200 font-extrabold uppercase">
-                    RANK {leftHost.level || 100}
-                  </span>
-                </div>
-              </div>
-
-              {/* Score Display */}
-              <div className="flex items-baseline justify-between bg-black/70 px-2 py-0.5 rounded-lg border border-purple-500/20">
-                <span className="text-[9px] uppercase tracking-wider text-purple-300 font-extrabold">
-                  PK SCORE
-                </span>
-                <span className="text-sm sm:text-base font-black text-purple-300 tabular-nums drop-shadow">
-                  {leftScore.toLocaleString()}
-                </span>
-              </div>
-            </div>
+                <button type="button" onClick={isCurrentHost && onToggleMic ? onToggleMic : undefined} aria-label={micOn ? "Microphone active" : "Microphone muted"} className={`absolute bottom-2 right-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md ${micOn ? "border-white/20 bg-black/45 text-white" : "border-red-400/60 bg-red-600/70 text-white"} ${isCurrentHost && onToggleMic ? "pointer-events-auto" : "pointer-events-none"}`}>
+                  {micOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+                </button>
               </>
-            )}
-          </div>
-
-          {/* Electric Centered "VS" Badge */}
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none">
-            {isMiniOrPip ? (
-              <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-purple-700 via-fuchsia-600 to-pink-600 border border-white flex items-center justify-center shadow-md">
-                <span className="text-[9px] font-black italic tracking-tighter text-white">VS</span>
-              </div>
-            ) : (
-            <motion.div
-              animate={{ scale: [1, 1.1, 1] }}
-              transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
-              className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-purple-700 via-fuchsia-600 to-pink-600 border-2 border-white flex items-center justify-center shadow-[0_0_30px_rgba(236,72,153,0.85)]"
-            >
-              <Lightning className="absolute -top-2.5 text-yellow-300 w-5 h-5 drop-shadow animate-pulse" />
-              <span className="text-lg sm:text-xl font-black italic tracking-tighter text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
-                VS
-              </span>
-              <Lightning className="absolute -bottom-2.5 text-yellow-300 w-5 h-5 drop-shadow animate-pulse" />
-            </motion.div>
             )}
           </div>
 
@@ -2225,7 +2349,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             className={
               isMiniOrPip
                 ? 'relative flex-1 h-full overflow-hidden bg-[#1a0d1e]'
-                : `relative flex-1 h-full rounded-xl overflow-hidden bg-[#1a0d1e] border-2 transition-colors cursor-pointer ${
+                : `relative flex-1 h-full overflow-hidden bg-[#1a0d1e] transition-colors cursor-pointer ${
                     selectedSide === 'right'
                       ? 'border-pink-500 shadow-[0_0_20px_rgba(236,72,153,0.5)]'
                       : 'border-white/10 hover:border-pink-500/50'
@@ -2241,498 +2365,118 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 rightVideoReady && !isRightVoiceOnly ? 'opacity-0' : 'opacity-100'
               }`}
             >
-              {rightHost.avatar ? (
-                <img
-                  src={getMediaUrl(rightHost.avatar)}
-                  alt={rightHost.nickname}
-                  className="w-full h-full object-cover scale-105 filter brightness-90"
-                />
+              {opponentHost.avatar ? (
+                <img src={getMediaUrl(opponentHost.avatar)} alt={opponentHost.nickname} className="w-full h-full object-cover scale-105 filter brightness-90" />
               ) : (
-                <div className="w-full h-full bg-gradient-to-br from-pink-950 to-rose-950 flex items-center justify-center font-black text-4xl text-pink-300">
-                  {rightHost.nickname.charAt(0)}
-                </div>
+                <div className="w-full h-full bg-gradient-to-br from-blue-950 to-indigo-950 flex items-center justify-center font-black text-4xl text-sky-300">{opponentHost.nickname.charAt(0)}</div>
               )}
-              <div className="absolute w-28 h-28 rounded-full bg-pink-500/15 pointer-events-none" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/60 pointer-events-none" />
+              <div className="absolute w-28 h-28 rounded-full bg-sky-500/15 pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/35 pointer-events-none" />
             </div>
-
             {isMiniOrPip ? (
               <div className="absolute bottom-1 inset-x-1 z-10 pointer-events-none flex items-center justify-between gap-1 bg-black/60 rounded px-1 py-0.5">
-                <span className="text-[9px] font-black text-pink-300 tabular-nums shrink-0">{rightScore}</span>
-                <span className="text-[9px] font-bold text-white truncate text-right">{rightHost.nickname}</span>
+                <span className="text-[9px] font-black text-sky-300 tabular-nums shrink-0">{opponentScore}</span>
+                <span className="text-[9px] font-bold text-white truncate text-right">{opponentHost.nickname}</span>
               </div>
             ) : (
               <>
-            {/* Top Badges: LIVE + Individual Viewers + Voice / Audio Speaking Waves */}
-            <div className="absolute top-2 inset-x-2 flex items-center justify-between z-10 pointer-events-none">
-              <span className="px-2 py-0.5 rounded-full bg-black/70 border border-white/10 text-[10px] font-bold text-white/90">
-                👁 {formatViewerNumber(rightViewers)}
-              </span>
-
-              <div className="flex items-center gap-1.5">
-                {/* Speaking audio wave indicator OR Host Mute/Unmute Opponent Speaker */}
-                {isHost && opponentSide === 'right' ? (
-                  <button
-                    type="button"
-                    onClick={handleToggleOpponentMute}
-                    className={`pointer-events-auto flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-black transition-all active:scale-95 ${
-                      isOpponentMuted
-                        ? 'bg-red-600/80 border-red-400/60 text-white'
-                        : 'bg-black/70 border-emerald-400/50 text-emerald-300'
-                    }`}
-                    title={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
-                    aria-label={isOpponentMuted ? 'Unmute Opponent Speaker' : 'Mute Opponent Speaker'}
-                  >
-                    {isOpponentMuted ? <SpeakerOff className="w-3 h-3" /> : <SpeakerOn className="w-3 h-3" />}
-                    <span>{isOpponentMuted ? 'Muted' : 'Sound'}</span>
-                  </button>
-                ) : (
-                  <div
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/70 border border-emerald-400/40"
-                    title="Microphone Active"
-                  >
-                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="w-1 h-3 rounded-full bg-emerald-400 animate-pulse [animation-delay:150ms]" />
-                    <span className="w-1 h-2 rounded-full bg-emerald-400 animate-pulse [animation-delay:300ms]" />
-                  </div>
-                )}
-
-                <span className="px-2 py-0.5 rounded-full bg-red-600 text-[9px] font-black text-white flex items-center gap-1 shadow-md">
-                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                  {isRightVoiceOnly ? 'AUDIO' : 'LIVE'}
-                </span>
-              </div>
-            </div>
-
-            {/* Bottom Overlay: Host Info & PK Score */}
-            <div className="absolute bottom-2 inset-x-2 z-10 pointer-events-none text-right">
-              <div className="flex items-center justify-end gap-1.5 mb-1">
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-white truncate leading-tight drop-shadow">
-                    {rightHost.nickname}
-                  </p>
-                  <span className="px-1.5 py-0.2 rounded bg-pink-500/30 border border-pink-400/30 text-[8px] text-pink-200 font-extrabold uppercase">
-                    RANK {rightHost.level || 85}
-                  </span>
-                </div>
-                <div className="w-7 h-7 rounded-full overflow-hidden border-2 border-pink-400 shrink-0 shadow-md">
-                  {rightHost.avatar ? (
-                    <img
-                      src={getMediaUrl(rightHost.avatar)}
-                      alt=""
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-pink-800 flex items-center justify-center text-xs font-bold text-white">
-                      {rightHost.nickname.charAt(0)}
+                <div className="absolute top-2 right-2 z-20 flex flex-col items-end gap-1.5">
+                  <div className="flex items-center gap-1.5 pointer-events-none">
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#FFC83D] to-[#FF9F1C] px-1.5 text-[10px] font-black text-[#2a1200] shadow">{opponentHost.level || 1}</span>
+                    <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
+                      <span>Win x{opponentHost.winStreak ?? 0}</span>
                     </div>
-                  )}
+                  </div>
+                  <button type="button" onClick={isCurrentHost ? handleToggleOpponentMute : undefined} aria-label={isOpponentMuted ? "Unmute opponent speaker" : "Mute opponent speaker"} className={`flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition ${isOpponentMuted ? "border-red-400/60 bg-red-600/75 text-white" : "border-white/15 bg-black/45 text-white/85"} ${isCurrentHost ? "pointer-events-auto active:scale-95" : "pointer-events-none"}`}>
+                    {isOpponentMuted ? <SpeakerOff className="h-3.5 w-3.5" /> : <SpeakerOn className="h-3.5 w-3.5" />}
+                  </button>
                 </div>
-              </div>
-
-              {/* Score Display */}
-              <div className="flex items-baseline justify-between bg-black/70 px-2 py-0.5 rounded-lg border border-pink-500/20">
-                <span className="text-sm sm:text-base font-black text-pink-300 tabular-nums drop-shadow">
-                  {rightScore.toLocaleString()}
-                </span>
-                <span className="text-[9px] uppercase tracking-wider text-pink-300 font-extrabold">
-                  PK SCORE
-                </span>
-              </div>
-            </div>
+                <div className="absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none">
+                  <Mic className="h-3.5 w-3.5" />
+                </div>
               </>
             )}
           </div>
         </div>
       </div>
 
-      {/* 3. PK SCORE LEVEL BAR (Dynamic Fill with Central Gap) */}
       {!isMiniOrPip && (
       <>
-      <div className="relative z-10 px-3 py-1.5 shrink-0 bg-black/60 backdrop-blur-md border-y border-white/10 shadow-lg">
-        {/* Dynamic Tug-of-War Level Gauge Progress Bar with Middle Gap */}
-        <div className="relative h-4 rounded-full overflow-hidden bg-white/10 border border-white/15 p-0.5 shadow-inner">
-          {/* Center Divider / Gap Marker */}
-          <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-1 bg-white/20 z-10 rounded-full" />
+      {/* 4. SUPPORTERS STRIP (Own pink left, Opponent blue right) */}
+      <PKSupporters
+        ownSupporters={ownTopSupporters}
+        opponentSupporters={oppTopSupporters}
+        onUserClick={onUserClick}
+      />
 
-          {/* Animated Left Side Bar (Purple/Indigo) - Fills from Left edge */}
-          {leftScore > 0 && (
-            <motion.div
-              initial={false}
-              animate={{ width: `${leftFillPct}%` }}
-              transition={{ type: 'spring', stiffness: 120, damping: 20 }}
-              className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-indigo-500 via-purple-500 to-fuchsia-500 rounded-full shadow-[0_0_15px_rgba(168,85,247,0.9)]"
-            />
-          )}
-
-          {/* Animated Right Side Bar (Pink/Rose) - Fills from Right edge */}
-          {rightScore > 0 && (
-            <motion.div
-              initial={false}
-              animate={{ width: `${rightFillPct}%` }}
-              transition={{ type: 'spring', stiffness: 120, damping: 20 }}
-              className="absolute right-0 top-0 bottom-0 bg-gradient-to-l from-rose-500 via-pink-500 to-fuchsia-400 rounded-full shadow-[0_0_15px_rgba(244,63,94,0.9)]"
-            />
-          )}
-
-          {/* Center Status / Score Indicators */}
-          {leftScore === 0 && rightScore === 0 ? (
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
-              <span className="text-[9px] font-black text-white/40 uppercase tracking-widest px-2 py-0.2 rounded bg-black/40">
-                0 : 0
-              </span>
-            </div>
-          ) : (
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
-              <span className="text-[9px] font-black text-amber-300 uppercase tracking-wider px-2 py-0.2 rounded-full bg-black/60 border border-white/10 backdrop-blur-sm">
-                {leadSide === 'tie'
-                  ? 'TIED'
-                  : `+${leadDiff.toLocaleString()}`}
-              </span>
-            </div>
-          )}
+      {/* 5. CHAT AREA + CO-GUESTS + FLOATING EVENT CARD */}
+      <div className="relative z-10 flex-1 min-h-[110px] flex items-end px-2.5 pb-1 bg-transparent">
+        <div className="min-w-0 flex-1 h-full flex items-end">
+          <RoomChatPanel
+            socket={socket}
+            roomType="pk"
+            roomId={currentStreamId || streamIdA || ''}
+            messages={messages}
+            onOpenGiftTab={() => onSendGift(ownHost.userId, 'left')}
+            onMinimizeBeforeNavigate={onMinimize}
+          />
         </div>
-
-        {/* Bottom Rules / Status */}
-        <div className="flex items-center justify-between mt-1 px-1 text-[11px] font-bold">
-          <span className="flex items-center gap-1 text-purple-300">
-            <Swords className="w-3.5 h-3.5" />
-            <span className="text-white/70">Score:</span> {leftScore.toLocaleString()}
-          </span>
-
-          {/* Central Lead Status Pill */}
-          <span
-            className={`px-3 py-0.5 rounded-full text-[10px] font-black tracking-wider uppercase shadow-md border ${
-              leadSide === 'left'
-                ? 'bg-purple-600 text-white border-purple-400 shadow-purple-500/40'
-                : leadSide === 'right'
-                ? 'bg-pink-600 text-white border-pink-400 shadow-pink-500/40'
-                : 'bg-white/10 text-white/70 border-white/20'
-            }`}
-          >
-            {leadSide === 'left'
-              ? `${leftHost.nickname} LEADS`
-              : leadSide === 'right'
-              ? `${rightHost.nickname} LEADS`
-              : 'TIED'}
-          </span>
-
-          <span className="flex items-center gap-1 text-pink-300">
-            <span className="text-white/70">Score:</span> {rightScore.toLocaleString()}
-            <Flame className="w-3.5 h-3.5 text-amber-400" />
-          </span>
+        <div className="ml-2 mb-1 flex shrink-0 flex-col items-end gap-2">
+          <PKCoGuestPanel
+            guests={ownRoomCoGuests}
+            isHost={isCurrentHost}
+            onMuteGuest={onMuteSpeaker}
+            onRemoveGuest={onKickSpeaker}
+            onUserClick={onUserClick}
+          />
         </div>
       </div>
 
-      {/* 4. DEDICATED SEPARATE TWO-HOST RECEIVED GIFTS SECTION */}
-      <div className="relative z-10 h-28 max-h-32 shrink-0 px-2.5 py-1 flex flex-col overflow-hidden">
-        {/* Section Header */}
-        <div className="flex items-center justify-between mb-1 px-1 shrink-0">
-          <div className="flex items-center gap-1.5">
-            <GiftIcon className="w-3.5 h-3.5 text-amber-400" />
-            <span className="text-[11px] font-black uppercase tracking-wider text-white">
-              BATTLE GIFTS RECEIVED
-            </span>
-          </div>
-          <span className="text-[10px] text-white/50 font-bold">
-            Live Gift Comparison
-          </span>
-        </div>
-
-        {/* Two Columns: Host A Gifts vs Host B Gifts */}
-        <div className="grid grid-cols-2 gap-2 flex-1 min-h-0 overflow-hidden">
-          {/* LEFT HOST RECEIVED GIFTS PANEL */}
-          <div className="flex flex-col h-full rounded-2xl bg-purple-950/25 border border-purple-500/30 backdrop-blur-md p-1.5 overflow-hidden shadow-sm">
-            {/* Host A Header */}
-            <div className="flex items-center justify-between pb-1 mb-1 border-b border-purple-500/20 shrink-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <div className="w-4 h-4 rounded-full overflow-hidden border border-purple-400 shrink-0">
-                  <img
-                    src={getMediaUrl(leftHost.avatar || '')}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <span className="text-[10px] font-black text-purple-200 truncate">
-                  {leftHost.nickname}
-                </span>
-              </div>
-              <span className="px-1.5 py-0.2 rounded-full bg-purple-500/30 text-[9px] font-black text-purple-300 shrink-0">
-                {leftGiftTotal > 0 ? `+${leftGiftTotal.toLocaleString()} 💎` : '0 💎'}
-              </span>
-            </div>
-
-            {/* List of gifts received by Host A */}
-            <div className="flex-1 overflow-y-auto space-y-1 pr-0.5 no-scrollbar">
-              {leftGifts.length > 0 ? (
-                leftGifts.map((g, idx) => (
-                  <motion.div
-                    key={g.id || idx}
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="flex items-center justify-between p-1 rounded-lg bg-purple-900/30 border border-purple-500/20 hover:bg-purple-900/40 transition-colors"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {renderGiftIcon(g.icon)}
-                      <div className="min-w-0">
-                        <p className="text-[9px] font-black text-white truncate leading-none">
-                          {g.name} <span className="text-purple-300">x{g.count || 1}</span>
-                        </p>
-                        <span className="text-[7px] text-white/50 truncate block">
-                          from {g.senderName || 'Viewer'}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="text-[9px] font-black text-purple-300 tabular-nums shrink-0">
-                      +{(g.points || g.amount || 0).toLocaleString()}
-                    </span>
-                  </motion.div>
-                ))
-              ) : (
-                <div className="h-full flex items-center justify-center text-center p-1">
-                  <span className="text-[10px] text-white/30 font-medium">Waiting for gifts…</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* RIGHT HOST RECEIVED GIFTS PANEL */}
-          <div className="flex flex-col h-full rounded-2xl bg-pink-950/25 border border-pink-500/30 backdrop-blur-md p-1.5 overflow-hidden shadow-sm">
-            {/* Host B Header */}
-            <div className="flex items-center justify-between pb-1 mb-1 border-b border-pink-500/20 shrink-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <div className="w-4 h-4 rounded-full overflow-hidden border border-pink-400 shrink-0">
-                  <img
-                    src={getMediaUrl(rightHost.avatar || '')}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <span className="text-[10px] font-black text-pink-200 truncate">
-                  {rightHost.nickname}
-                </span>
-              </div>
-              <span className="px-1.5 py-0.2 rounded-full bg-pink-500/30 text-[9px] font-black text-pink-300 shrink-0">
-                {rightGiftTotal > 0 ? `+${rightGiftTotal.toLocaleString()} 💎` : '0 💎'}
-              </span>
-            </div>
-
-            {/* List of gifts received by Host B */}
-            <div className="flex-1 overflow-y-auto space-y-1 pr-0.5 no-scrollbar">
-              {rightGifts.length > 0 ? (
-                rightGifts.map((g, idx) => (
-                  <motion.div
-                    key={g.id || idx}
-                    initial={{ opacity: 0, x: 10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="flex items-center justify-between p-1 rounded-lg bg-pink-900/30 border border-pink-500/20 hover:bg-pink-900/40 transition-colors"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {renderGiftIcon(g.icon)}
-                      <div className="min-w-0">
-                        <p className="text-[9px] font-black text-white truncate leading-none">
-                          {g.name} <span className="text-pink-300">x{g.count || 1}</span>
-                        </p>
-                        <span className="text-[7px] text-white/50 truncate block">
-                          from {g.senderName || 'Viewer'}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="text-[9px] font-black text-pink-300 tabular-nums shrink-0">
-                      +{(g.points || g.amount || 0).toLocaleString()}
-                    </span>
-                  </motion.div>
-                ))
-              ) : (
-                <div className="h-full flex items-center justify-center text-center p-1">
-                  <span className="text-[10px] text-white/30 font-medium">Waiting for gifts…</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 5. SHARED CHAT PANEL: All / Room / Chat */}
-      <div className="relative z-10 flex-1 min-h-[70px] flex items-end px-2.5 pb-1">
-        <RoomChatPanel
-          socket={socket}
-          roomType="pk"
-          roomId={currentStreamId || streamIdA || ''}
-          messages={messages}
-          onOpenGiftTab={() =>
-            onSendGift(selectedSide === 'left' ? leftHost.userId : rightHost.userId, selectedSide)
+      {/* 6. BOTTOM ACTION BAR */}
+      <PKBottomBar
+        showChatInput={showChatInput}
+        setShowChatInput={setShowChatInput}
+        textInput={textInput}
+        setTextInput={setTextInput}
+        onSendChat={handleSendChat}
+        micOn={micOn}
+        canToggleMic={isCurrentHost || isSpeaker}
+        onToggleMic={onToggleMic}
+        isHost={isCurrentHost}
+        onOpenTools={onOpenTools}
+        onOpenEffects={onOpenBeauty || onOpenFilters}
+        onOpenGame={onOpenInviteCall}
+        onOpenGift={() => {
+          if (onOpenGift) {
+            onOpenGift();
+          } else {
+            onSendGift(ownHost.userId, 'left');
           }
-          onMinimizeBeforeNavigate={onMinimize}
-        />
-      </div>
-
-      {/* 6. BOTTOM ACTION BAR: Supporting Selector + Send Gift + Chat Input + Live Tools Access + Likes */}
-      <div className="relative z-20 px-3 py-2 bg-[#0d0818] border-t border-purple-500/20 shrink-0">
-        {/* Supporting Host Selector */}
-        <div className="flex items-center justify-between px-1 mb-1.5">
-          <span className="text-[11px] font-bold text-white/60">Supporting:</span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedSide('left')}
-              className={`px-3 py-0.5 rounded-full text-xs font-black transition-all ${
-                selectedSide === 'left'
-                  ? 'bg-purple-600 text-white shadow-md shadow-purple-600/50 border border-purple-400'
-                  : 'bg-white/10 text-white/60 hover:bg-white/15'
-              }`}
-            >
-              {leftHost.nickname}
-            </button>
-            <span className="text-white/30 text-xs">/</span>
-            <button
-              type="button"
-              onClick={() => setSelectedSide('right')}
-              className={`px-3 py-0.5 rounded-full text-xs font-black transition-all ${
-                selectedSide === 'right'
-                  ? 'bg-pink-600 text-white shadow-md shadow-pink-600/50 border border-pink-400'
-                  : 'bg-white/10 text-white/60 hover:bg-white/15'
-              }`}
-            >
-              {rightHost.nickname}
-            </button>
-          </div>
-        </div>
-
-        {/* Input & Action Strip */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Send Gift Button */}
-          <button
-            type="button"
-            onClick={() => {
-              const target = selectedSide === 'left' ? leftHost.userId : rightHost.userId;
-              onSendGift(target, selectedSide);
-            }}
-            className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 active:scale-95 transition-all flex items-center justify-center text-white shadow-lg shadow-pink-500/30 shrink-0"
-            title={`Send Gift to ${selectedSide === 'left' ? leftHost.nickname : rightHost.nickname}`}
-          >
-            <GiftIcon className="w-5 h-5 animate-bounce" />
-          </button>
-
-          {/* Chat Form */}
-          <form onSubmit={handleSendChat} className="flex-1 flex items-center gap-1.5 min-w-0">
-            <input
-              type="text"
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder={`Send message to ${
-                selectedSide === 'left' ? leftHost.nickname : rightHost.nickname
-              }’s team…`}
-              className="w-full h-10 px-3.5 rounded-2xl bg-white/5 border border-white/10 focus:border-purple-500 focus:outline-none text-xs text-white placeholder-white/40"
-            />
-            <button
-              type="submit"
-              disabled={!textInput.trim()}
-              className="w-10 h-10 rounded-2xl bg-purple-600/40 hover:bg-purple-600 text-purple-200 hover:text-white disabled:opacity-30 transition-all flex items-center justify-center shrink-0"
-            >
-              <SendIcon className="w-4 h-4" />
-            </button>
-          </form>
-
-          {/* Quick Host Beauty & AR Stickers Button */}
-          {isHost && onOpenBeauty && (
-            <button
-              type="button"
-              onClick={onOpenBeauty}
-              className={`relative w-10 h-10 rounded-2xl active:scale-95 transition-all flex items-center justify-center text-white border shrink-0 ${
-                hasActiveBeauty
-                  ? 'bg-gradient-to-tr from-pink-500 to-purple-600 border-pink-300/60 shadow-md shadow-pink-500/40'
-                  : 'bg-white/10 hover:bg-white/15 border-white/15'
-              }`}
-              title="Face Beauty & AR Stickers"
-            >
-              <Wand2 className="w-4 h-4" />
-              {hasActiveBeauty && (
-                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border border-[#080511]" />
-              )}
-            </button>
-          )}
-
-          {/* Host Live Tools Access Button (Opens full tools sheet: Mic, Flip cam, Beauty, Audio, etc.) */}
-          {isHost && (
-            <button
-              type="button"
-              onClick={onOpenTools}
-              className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-700 to-indigo-600 hover:from-purple-600 hover:to-indigo-500 active:scale-95 transition-all flex items-center justify-center text-white border border-purple-400/40 shadow-md shadow-purple-600/30 shrink-0"
-              title="Host Live Tools (Mic, Camera, Beauty, Settings)"
-            >
-              <Sliders className="w-4 h-4" />
-            </button>
-          )}
-
-          {/* Audience Request Mic / Co-host Button (like normal live) */}
-          {!isHost && onRequestMic && (
-            <button
-              type="button"
-              onClick={() => {
-                if (isSpeaker) {
-                  onToggleMic?.();
-                } else if (!micRequestPending) {
-                  onRequestMic();
-                }
-              }}
-              className={`w-10 h-10 rounded-2xl active:scale-95 transition-all flex flex-col items-center justify-center shrink-0 border ${
-                isSpeaker
-                  ? micOn
-                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300 shadow-md shadow-emerald-500/30'
-                    : 'bg-red-500/25 border-red-400 text-red-300'
-                  : micRequestPending
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
-                  : 'bg-gradient-to-tr from-pink-600/40 to-purple-600/40 border-pink-400/40 text-pink-200 hover:text-white'
-              }`}
-              title={
-                isSpeaker
-                  ? micOn ? 'Speaking on Mic (Tap to mute)' : 'Muted (Tap to unmute)'
-                  : micRequestPending ? 'Mic Request Pending' : 'Request to Speak on Mic'
-              }
-            >
-              {isSpeaker ? (
-                micOn ? <Mic className="w-4 h-4 animate-pulse" /> : <MicOff className="w-4 h-4" />
-              ) : (
-                <Mic className="w-4 h-4" />
-              )}
-              <span className="text-[7px] font-black uppercase tracking-tighter leading-none mt-0.5">
-                {isSpeaker ? (micOn ? 'ON' : 'OFF') : micRequestPending ? 'WAIT' : 'MIC'}
-              </span>
-            </button>
-          )}
-
-          {/* Like / Heart Button (Tapping sends +100 PK score to selected host once per battle) */}
-          <button
-            type="button"
-            onClick={handleHeartClick}
-            className={`w-10 h-10 rounded-2xl active:scale-90 transition-all flex flex-col items-center justify-center shrink-0 border ${
-              hasGivenPkLove
-                ? 'bg-rose-500/25 border-rose-400 text-rose-300 shadow-md shadow-rose-500/30'
-                : 'bg-white/5 hover:bg-white/10 text-rose-400 border-white/5'
-            }`}
-            title={hasGivenPkLove ? 'Love Points Sent (+100 PK)' : 'Tap to send +100 PK Love Points!'}
-          >
-            <Heart className={`w-4 h-4 fill-current ${hasGivenPkLove ? 'animate-bounce' : ''}`} />
-            <span className="text-[8px] font-bold text-white/70 leading-none">
-              {hasGivenPkLove ? '+100' : (likeCount > 999 ? `${(likeCount / 1000).toFixed(1)}k` : likeCount)}
-            </span>
-          </button>
-
-          {/* Share */}
-          {onShare && (
-            <button
-              type="button"
-              onClick={onShare}
-              className="w-10 h-10 rounded-2xl bg-white/5 hover:bg-white/10 active:scale-90 transition-all flex items-center justify-center text-white/70 shrink-0 border border-white/5"
-              title="Share PK Stream"
-            >
-              <ShareIcon className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
+        }}
+      />
       </>
+      )}
+      {!isMiniOrPip && showWishModal && (
+        <MakeAWishModal
+          isOpen={showWishModal}
+          onClose={() => setShowWishModal(false)}
+          roomType="live"
+          roomId={currentStreamId || streamIdA || ''}
+          currentWish={overlayWish}
+          onUpdated={async (w) => {
+            setShowWishModal(false);
+            setOverlayWish(w);
+            const nextWish = w
+              ? { name: w.gift?.name || 'Wish', icon: w.gift?.icon, targetCount: w.targetCount, receivedCount: w.receivedCount || 0 }
+              : null;
+            setLiveWish(nextWish);
+            if (battleId) {
+              try {
+                await pkApi.updateWish(battleId, nextWish ? { name: nextWish.name || 'Gift', icon: nextWish.icon, targetCount: nextWish.targetCount || 1 } : null);
+              } catch {}
+            }
+          }}
+        />
       )}
 
       {/* 5. QUIT PK CONFIRMATION MODAL */}
@@ -2833,7 +2577,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
               {isForfeited && (
                 <div className="mb-3 px-3 py-1.5 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-300 text-xs font-black shadow-[0_0_15px_rgba(245,158,11,0.3)] animate-pulse">
-                  ⚡ {forfeitData?.forfeitedNickname || (winner === 'left' ? rightHost.nickname : leftHost.nickname)} left early! +{forfeitData?.bonusPoints || 300} Bonus Points Awarded!
+                  ÃƒÂ¢Ã…Â¡Ã‚Â¡ {forfeitData?.forfeitedNickname || (winner === 'left' ? rightHost.nickname : leftHost.nickname)} left early! +{forfeitData?.bonusPoints || 300} Bonus Points Awarded!
                 </div>
               )}
 

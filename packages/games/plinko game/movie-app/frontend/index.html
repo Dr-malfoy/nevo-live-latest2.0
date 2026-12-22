@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FlixBox - Free Movie & TV Series Streaming</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-[#090a0f] text-gray-100 antialiased selection:bg-red-600 selection:text-white">
+
+  <!-- NAVBAR -->
+  <header id="navbar" class="fixed top-0 left-0 right-0 z-40 glass-nav px-4 sm:px-8 py-3.5 flex items-center justify-between">
+    <div class="flex items-center space-x-8">
+      <a href="#" class="flex items-center space-x-2 text-2xl font-black tracking-wider text-red-600 group">
+        <i data-lucide="clapperboard" class="w-7 h-7 text-red-600 transition-transform group-hover:scale-110"></i>
+        <span class="text-white">FLIX<span class="text-red-600">BOX</span></span>
+      </a>
+      <nav class="hidden md:flex items-center space-x-6 text-sm font-medium text-gray-300">
+        <button onclick="filterCategory('all')" class="nav-item text-white hover:text-red-500 transition-colors">Home</button>
+        <button onclick="filterCategory('movie')" class="nav-item hover:text-red-500 transition-colors">Movies</button>
+        <button onclick="filterCategory('tv')" class="nav-item hover:text-red-500 transition-colors">TV Series</button>
+        <button onclick="filterCategory('anime')" class="nav-item hover:text-red-500 transition-colors">Anime</button>
+        <button onclick="filterCategory('trending')" class="nav-item hover:text-red-500 transition-colors">Trending</button>
+      </nav>
+    </div>
+
+    <!-- Search & Settings -->
+    <div class="flex items-center space-x-3">
+      <div class="relative">
+        <input 
+          type="text" 
+          id="searchInput" 
+          placeholder="Search movies, series..." 
+          class="w-40 sm:w-64 bg-[#141721] text-sm text-gray-200 placeholder-gray-500 px-4 py-2 pl-9 rounded-full border border-white/10 focus:outline-none focus:border-red-500 focus:w-72 transition-all duration-300"
+        />
+        <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3 top-2.5"></i>
+        <button id="clearSearch" class="hidden absolute right-3 top-2.5 text-gray-400 hover:text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <button id="openSettingsBtn" title="API & Server Settings" class="p-2 rounded-full bg-[#181b26] hover:bg-gray-800 border border-white/10 text-gray-300 hover:text-white transition">
+        <i data-lucide="settings" class="w-5 h-5"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- SEARCH RESULTS CONTAINER (Overlays when searching) -->
+  <section id="searchResultsSection" class="hidden pt-24 px-4 sm:px-8 pb-12 max-w-7xl mx-auto">
+    <div class="flex items-center justify-between mb-6">
+      <h2 id="searchResultsTitle" class="text-2xl font-bold flex items-center space-x-2">
+        <i data-lucide="search" class="w-6 h-6 text-red-500"></i>
+        <span>Search Results</span>
+      </h2>
+      <button onclick="closeSearch()" class="text-sm text-gray-400 hover:text-white flex items-center space-x-1">
+        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+        <span>Back to Home</span>
+      </button>
+    </div>
+    <div id="searchGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6"></div>
+  </section>
+
+  <!-- MAIN HOME CONTENT -->
+  <main id="mainContent" class="pt-0">
+    <!-- HERO BILLBOARD -->
+    <section id="heroSection" class="relative h-[75vh] sm:h-[82vh] w-full flex items-end pb-16 px-4 sm:px-12 overflow-hidden">
+      <!-- Backdrop image -->
+      <div id="heroBackdrop" class="absolute inset-0 bg-cover bg-center transition-all duration-700 transform scale-105"></div>
+      <div class="absolute inset-0 hero-gradient"></div>
+
+      <!-- Hero Info -->
+      <div class="relative z-10 max-w-2xl space-y-4">
+        <div class="flex items-center space-x-2 text-xs font-semibold">
+          <span id="heroBadge" class="bg-red-600 text-white px-2.5 py-0.5 rounded-full uppercase tracking-wider">Featured</span>
+          <span id="heroRating" class="flex items-center text-yellow-400"><i data-lucide="star" class="w-3.5 h-3.5 fill-yellow-400 mr-1"></i>8.5</span>
+          <span id="heroYear" class="text-gray-300">2026</span>
+        </div>
+        <h1 id="heroTitle" class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight drop-shadow-lg">Loading...</h1>
+        <p id="heroOverview" class="text-gray-300 text-sm sm:text-base line-clamp-3 leading-relaxed drop-shadow"></p>
+        <div class="flex items-center space-x-3 pt-2">
+          <button id="heroPlayBtn" class="flex items-center space-x-2 bg-red-600 hover:bg-red-700 text-white font-semibold px-6 py-2.5 rounded-lg shadow-lg shadow-red-600/30 transition transform hover:scale-105">
+            <i data-lucide="play" class="w-5 h-5 fill-white"></i>
+            <span>Watch Now</span>
+          </button>
+          <button id="heroInfoBtn" class="flex items-center space-x-2 bg-white/10 hover:bg-white/20 text-white font-medium px-5 py-2.5 rounded-lg backdrop-blur border border-white/10 transition">
+            <i data-lucide="info" class="w-5 h-5"></i>
+            <span>Details</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONTENT ROWS -->
+    <div class="space-y-10 px-4 sm:px-10 pb-20 -mt-8 relative z-20">
+      <!-- Trending Row -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl sm:text-2xl font-bold flex items-center space-x-2">
+            <i data-lucide="flame" class="w-5 h-5 text-red-500"></i>
+            <span>Trending Movies</span>
+          </h2>
+        </div>
+        <div id="rowTrending" class="row-scroll flex space-x-4 overflow-x-auto py-2"></div>
+      </section>
+
+      <!-- Popular TV Series Row -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl sm:text-2xl font-bold flex items-center space-x-2">
+            <i data-lucide="tv" class="w-5 h-5 text-blue-400"></i>
+            <span>Popular TV Series</span>
+          </h2>
+        </div>
+        <div id="rowSeries" class="row-scroll flex space-x-4 overflow-x-auto py-2"></div>
+      </section>
+
+      <!-- Top Rated Row -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl sm:text-2xl font-bold flex items-center space-x-2">
+            <i data-lucide="award" class="w-5 h-5 text-yellow-400"></i>
+            <span>Top Rated All Time</span>
+          </h2>
+        </div>
+        <div id="rowTopRated" class="row-scroll flex space-x-4 overflow-x-auto py-2"></div>
+      </section>
+
+      <!-- Action & Sci-Fi Row -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl sm:text-2xl font-bold flex items-center space-x-2">
+            <i data-lucide="zap" class="w-5 h-5 text-purple-400"></i>
+            <span>Action & Sci-Fi</span>
+          </h2>
+        </div>
+        <div id="rowAction" class="row-scroll flex space-x-4 overflow-x-auto py-2"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- DETAILS MODAL -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 modal-backdrop">
+    <div class="modal-content-box bg-[#12141d] border border-white/10 rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto relative shadow-2xl">
+      <button onclick="closeDetailModal()" class="absolute top-4 right-4 z-20 bg-black/60 hover:bg-red-600 text-white p-2 rounded-full transition">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <!-- Modal Hero Header -->
+      <div class="relative h-64 sm:h-80 w-full overflow-hidden">
+        <img id="modalBackdrop" src="" alt="" class="w-full h-full object-cover">
+        <div class="absolute inset-0 bg-gradient-to-t from-[#12141d] via-[#12141d]/60 to-transparent"></div>
+        <div class="absolute bottom-4 left-6 right-6 flex items-end space-x-4">
+          <img id="modalPoster" src="" alt="" class="w-24 sm:w-32 rounded-lg shadow-xl border border-white/10 hidden sm:block">
+          <div class="space-y-2">
+            <span id="modalTypeBadge" class="bg-red-600 text-xs px-2 py-0.5 rounded font-bold uppercase">Movie</span>
+            <h2 id="modalTitle" class="text-2xl sm:text-3xl font-bold text-white">Title</h2>
+            <div class="flex flex-wrap items-center gap-3 text-xs sm:text-sm text-gray-300">
+              <span id="modalYear">2026</span>
+              <span>•</span>
+              <span id="modalRating" class="flex items-center text-yellow-400"><i data-lucide="star" class="w-3.5 h-3.5 fill-yellow-400 mr-1"></i>8.0</span>
+              <span>•</span>
+              <span id="modalGenres">Action, Drama</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-6 space-y-6">
+        <div>
+          <h3 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-2">Synopsis</h3>
+          <p id="modalOverview" class="text-gray-300 leading-relaxed text-sm sm:text-base"></p>
+        </div>
+
+        <!-- TV Shows Season & Episode Selector -->
+        <div id="tvEpisodesContainer" class="hidden space-y-4 pt-4 border-t border-white/10">
+          <div class="flex items-center justify-between">
+            <h3 class="text-lg font-bold flex items-center space-x-2">
+              <i data-lucide="list-video" class="w-5 h-5 text-red-500"></i>
+              <span>Episodes</span>
+            </h3>
+            <select id="seasonSelect" onchange="changeSeason()" class="bg-[#181b26] text-sm text-white px-3 py-1.5 rounded-lg border border-white/10 focus:outline-none focus:border-red-500">
+            </select>
+          </div>
+          <div id="episodesGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5 max-h-56 overflow-y-auto p-1"></div>
+        </div>
+
+        <!-- Action Watch Button -->
+        <div class="pt-4 flex items-center space-x-3">
+          <button id="modalPlayBtn" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-bold flex items-center justify-center space-x-2 shadow-lg shadow-red-600/30 transition">
+            <i data-lucide="play" class="w-5 h-5 fill-white"></i>
+            <span>Start Streaming</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIDEO PLAYER MODAL -->
+  <div id="playerModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 modal-backdrop">
+    <div class="modal-content-box bg-[#090a0f] border border-white/10 rounded-2xl w-full max-w-5xl overflow-hidden relative shadow-2xl flex flex-col">
+      <!-- Player Header -->
+      <div class="px-4 py-3 bg-[#12141d] border-b border-white/10 flex items-center justify-between">
+        <div class="flex items-center space-x-3 truncate">
+          <span class="bg-red-600 text-white text-xs px-2 py-0.5 rounded font-bold uppercase">Now Playing</span>
+          <h3 id="playerTitle" class="text-sm sm:text-base font-semibold text-white truncate">Movie Title</h3>
+          <span id="playerEpTag" class="text-xs text-gray-400 hidden">S1 E1</span>
+        </div>
+        <button onclick="closePlayer()" class="text-gray-400 hover:text-white p-1 rounded-lg transition">
+          <i data-lucide="x" class="w-6 h-6"></i>
+        </button>
+      </div>
+
+      <!-- Player Frame -->
+      <div class="video-container">
+        <iframe id="videoIframe" src="" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture"></iframe>
+      </div>
+
+      <!-- Server & Episode Switcher Bar -->
+      <div class="p-3 sm:p-4 bg-[#12141d] border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+        <div class="flex items-center space-x-2">
+          <span class="text-gray-400 flex items-center"><i data-lucide="server" class="w-4 h-4 mr-1 text-red-500"></i> Server:</span>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="switchServer('vidsrc')" class="server-btn px-2.5 py-1 rounded-md bg-[#181b26] hover:bg-gray-800 text-gray-300 border border-white/10 transition active" id="server-vidsrc">VidSrc</button>
+            <button onclick="switchServer('multiaudio')" class="server-btn px-2.5 py-1 rounded-md bg-[#181b26] hover:bg-gray-800 text-yellow-400 font-semibold border border-yellow-500/30 transition" id="server-multiaudio">🎧 Multi-Audio (Hindi)</button>
+            <button onclick="switchServer('superembed')" class="server-btn px-2.5 py-1 rounded-md bg-[#181b26] hover:bg-gray-800 text-gray-300 border border-white/10 transition" id="server-superembed">SuperEmbed</button>
+            <button onclick="switchServer('vidlink')" class="server-btn px-2.5 py-1 rounded-md bg-[#181b26] hover:bg-gray-800 text-gray-300 border border-white/10 transition" id="server-vidlink">VidLink</button>
+            <button onclick="switchServer('autoembed')" class="server-btn px-2.5 py-1 rounded-md bg-[#181b26] hover:bg-gray-800 text-gray-300 border border-white/10 transition" id="server-autoembed">AutoEmbed</button>
+            <button onclick="switchServer('moviebox')" class="server-btn px-2.5 py-1 rounded-md bg-[#181b26] hover:bg-gray-800 text-gray-300 border border-white/10 transition" id="server-moviebox">Moviebox API</button>
+          </div>
+        </div>
+
+        <div id="playerNavBtns" class="flex items-center space-x-2 hidden">
+          <button onclick="prevEpisode()" class="px-3 py-1 bg-[#181b26] hover:bg-gray-800 text-gray-300 rounded-md border border-white/10 flex items-center space-x-1">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            <span>Prev</span>
+          </button>
+          <button onclick="nextEpisode()" class="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded-md flex items-center space-x-1">
+            <span>Next</span>
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="modal-content-box bg-[#12141d] border border-white/10 rounded-2xl w-full max-w-md p-6 relative shadow-2xl space-y-5">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <h3 class="text-lg font-bold flex items-center space-x-2">
+          <i data-lucide="settings" class="w-5 h-5 text-red-500"></i>
+          <span>API & Backend Settings</span>
+        </h3>
+        <button onclick="closeSettings()" class="text-gray-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4 text-sm">
+        <div>
+          <label class="block text-gray-300 font-medium mb-1">Hugging Face Space API URL</label>
+          <input 
+            type="text" 
+            id="hfApiInput" 
+            placeholder="https://yourusername-moviebox-api.hf.space"
+            class="w-full bg-[#181b26] border border-white/10 rounded-lg px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-red-500"
+          />
+          <p class="text-xs text-gray-400 mt-1">Leave empty to use built-in multi-server streaming (VidSrc, SuperEmbed, etc.).</p>
+        </div>
+
+        <div class="flex items-center justify-between p-3 rounded-lg bg-[#181b26] border border-white/10">
+          <span class="text-gray-300">Default Stream Engine</span>
+          <span class="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded font-medium">Multi-Source HD</span>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-3 pt-2">
+        <button onclick="saveSettings()" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 rounded-xl transition">
+          Save Settings
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="border-t border-white/10 bg-[#07080c] py-8 text-center text-xs text-gray-500 space-y-2">
+    <p>FlixBox • Free Streaming Web App • Powered by Hugging Face Spaces & Multi-Source CDN</p>
+    <p class="text-gray-600">Educational Demonstration Project. All content streamed from public external providers.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

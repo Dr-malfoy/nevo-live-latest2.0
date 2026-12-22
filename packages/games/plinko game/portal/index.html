@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEXUS // 3D Cyberpunk HTML5 Arcade</title>
+  <link rel="stylesheet" href="/portal/css/portal.css" />
+</head>
+<body>
+  <canvas id="cyber-bg-canvas"></canvas>
+  <div class="scanline-overlay"></div>
+
+  <div class="app-shell">
+    <!-- Cyber HUD Navbar -->
+    <nav class="cyber-nav">
+      <a href="/" class="brand-wrap">
+        <div class="brand-cube">🕹️</div>
+        <div>
+          <div class="brand-title" id="portal-brand-title">NEXUS // 3D ARCADE</div>
+          <div class="brand-sub">HTML5 3D Game Hub &amp; API Engine</div>
+        </div>
+      </a>
+
+      <div class="nav-actions">
+        <span class="pill-btn" id="game-count-badge" style="cursor:default;">Loading...</span>
+        <button class="btn-cyber" id="btn-open-api-docs">⚡ API &amp; Embed</button>
+        <a href="/admin" class="btn-cyber primary">🚀 Upload / Admin Studio</a>
+      </div>
+    </nav>
+
+    <!-- 3D Featured Hero -->
+    <section class="hero-3d-stage" id="hero-stage">
+      <div class="hero-card" id="hero-tilt-card">
+        <div class="hero-left">
+          <div class="hero-badge">✦ FEATURED 3D ARCADE UNIT</div>
+          <h1 class="hero-title" id="hero-game-title">Plinko Arcade</h1>
+          <p class="hero-desc" id="hero-game-desc">
+            Loading arcade module...
+          </p>
+          <div class="hero-cta-row">
+            <button class="btn-cyber primary" id="hero-play-btn">▶ Play Now</button>
+            <button class="btn-cyber magenta" id="hero-embed-btn">🔑 Use via API Key</button>
+            <a href="/admin" class="btn-cyber">➕ Upload More Games</a>
+          </div>
+        </div>
+
+        <div class="hero-right">
+          <div class="holo-orb-frame" id="hero-holo-frame">
+            <div class="holo-emoji" id="hero-game-icon">💎</div>
+            <div class="holo-label" id="hero-game-cat">ARCADE</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filter & Search -->
+    <section class="toolbar">
+      <div class="filter-pills" id="category-pills">
+        <button class="pill-btn active" data-cat="ALL">All Games</button>
+      </div>
+      <div class="search-box">
+        <input type="text" id="game-search-input" placeholder="Search games by title or genre..." />
+      </div>
+    </section>
+
+    <!-- 3D Game Cards Grid -->
+    <section class="games-grid" id="games-grid"></section>
+  </div>
+
+  <!-- 3D Theater Game Player Modal -->
+  <div class="modal-backdrop" id="theater-modal">
+    <div class="theater-shell">
+      <div class="theater-header">
+        <div class="theater-title-wrap">
+          <span id="theater-icon">🎮</span>
+          <span id="theater-title">Game Title</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-cyber sm" id="theater-reload">↻ Reload</button>
+          <button class="btn-cyber sm" id="theater-fullscreen">⛶ Fullscreen</button>
+          <a class="btn-cyber sm" id="theater-newtab" target="_blank" rel="noopener">↗ Open Tab</a>
+          <button class="btn-cyber sm danger" id="theater-close">✕ Close</button>
+        </div>
+      </div>
+      <iframe class="theater-frame" id="theater-iframe" allow="autoplay; fullscreen; gamepad" allowfullscreen></iframe>
+    </div>
+  </div>
+
+  <!-- Quick API & Embed Info Modal -->
+  <div class="modal-backdrop" id="api-modal">
+    <div class="info-modal-shell">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h2 style="margin:0; font-family:var(--font-display); color:var(--cyan);">⚡ External API &amp; Embed Guide</h2>
+        <button class="btn-cyber sm danger" id="api-modal-close">✕ Close</button>
+      </div>
+      <p style="color:var(--text-muted); font-size:14px; line-height:1.6;">
+        Use your API Key on any external website, Android/Flutter WebView, or partner app to fetch your games or embed them directly. Generate &amp; manage keys in <a href="/admin" style="color:var(--cyan);">Admin Studio</a>.
+      </p>
+
+      <div style="margin:16px 0;">
+        <div style="font-size:12px; color:var(--cyan); font-weight:700; margin-bottom:6px;">1. IFRAME EMBED (PROTECTED BY API KEY)</div>
+        <div class="code-block" id="modal-iframe-code"></div>
+      </div>
+
+      <div style="margin:16px 0;">
+        <div style="font-size:12px; color:var(--cyan); font-weight:700; margin-bottom:6px;">2. JAVASCRIPT SDK EMBED</div>
+        <div class="code-block" id="modal-sdk-code"></div>
+      </div>
+
+      <div style="margin:16px 0;">
+        <div style="font-size:12px; color:var(--cyan); font-weight:700; margin-bottom:6px;">3. REST API ENDPOINT (LIST ALL ALLOWED GAMES)</div>
+        <div class="code-block" id="modal-rest-code"></div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px;">
+        <a href="/admin#keys" class="btn-cyber primary">🔑 Manage API Keys in Admin</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="portal-toast"></div>
+
+  <script src="/portal/js/cyber3d.js"></script>
+  <script src="/portal/js/portal.js"></script>
+</body>
+</html>

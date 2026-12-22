@@ -1351,6 +1351,10 @@ export const LiveRoom = ({
           }}
           onLeaveStream={onLeave}
           currentUserId={user?._id}
+          viewers={viewers}
+          onUserClick={(viewer) => onHostClick?.(viewer as any)}
+          onOpenViewers={() => setShowAudience(true)}
+          roomUid={host?.uid}
           messages={messages}
           onSendMessage={onChatSend}
           onSendGift={(targetHostId, side) => {
@@ -1365,6 +1369,9 @@ export const LiveRoom = ({
           onLike={onLike}
           likeCount={likeCount}
           recentGifts={pkBattle.recentGifts || []}
+          wish={pkBattle.wish || null}
+          topGifters={pkBattle.topGifters || []}
+          coGuests={pkBattle.coGuests || []}
           cameraOn={cameraOn}
           micOn={micOn}
           videoEnabled={videoEnabled}

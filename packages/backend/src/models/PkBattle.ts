@@ -1,7 +1,7 @@
 import { Schema, model, Document } from 'mongoose';
 
 /**
- * Party-room PK battle (BACKEND-GUIDE.md §4.9 — #19).
+ * Party-room PK battle (BACKEND-GUIDE.md Ãƒâ€šÃ‚Â§4.9 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â #19).
  *
  * Score = gift value received during the battle window, settled server-side on
  * `endsAt` so a losing client can never decide the result.
@@ -22,6 +22,11 @@ export interface IPkBattleDocument extends Document {
   winnerSide?: 'A' | 'B' | 'draw' | null;
   forfeitedBy?: Schema.Types.ObjectId | null;
   bonusPoints?: number;
+  wish?: { name: string; icon?: string; targetCount: number; receivedCount: number; status: 'active' | 'completed' | 'cleared' };
+  topGifters?: { userId: Schema.Types.ObjectId; nickname: string; avatar?: string; amount: number }[];
+  coGuests?: { userId: Schema.Types.ObjectId; nickname: string; avatar?: string; muted: boolean }[];
+  rewardEndsAt?: Date | null;
+  rewardClaimedBy?: Schema.Types.ObjectId[];
   settledAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -48,7 +53,11 @@ const pkBattleSchema = new Schema<IPkBattleDocument>(
     },
     winnerSide: { type: String, enum: ['A', 'B', 'draw', null], default: null },
     forfeitedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
-    bonusPoints: { type: Number, default: 0 },
+    bonusPoints: { type: Number, default: 0 },    wish: { name: String, icon: String, targetCount: Number, receivedCount: { type: Number, default: 0 }, status: { type: String, enum: ['active', 'completed', 'cleared'], default: 'active' } },
+    topGifters: [{ userId: { type: Schema.Types.ObjectId, ref: 'User' }, nickname: String, avatar: String, amount: { type: Number, default: 0 } }],
+    coGuests: [{ userId: { type: Schema.Types.ObjectId, ref: 'User' }, nickname: String, avatar: String, muted: { type: Boolean, default: false } }],
+    rewardEndsAt: { type: Date, default: () => new Date(Date.now() + 10 * 60_000) },
+    rewardClaimedBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     settledAt: { type: Date, default: null },
   },
   { timestamps: true }

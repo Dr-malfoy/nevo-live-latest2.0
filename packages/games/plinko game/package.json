@@ -1,0 +1,9 @@
+{
+  "name": "nexus-3d-arcade-portal",
+  "version": "1.0.0",
+  "description": "3D Cyberpunk HTML5 Game Portal with Game Uploader & API Key Embed System",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -122,7 +122,7 @@ export const RoomChatPanel = ({
         message:
           m.kind === 'join'
             ? `${m.nickname || 'Guest'} joined`
-            : `${m.nickname || 'Guest'} sent ${m.gift || 'a gift'} ×${m.count || 1}`,
+            : `${m.nickname || 'Guest'} sent ${typeof m.gift === 'object' ? (m.gift as any)?.name || 'a gift' : m.gift || 'a gift'} ×${m.count || 1}`,
         timestamp: (m as any).createdAt ? new Date((m as any).createdAt).getTime() : idx,
       }));
 
@@ -213,7 +213,7 @@ export const RoomChatPanel = ({
     return (
       <div
         key={ev.id}
-        className={`rounded-xl px-2.5 py-1.5 backdrop-blur-md text-[11px] leading-snug border ${
+        className={`rounded-xl px-2.5 py-1.5 backdrop-blur-md text-[12.5px] leading-snug border ${
           isFire
             ? 'bg-gradient-to-r from-orange-600/70 to-rose-600/65 border-orange-300/30 text-white'
             : isLucky

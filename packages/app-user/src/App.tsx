@@ -934,6 +934,18 @@ export default function App() {
               }
             />
             <Route
+              path="/game/ace-master"
+              element={
+                <ProtectedRoute>
+                  <IframeGamePage
+                    gameKey="ace-master"
+                    title="Ace Master"
+                    src="/games/ace-master/index.html"
+                  />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/roulette"
               element={
                 <ProtectedRoute>

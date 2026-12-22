@@ -144,6 +144,22 @@ export const pkApi = {
     return res.data?.data ?? res.data;
   },
 
+  updateWish: async (battleId: string, wish: { name: string; icon?: string; targetCount: number } | null) => {
+    const res = await client.put(`/pk/${battleId}/wish`, { wish });
+    return res.data?.data ?? res.data;
+  },
+  updateGuests: async (battleId: string, coGuests: unknown[]) => {
+    const res = await client.put(`/pk/${battleId}/guests`, { coGuests });
+    return res.data?.data ?? res.data;
+  },
+  claimReward: async (battleId: string) => {
+    const res = await client.post(`/pk/${battleId}/reward/claim`);
+    return res.data?.data ?? res.data;
+  },
+  getLivePkSnapshot: async (battleId: string) => {
+    const res = await client.get(`/pk/${battleId}/live-snapshot`);
+    return res.data?.data ?? res.data;
+  },
   endLivePk: async (battleId: string) => {
     const res = await client.post(`/pk/${battleId}/end`);
     return res.data?.data ?? res.data;

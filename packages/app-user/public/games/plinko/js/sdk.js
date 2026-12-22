@@ -218,6 +218,15 @@ class PlinkoBridgeSDK {
         if (!msg || typeof msg !== 'object') return;
 
         switch (msg.action || msg.type) {
+          case 'WALLET_INIT':
+          case 'WALLET_UPDATE':
+          case 'GAME_BET_RESULT':
+          case 'GAME_SETTLE_RESULT':
+            if (typeof msg.balance === 'number') {
+              this.setDiamondBalance(msg.balance);
+            }
+            break;
+
           case 'SET_DIAMONDS':
             if (typeof msg.amount === 'number') {
               this.setDiamondBalance(msg.amount);

@@ -1,0 +1,723 @@
+/* ==========================================================================
+   Plinko Game Styling
+   Replicating the exact mobile arcade casino aesthetic with Diamond Currency
+   ========================================================================== */
+
+:root {
+  --bg-primary: #3d2f78;
+  --bg-dark: #241c52;
+  --bg-card: rgba(27, 21, 65, 0.75);
+  --accent-cyan: #00d2f0;
+  --accent-cyan-glow: rgba(0, 210, 240, 0.6);
+  --accent-green: #00e676;
+  --accent-orange: #ff6d00;
+  --accent-magenta: #ff007f;
+  --gold-glow: rgba(255, 215, 0, 0.4);
+  --text-white: #ffffff;
+  --text-dim: #9aa2cc;
+  --text-gold: #ffea79;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #1a1438;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--text-white);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+/* ==========================================================================
+   Game Main Container
+   Mobile portrait aspect ratio (scalable to any viewport/webview)
+   ========================================================================== */
+.plinko-app-container {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  height: 100%;
+  max-height: 960px;
+  background: radial-gradient(circle at 50% 30%, #4a398c 0%, #30246b 55%, #1d1544 100%);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 0 50px rgba(0, 0, 0, 0.8);
+  overflow: hidden;
+}
+
+/* Diamond pattern overlay matching screenshot */
+.diamond-pattern-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.18;
+  background-image: 
+    linear-gradient(45deg, #705ec9 25%, transparent 25%),
+    linear-gradient(-45deg, #705ec9 25%, transparent 25%),
+    linear-gradient(135deg, #705ec9 25%, transparent 25%),
+    linear-gradient(-135deg, #705ec9 25%, transparent 25%);
+  background-size: 54px 54px;
+  background-position: 27px 0, 27px 0, 0 0, 0 0;
+}
+
+/* ==========================================================================
+   Top Header Bar
+   ========================================================================== */
+.game-header {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px 6px;
+  width: 100%;
+}
+
+/* Diamond Balance Display */
+.balance-container {
+  display: flex;
+  align-items: center;
+  background: linear-gradient(180deg, #1c1543 0%, #100b29 100%);
+  border: 1.5px solid #ffcc00;
+  border-radius: 22px;
+  padding: 3px 4px 3px 10px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.6), inset 0 1px 2px rgba(255, 255, 255, 0.2);
+  gap: 8px;
+}
+
+.diamond-icon-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffe169 0%, #d49a00 100%);
+  box-shadow: 0 0 8px #ffcc00;
+}
+
+.diamond-gem {
+  width: 20px;
+  height: 20px;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4));
+}
+
+.balance-amount {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.btn-add-diamonds {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid #85f099;
+  background: radial-gradient(circle at 40% 30%, #2bd957 0%, #009628 100%);
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5), inset 0 1px 2px rgba(255, 255, 255, 0.5);
+  transition: transform 0.15s ease;
+}
+
+.btn-add-diamonds:active {
+  transform: scale(0.92);
+}
+
+/* Ping Indicator */
+.ping-indicator {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #00e676;
+}
+
+.wifi-icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+/* Header Buttons Group */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.action-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #3a326b 0%, #1e1744 100%);
+  border: 1.5px solid #8172c7;
+  color: #d1c8ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.3);
+  transition: transform 0.12s, border-color 0.15s;
+}
+
+.action-btn:active {
+  transform: scale(0.92);
+}
+
+.action-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+/* Floating Trophy Button */
+.trophy-badge {
+  position: absolute;
+  top: 52px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #ffdf5d 0%, #c48800 100%);
+  border: 2px solid #fff2a6;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6), 0 0 10px rgba(255, 215, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 10;
+  transition: transform 0.15s;
+}
+
+.trophy-badge:active {
+  transform: scale(0.92);
+}
+
+.trophy-badge svg {
+  width: 18px;
+  height: 18px;
+  fill: #5a3d00;
+}
+
+/* ==========================================================================
+   Board Overlay Panels (Player/Multiple Feed & Mine History)
+   ========================================================================== */
+.board-wrapper {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  overflow: hidden;
+}
+
+#plinko-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+/* Left Feed Box (Player / Multiple) */
+.feed-panel {
+  position: absolute;
+  top: 14px;
+  left: 10px;
+  width: 110px;
+  height: 140px;
+  background: rgba(18, 14, 48, 0.72);
+  border: 1px solid #4a3e8c;
+  border-radius: 10px;
+  z-index: 5;
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.feed-tabs {
+  display: flex;
+  border-bottom: 1px solid #3c3275;
+  background: rgba(10, 8, 30, 0.5);
+}
+
+.feed-tab {
+  flex: 1;
+  padding: 4px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  color: #8c83b8;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.feed-tab.active {
+  color: #c9c3ee;
+  background: rgba(70, 56, 138, 0.4);
+}
+
+.feed-list {
+  flex: 1;
+  padding: 4px 6px;
+  overflow-y: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.feed-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  animation: fadeInDown 0.25s ease-out;
+}
+
+.feed-user {
+  color: #a8a0d4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 60px;
+}
+
+/* Right "Mine" Multiplier Column */
+.mine-panel {
+  position: absolute;
+  top: 60px;
+  right: 8px;
+  width: 48px;
+  background: rgba(18, 14, 48, 0.75);
+  border: 1px solid #4a3e8c;
+  border-radius: 8px;
+  z-index: 5;
+  backdrop-filter: blur(4px);
+  padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.mine-header {
+  font-size: 10px;
+  font-weight: 800;
+  color: #a69fd1;
+  margin-bottom: 4px;
+}
+
+.mine-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+}
+
+.mine-badge {
+  position: relative;
+  width: 100%;
+  height: 20px;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  animation: slideInRight 0.25s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+.mine-badge.is-new {
+  height: 28px;
+}
+
+.mine-badge .new-tag {
+  font-size: 7.5px;
+  font-weight: 900;
+  color: #0b0821;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* ==========================================================================
+   Bottom Controls Section
+   ========================================================================== */
+.controls-bottom-bar {
+  position: relative;
+  z-index: 10;
+  background: linear-gradient(180deg, #1f1847 0%, #140f33 100%);
+  border-top: 1.5px solid #443780;
+  padding: 10px 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.7);
+}
+
+/* Bet Amount Stepper */
+.bet-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.control-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: #8c83b8;
+  letter-spacing: 0.5px;
+  margin-bottom: 3px;
+  text-transform: uppercase;
+}
+
+.bet-stepper {
+  display: flex;
+  align-items: center;
+  background: linear-gradient(180deg, #2a2254 0%, #151033 100%);
+  border: 1px solid #57489e;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);
+}
+
+.btn-stepper {
+  width: 32px;
+  height: 38px;
+  background: linear-gradient(180deg, #4d4380 0%, #2f2757 100%);
+  border: none;
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, transform 0.1s;
+}
+
+.btn-stepper:active {
+  background: #251e45;
+}
+
+.bet-display {
+  min-width: 62px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffea79;
+  text-shadow: 0 0 6px rgba(255, 234, 121, 0.4);
+}
+
+/* Risk Level Button */
+.risk-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.btn-risk {
+  height: 38px;
+  padding: 0 10px;
+  background: linear-gradient(180deg, #443c75 0%, #292252 100%);
+  border: 1px solid #6b5aa6;
+  border-radius: 8px;
+  color: #d8d2f7;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.2);
+  transition: transform 0.1s;
+}
+
+.btn-risk:active {
+  transform: scale(0.95);
+}
+
+/* Rows Selector */
+.rows-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rows-selector {
+  display: flex;
+  gap: 4px;
+}
+
+.btn-row-select {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #443c75 0%, #292252 100%);
+  border: 1px solid #6b5aa6;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.2);
+  transition: all 0.2s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+.btn-row-select.active {
+  background: linear-gradient(180deg, #00f0ff 0%, #0099cc 100%);
+  border-color: #72ffff;
+  color: #051a2e;
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.7), inset 0 1px 2px rgba(255, 255, 255, 0.8);
+  font-weight: 900;
+}
+
+/* START / AUTO Button */
+.btn-start {
+  height: 44px;
+  min-width: 82px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #00f04c 0%, #00a62c 100%);
+  border: 1.5px solid #85fca5;
+  color: #03210b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 200, 60, 0.4), inset 0 2px 2px rgba(255, 255, 255, 0.6);
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.1;
+  transition: transform 0.1s, box-shadow 0.15s, background 0.2s;
+}
+
+.btn-start:active {
+  transform: scale(0.94);
+}
+
+.btn-start .subtext {
+  font-size: 7.5px;
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+/* AUTO Mode Orange State matching screenshot */
+.btn-start.auto-active {
+  background: linear-gradient(180deg, #ff8c00 0%, #e05300 100%);
+  border-color: #ffbc75;
+  color: #ffffff;
+  box-shadow: 0 4px 15px rgba(255, 100, 0, 0.6), inset 0 2px 2px rgba(255, 255, 255, 0.6);
+}
+
+.btn-start.auto-active .auto-count {
+  font-size: 16px;
+  font-weight: 900;
+}
+
+/* ==========================================================================
+   Modals (Help, Records, Leaderboard, Deposit)
+   ========================================================================== */
+.game-modal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 100;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.game-modal.active {
+  display: flex;
+}
+
+.modal-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(8, 5, 24, 0.78);
+  backdrop-filter: blur(5px);
+}
+
+.modal-window {
+  position: relative;
+  z-index: 2;
+  width: 86%;
+  max-width: 380px;
+  background: linear-gradient(180deg, #2f2563 0%, #1a1340 100%);
+  border: 1.5px solid #6b5aa6;
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 85%;
+  overflow-y: auto;
+  animation: popIn 0.25s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #4a3c85;
+  padding-bottom: 10px;
+}
+
+.modal-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffea79;
+}
+
+.modal-close-btn {
+  background: none;
+  border: none;
+  color: #a89fdb;
+  font-size: 22px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.modal-body {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d1c8f5;
+}
+
+/* Records List */
+.records-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.record-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(18, 13, 44, 0.6);
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #3c306d;
+  font-size: 12px;
+}
+
+.empty-state {
+  text-align: center;
+  color: #8c83b8;
+  padding: 20px 0;
+}
+
+/* Deposit Quick Options */
+.deposit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.deposit-card {
+  background: linear-gradient(180deg, #3d307d 0%, #20184e 100%);
+  border: 1.5px solid #5d4baf;
+  border-radius: 12px;
+  padding: 12px 8px;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s, border-color 0.15s;
+}
+
+.deposit-card:hover, .deposit-card:active {
+  transform: scale(1.03);
+  border-color: #ffea79;
+}
+
+.deposit-diamonds {
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffea79;
+}
+
+/* Toast Notifications */
+#plinko-toast {
+  position: absolute;
+  top: 75px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-20px);
+  background: rgba(18, 13, 44, 0.95);
+  border: 1px solid #ff5252;
+  color: #ffffff;
+  padding: 8px 18px;
+  border-radius: 20px;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  opacity: 0;
+  transition: all 0.25s ease;
+  z-index: 200;
+}
+
+#plinko-toast.toast-show {
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
+}
+
+/* Keyframe Animations */
+@keyframes fadeInDown {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
+}

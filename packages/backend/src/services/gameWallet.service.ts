@@ -6,6 +6,7 @@ const GAME_CONFIG: Record<string, { name: string; minBet: number; maxBet: number
   'plinko': { name: 'Plinko', minBet: 1, maxBet: 100000, maxWin: 5000000 },
   'lucky-99': { name: 'Lucky 99', minBet: 1, maxBet: 100000, maxWin: 5000000 },
   'roulette': { name: 'Roulette', minBet: 1, maxBet: 100000, maxWin: 5000000 },
+  'ace-master': { name: 'Ace Master', minBet: 1, maxBet: 100000, maxWin: 5000000 },
 };
 
 export const gameWalletService = {
