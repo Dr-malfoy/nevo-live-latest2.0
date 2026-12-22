@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Teen Patti Gold — Royal 3-Chair HTML5 Game</title>
+  <link rel="stylesheet" href="css/style.css?v=17">
+</head>
+<body>
+  <div class="viewport-backdrop">
+    <div id="game-stage" class="game-stage" data-phase="starting">
+      <h1 class="sr-only">Teen Patti Gold 3-Chair Betting Game</h1>
+
+      <!-- Decorative Palace Background Layers -->
+      <div class="palace-bg" aria-hidden="true">
+        <div class="palace-wall"></div>
+        <div class="palace-pillar palace-pillar--left"></div>
+        <div class="palace-pillar palace-pillar--right"></div>
+        <div class="palace-floor-tiles"></div>
+        <div class="palace-carpet"></div>
+      </div>
+
+      <!-- Top HUD -->
+      <header class="top-hud">
+        <div class="hud-left">
+          <button
+            type="button"
+            id="btn-exit"
+            class="hud-circle-btn"
+            aria-label="Leave table"
+            title="Leave Table"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 17l-5-5 5-5v3h9v4h-9v3z" fill="currentColor"/>
+              <path d="M19 4h-5v2h5v12h-5v2h5a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z" fill="currentColor" opacity="0.85"/>
+            </svg>
+          </button>
+
+          <div class="bet-summary-box" aria-live="polite">
+            <div class="bet-summary-row">
+              <span class="bet-summary-label">Total Bet:</span>
+              <span id="hud-total-bet" class="bet-summary-value">0</span>
+            </div>
+            <div class="bet-summary-row">
+              <span class="bet-summary-label">My Bet:</span>
+              <span id="hud-my-bet" class="bet-summary-value">0</span>
+            </div>
+          </div>
+        </div>
+
+        <nav class="hud-right" aria-label="Game tools">
+          <button
+            type="button"
+            id="btn-history"
+            class="hud-circle-btn"
+            aria-label="Round history"
+            title="Round History"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 4v2h8V7H8zm0 4v2h8v-2H8zm0 4v2h5v-2H8z" fill="currentColor"/>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-stats"
+            class="hud-circle-btn"
+            aria-label="Table statistics"
+            title="Table Stats &amp; Trends"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 19h14v2H5v-2zm2-7h3v5H7v-5zm4-5h3v10h-3V7zm4 3h3v7h-3v-7z" fill="currentColor"/>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-info"
+            class="hud-circle-btn"
+            aria-label="Game rules and hand rankings"
+            title="Rules &amp; Hand Rankings"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2l8.66 5v10L12 22l-8.66-5V7L12 2zm0 5.5a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6zm-1.2 4.2v5.3h2.4v-5.3h-2.4z" fill="currentColor"/>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="btn-settings"
+            class="hud-circle-btn"
+            aria-label="Game settings"
+            title="Settings"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19.14 12.94a7.9 7.9 0 0 0 .06-.94 7.9 7.9 0 0 0-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.2 7.2 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.49-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54a7.2 7.2 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.9 7.9 0 0 0-.06.94 7.9 7.9 0 0 0 .06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54a.5.5 0 0 0 .49.42h3.84a.5.5 0 0 0 .49-.42l.36-2.54a7.2 7.2 0 0 0 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" fill="currentColor"/>
+            </svg>
+          </button>
+        </nav>
+
+        <div class="hud-subrow">
+          <div class="ping-indicator" aria-label="Network latency 44 milliseconds">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-4.95-2.95a7 7 0 0 1 9.9 0l1.41-1.41a9 9 0 0 0-12.72 0l1.41 1.41zm-3.54-3.54a12 12 0 0 1 16.98 0l1.41-1.41a14 14 0 0 0-19.8 0l1.41 1.41z" fill="currentColor"/>
+            </svg>
+            <span id="hud-ping">44ms</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Arena -->
+      <main class="arena">
+        <!-- Vertical Road on Right Side (Recent Winning ABC) -->
+        <aside id="recent-beads" class="vertical-beads-road" title="Recent winning rounds (tap to view history)" aria-label="Recent winning rounds (A, B, C)"></aside>
+
+        <!-- Timer & Phase Banner -->
+        <div class="timer-wrap">
+          <div
+            id="timer-badge"
+            class="timer-badge"
+            style="--timer-progress: 100%;"
+            aria-live="polite"
+            aria-label="Round countdown"
+          >
+            <!-- Outer gold bezel with tick marks -->
+            <svg class="timer-svg-ticks" viewBox="0 0 120 120" aria-hidden="true">
+              <!-- 60 tick marks around the bezel -->
+              <g class="timer-ticks">
+                <!-- Tick marks generated via CSS animation trick — we do 12 major + minor via transforms -->
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(0,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(6,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(12,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(18,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(24,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(30,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(36,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(42,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(48,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(54,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(60,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(66,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(72,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(78,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(84,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(90,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(96,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(102,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(108,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(114,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(120,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(126,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(132,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(138,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(144,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(150,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(156,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(162,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(168,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(174,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(180,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(186,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(192,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(198,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(204,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(210,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(216,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(222,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(228,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(234,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(240,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(246,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(252,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(258,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(264,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(270,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(276,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(282,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(288,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(294,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(300,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(306,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(312,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(318,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(324,60,60)"/>
+                <line x1="60" y1="6" x2="60" y2="13" stroke="#ffe57a" stroke-width="2.5" stroke-linecap="round" transform="rotate(330,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(336,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(342,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(348,60,60)"/>
+                <line x1="60" y1="7" x2="60" y2="11" stroke="#f5c842" stroke-width="1.2" stroke-linecap="round" transform="rotate(354,60,60)"/>
+              </g>
+              <!-- Progress arc track -->
+              <circle class="timer-track" cx="60" cy="60" r="50" fill="none" stroke="rgb(0,0,0,0.35)" stroke-width="5"/>
+              <!-- Live progress arc -->
+              <circle
+                id="timer-arc"
+                class="timer-arc"
+                cx="60" cy="60" r="50"
+                fill="none"
+                stroke="url(#arcGrad)"
+                stroke-width="5"
+                stroke-linecap="round"
+                stroke-dasharray="314.16"
+                stroke-dashoffset="0"
+                transform="rotate(-90 60 60)"
+              />
+              <!-- Arc glow duplicate -->
+              <circle
+                class="timer-arc-glow"
+                cx="60" cy="60" r="50"
+                fill="none"
+                stroke="url(#arcGradGlow)"
+                stroke-width="9"
+                stroke-linecap="round"
+                stroke-dasharray="314.16"
+                stroke-dashoffset="0"
+                transform="rotate(-90 60 60)"
+                id="timer-arc-glow"
+                opacity="0.45"
+              />
+              <defs>
+                <linearGradient id="arcGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#00ff88"/>
+                  <stop offset="55%" stop-color="#ffe24a"/>
+                  <stop offset="100%" stop-color="#ff4f1f"/>
+                </linearGradient>
+                <linearGradient id="arcGradGlow" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#00ff88" stop-opacity="0.6"/>
+                  <stop offset="55%" stop-color="#ffe24a" stop-opacity="0.5"/>
+                  <stop offset="100%" stop-color="#ff4f1f" stop-opacity="0.6"/>
+                </linearGradient>
+              </defs>
+            </svg>
+
+            <!-- Gold bezel outer ring -->
+            <span class="timer-bezel" aria-hidden="true"></span>
+            <!-- Dark inner face -->
+            <span class="timer-face" aria-hidden="true">
+              <span class="timer-shine" aria-hidden="true"></span>
+              <span class="timer-label-top" aria-hidden="true">BET</span>
+              <span class="timer-digits">
+                <span id="timer-value">15</span>
+              </span>
+              <span class="timer-label-bot" aria-hidden="true">SEC</span>
+            </span>
+          </div>
+          <div id="phase-pill" class="phase-pill">PLACE YOUR BETS</div>
+        </div>
+
+        <!-- Three Thrones / Seats (A, B, C) -->
+        <section class="thrones-grid" aria-label="Three playing seats A, B, C">
+          <!-- SEAT A (RED) -->
+          <div class="throne-column" data-seat="red">
+            <div class="arch-frame">
+              <div class="arch-inner"></div>
+            </div>
+            <div class="cards-fan" id="cards-red" aria-label="Seat A cards"></div>
+            <div class="hand-rank-badge" id="rank-red"></div>
+            <div class="chair-wrap seat-badge-wrap" aria-hidden="true">
+              <svg class="royal-seat-badge royal-seat-badge--red" viewBox="0 0 140 140" aria-label="Seat A">
+                <defs>
+                  <radialGradient id="badge-gold-rim-red" cx="35%" cy="30%" r="70%">
+                    <stop offset="0%" stop-color="#fffce0"/>
+                    <stop offset="25%" stop-color="#ffd55c"/>
+                    <stop offset="60%" stop-color="#d48a12"/>
+                    <stop offset="100%" stop-color="#703d00"/>
+                  </radialGradient>
+                  <radialGradient id="badge-jewel-red" cx="35%" cy="30%" r="65%">
+                    <stop offset="0%" stop-color="#ff3b68"/>
+                    <stop offset="50%" stop-color="#c40e3d"/>
+                    <stop offset="100%" stop-color="#590014"/>
+                  </radialGradient>
+                  <linearGradient id="badge-letter-gold-a" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="28%" stop-color="#ffea78"/>
+                    <stop offset="70%" stop-color="#f3a712"/>
+                    <stop offset="100%" stop-color="#8c4700"/>
+                  </linearGradient>
+                  <filter id="badge-shadow-a" x="-20%" y="-20%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#000000" flood-opacity="0.8"/>
+                  </filter>
+                </defs>
+                <!-- Outer Gold Medal Bezel -->
+                <circle cx="70" cy="70" r="64" fill="url(#badge-gold-rim-red)" stroke="#522a00" stroke-width="2.5"/>
+                <circle cx="70" cy="70" r="55" fill="url(#badge-jewel-red)" stroke="#ffe17d" stroke-width="3"/>
+                <circle cx="70" cy="70" r="47" fill="none" stroke="rgba(255, 240, 180, 0.45)" stroke-width="1.8" stroke-dasharray="4,3"/>
+                <polygon points="70,9 73,17 81,18 75,23 77,31 70,27 63,31 65,23 59,18 67,17" fill="#fff7b8"/>
+                <text x="70" y="93" font-family="'Segoe UI', Roboto, system-ui, sans-serif" font-weight="900" font-size="68" text-anchor="middle" fill="url(#badge-letter-gold-a)" stroke="#5c2600" stroke-width="3" paint-order="stroke fill" filter="url(#badge-shadow-a)">A</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- SEAT B (BLUE) -->
+          <div class="throne-column" data-seat="blue">
+            <div class="arch-frame">
+              <div class="arch-inner"></div>
+            </div>
+            <div class="cards-fan" id="cards-blue" aria-label="Seat B cards"></div>
+            <div class="hand-rank-badge" id="rank-blue"></div>
+            <div class="chair-wrap seat-badge-wrap" aria-hidden="true">
+              <svg class="royal-seat-badge royal-seat-badge--blue" viewBox="0 0 140 140" aria-label="Seat B">
+                <defs>
+                  <radialGradient id="badge-gold-rim-blue" cx="35%" cy="30%" r="70%">
+                    <stop offset="0%" stop-color="#fffce0"/>
+                    <stop offset="25%" stop-color="#ffd55c"/>
+                    <stop offset="60%" stop-color="#d48a12"/>
+                    <stop offset="100%" stop-color="#703d00"/>
+                  </radialGradient>
+                  <radialGradient id="badge-jewel-blue" cx="35%" cy="30%" r="65%">
+                    <stop offset="0%" stop-color="#3b8bff"/>
+                    <stop offset="50%" stop-color="#1451d8"/>
+                    <stop offset="100%" stop-color="#041f6e"/>
+                  </radialGradient>
+                  <linearGradient id="badge-letter-gold-b" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="28%" stop-color="#ffea78"/>
+                    <stop offset="70%" stop-color="#f3a712"/>
+                    <stop offset="100%" stop-color="#8c4700"/>
+                  </linearGradient>
+                  <filter id="badge-shadow-b" x="-20%" y="-20%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#000000" flood-opacity="0.8"/>
+                  </filter>
+                </defs>
+                <!-- Outer Gold Medal Bezel -->
+                <circle cx="70" cy="70" r="64" fill="url(#badge-gold-rim-blue)" stroke="#522a00" stroke-width="2.5"/>
+                <circle cx="70" cy="70" r="55" fill="url(#badge-jewel-blue)" stroke="#ffe17d" stroke-width="3"/>
+                <circle cx="70" cy="70" r="47" fill="none" stroke="rgba(255, 240, 180, 0.45)" stroke-width="1.8" stroke-dasharray="4,3"/>
+                <polygon points="70,9 73,17 81,18 75,23 77,31 70,27 63,31 65,23 59,18 67,17" fill="#fff7b8"/>
+                <text x="70" y="93" font-family="'Segoe UI', Roboto, system-ui, sans-serif" font-weight="900" font-size="68" text-anchor="middle" fill="url(#badge-letter-gold-b)" stroke="#5c2600" stroke-width="3" paint-order="stroke fill" filter="url(#badge-shadow-b)">B</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- SEAT C (GREEN) -->
+          <div class="throne-column" data-seat="green">
+            <div class="arch-frame">
+              <div class="arch-inner"></div>
+            </div>
+            <div class="cards-fan" id="cards-green" aria-label="Seat C cards"></div>
+            <div class="hand-rank-badge" id="rank-green"></div>
+            <div class="chair-wrap seat-badge-wrap" aria-hidden="true">
+              <svg class="royal-seat-badge royal-seat-badge--green" viewBox="0 0 140 140" aria-label="Seat C">
+                <defs>
+                  <radialGradient id="badge-gold-rim-green" cx="35%" cy="30%" r="70%">
+                    <stop offset="0%" stop-color="#fffce0"/>
+                    <stop offset="25%" stop-color="#ffd55c"/>
+                    <stop offset="60%" stop-color="#d48a12"/>
+                    <stop offset="100%" stop-color="#703d00"/>
+                  </radialGradient>
+                  <radialGradient id="badge-jewel-green" cx="35%" cy="30%" r="65%">
+                    <stop offset="0%" stop-color="#34d94c"/>
+                    <stop offset="50%" stop-color="#149e29"/>
+                    <stop offset="100%" stop-color="#064f12"/>
+                  </radialGradient>
+                  <linearGradient id="badge-letter-gold-c" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="28%" stop-color="#ffea78"/>
+                    <stop offset="70%" stop-color="#f3a712"/>
+                    <stop offset="100%" stop-color="#8c4700"/>
+                  </linearGradient>
+                  <filter id="badge-shadow-c" x="-20%" y="-20%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#000000" flood-opacity="0.8"/>
+                  </filter>
+                </defs>
+                <!-- Outer Gold Medal Bezel -->
+                <circle cx="70" cy="70" r="64" fill="url(#badge-gold-rim-green)" stroke="#522a00" stroke-width="2.5"/>
+                <circle cx="70" cy="70" r="55" fill="url(#badge-jewel-green)" stroke="#ffe17d" stroke-width="3"/>
+                <circle cx="70" cy="70" r="47" fill="none" stroke="rgba(255, 240, 180, 0.45)" stroke-width="1.8" stroke-dasharray="4,3"/>
+                <polygon points="70,9 73,17 81,18 75,23 77,31 70,27 63,31 65,23 59,18 67,17" fill="#fff7b8"/>
+                <text x="70" y="93" font-family="'Segoe UI', Roboto, system-ui, sans-serif" font-weight="900" font-size="68" text-anchor="middle" fill="url(#badge-letter-gold-c)" stroke="#5c2600" stroke-width="3" paint-order="stroke fill" filter="url(#badge-shadow-c)">C</text>
+              </svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- Three Betting Boxes -->
+        <section class="bet-zones-grid" aria-label="Betting zones">
+          <button type="button" class="bet-box bet-box--red" data-bet-seat="red" aria-label="Bet on A, 2.9x payout">
+            <span class="bet-box-header">
+              <span class="bet-seat-tag">A</span>
+              <span class="bet-header-amounts">
+                <span class="bet-my-amount" id="my-bet-red">0</span>/<span class="bet-total-cap" id="table-bet-red">0</span>
+              </span>
+            </span>
+            <span class="bet-box-body">
+              <span class="bet-multiplier">2.9x</span>
+              <span class="bet-chips-layer" id="chips-red" aria-hidden="true"></span>
+            </span>
+          </button>
+
+          <button type="button" class="bet-box bet-box--blue" data-bet-seat="blue" aria-label="Bet on B, 2.9x payout">
+            <span class="bet-box-header">
+              <span class="bet-seat-tag">B</span>
+              <span class="bet-header-amounts">
+                <span class="bet-my-amount" id="my-bet-blue">0</span>/<span class="bet-total-cap" id="table-bet-blue">0</span>
+              </span>
+            </span>
+            <span class="bet-box-body">
+              <span class="bet-multiplier">2.9x</span>
+              <span class="bet-chips-layer" id="chips-blue" aria-hidden="true"></span>
+            </span>
+          </button>
+
+          <button type="button" class="bet-box bet-box--green" data-bet-seat="green" aria-label="Bet on C, 2.9x payout">
+            <span class="bet-box-header">
+              <span class="bet-seat-tag">C</span>
+              <span class="bet-header-amounts">
+                <span class="bet-my-amount" id="my-bet-green">0</span>/<span class="bet-total-cap" id="table-bet-green">0</span>
+              </span>
+            </span>
+            <span class="bet-box-body">
+              <span class="bet-multiplier">2.9x</span>
+              <span class="bet-chips-layer" id="chips-green" aria-hidden="true"></span>
+            </span>
+          </button>
+        </section>
+
+        <!-- Round Intro START Banner -->
+        <div id="start-banner" class="start-banner" aria-live="polite" hidden>
+          <span class="start-spark start-spark--left" aria-hidden="true"></span>
+          <span class="start-text">START</span>
+          <span class="start-spark start-spark--right" aria-hidden="true"></span>
+        </div>
+
+        <div id="toast-message" class="toast-message" role="status" aria-live="polite" hidden></div>
+      </main>
+
+      <!-- Bottom Control Dock -->
+      <footer class="bottom-dock">
+        <div class="balance-pill" title="Your diamond balance" aria-label="Diamond balance">
+          <span class="diamond-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <polygon points="5,4 19,4 23,10 12,21 1,10" fill="#4de8ff" stroke="#d8fcff" stroke-width="1.2"/>
+              <polygon points="5,4 12,10 1,10" fill="#8df3ff"/>
+              <polygon points="19,4 23,10 12,10" fill="#18b7e8"/>
+              <polygon points="5,4 19,4 12,10" fill="#b8fbff"/>
+              <polygon points="1,10 12,10 12,21" fill="#23c8f5"/>
+              <polygon points="12,10 23,10 12,21" fill="#0d8ec9"/>
+            </svg>
+          </span>
+          <span id="player-balance" class="balance-text">26,870,000</span>
+          <span id="balance-delta" class="balance-delta" aria-hidden="true"></span>
+        </div>
+
+        <div class="chips-rack" role="radiogroup" aria-label="Select chip value">
+          <button
+            type="button"
+            class="chip-btn chip-btn--100 is-selected"
+            data-chip-value="100"
+            role="radio"
+            aria-checked="true"
+            aria-label="100 chip"
+          >
+            <span>100</span>
+          </button>
+          <button
+            type="button"
+            class="chip-btn chip-btn--1k"
+            data-chip-value="1000"
+            role="radio"
+            aria-checked="false"
+            aria-label="1K chip"
+          >
+            <span>1K</span>
+          </button>
+          <button
+            type="button"
+            class="chip-btn chip-btn--10k"
+            data-chip-value="10000"
+            role="radio"
+            aria-checked="false"
+            aria-label="10K chip"
+          >
+            <span>10K</span>
+          </button>
+          <button
+            type="button"
+            class="chip-btn chip-btn--100k"
+            data-chip-value="100000"
+            role="radio"
+            aria-checked="false"
+            aria-label="100K chip"
+          >
+            <span>100K</span>
+          </button>
+        </div>
+
+        <button type="button" id="btn-repeat" class="repeat-btn" disabled>
+          <span>Repeat Bet</span>
+          <span class="repeat-dot" aria-hidden="true"></span>
+        </button>
+      </footer>
+
+      <!-- Full-Stage Winner Showcase Overlay -->
+      <div id="result-banner" class="result-banner" aria-live="assertive" hidden>
+        <div class="result-showcase">
+          <!-- Winning colored chair -->
+          <div id="result-winner-chair" class="result-winner-chair" aria-hidden="true"></div>
+
+          <!-- 3 Winning cards behind the Hand Name & WIN Ribbon -->
+          <div class="result-cards-win-stack">
+            <div id="result-cards-row" class="result-cards-row" aria-hidden="true"></div>
+            <div class="win-banner-inner">
+              <div id="result-banner-hand" class="result-hand-name">Single</div>
+              <div class="win-text-wrap">
+                <div class="win-text-shadow" aria-hidden="true">WIN</div>
+                <div class="win-text">WIN</div>
+              </div>
+              <div class="win-ribbon-left" aria-hidden="true"></div>
+              <div class="win-ribbon-right" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <!-- Full-width Bet & Reward bar -->
+          <div class="win-info-row">
+            <div class="win-info-line">
+              <span class="win-info-label">My Bet:</span>
+              <span id="result-my-bet" class="win-info-value">0</span>
+            </div>
+            <div class="win-info-line">
+              <span class="win-info-label">Reward:</span>
+              <span id="result-reward" class="win-info-value win-info-value--reward">0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Native Modal Dialogs -->
+  <dialog id="dialog-info" class="game-dialog" closedby="any" aria-labelledby="dialog-info-title">
+    <div class="dialog-header">
+      <h2 id="dialog-info-title">Rules &amp; Hand Rankings</h2>
+      <form method="dialog">
+        <button type="submit" class="dialog-close" aria-label="Close rules dialog">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-intro">
+        Select a chip (<strong>100</strong> to <strong>100K</strong>) and tap <strong>A</strong>, <strong>B</strong>, or <strong>C</strong> before the timer ends. Each seat receives 3 Teen Patti cards. The highest-ranking hand wins <strong>2.9x</strong>!
+      </p>
+      <ol class="ranking-list">
+        <li><span class="rank-name">1. Trail (Trio)</span><span class="rank-ex">A&#9824; A&#9829; A&#9830;</span></li>
+        <li><span class="rank-name">2. Pure Sequence</span><span class="rank-ex">A&#9829; K&#9829; Q&#9829;</span></li>
+        <li><span class="rank-name">3. Sequence (Run)</span><span class="rank-ex">A&#9824; 2&#9829; 3&#9827;</span></li>
+        <li><span class="rank-name">4. Color (Flush)</span><span class="rank-ex">K&#9830; 9&#9830; 4&#9830;</span></li>
+        <li><span class="rank-name">5. Pair</span><span class="rank-ex">Q&#9824; Q&#9830; 7&#9827;</span></li>
+        <li><span class="rank-name">6. High Card</span><span class="rank-ex">A&#9827; J&#9829; 6&#9830;</span></li>
+      </ol>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-history" class="game-dialog" closedby="any" aria-labelledby="dialog-history-title">
+    <div class="dialog-header">
+      <h2 id="dialog-history-title">Recent Round History</h2>
+      <form method="dialog">
+        <button type="submit" class="dialog-close" aria-label="Close history dialog">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="history-list" class="history-list">
+        <p class="empty-note">No rounds completed yet. Finish a round to see results here.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-stats" class="game-dialog" closedby="any" aria-labelledby="dialog-stats-title">
+    <div class="dialog-header">
+      <h2 id="dialog-stats-title">Seat Win Statistics</h2>
+      <form method="dialog">
+        <button type="submit" class="dialog-close" aria-label="Close statistics dialog">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div class="stats-grid">
+        <div class="stat-card stat-card--red">
+          <div class="stat-label">A Wins</div>
+          <div id="stat-red" class="stat-val">0%</div>
+        </div>
+        <div class="stat-card stat-card--blue">
+          <div class="stat-label">B Wins</div>
+          <div id="stat-blue" class="stat-val">0%</div>
+        </div>
+        <div class="stat-card stat-card--green">
+          <div class="stat-label">C Wins</div>
+          <div id="stat-green" class="stat-val">0%</div>
+        </div>
+      </div>
+      <p id="stat-totals" class="dialog-note">Total Rounds Played: 0 &bull; Net Session P/L: 0</p>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-settings" class="game-dialog" closedby="any" aria-labelledby="dialog-settings-title">
+    <div class="dialog-header">
+      <h2 id="dialog-settings-title">Game Settings</h2>
+      <form method="dialog">
+        <button type="submit" class="dialog-close" aria-label="Close settings dialog">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <label class="setting-row">
+        <span>Sound Effects</span>
+        <input type="checkbox" id="toggle-sound" checked>
+      </label>
+      <label class="setting-row">
+        <span>Simulate Crowd Bets</span>
+        <input type="checkbox" id="toggle-bots" checked>
+      </label>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-exit" class="game-dialog" closedby="any" aria-labelledby="dialog-exit-title">
+    <div class="dialog-header">
+      <h2 id="dialog-exit-title">Leave Table?</h2>
+      <form method="dialog">
+        <button type="submit" class="dialog-close" aria-label="Close leave confirmation">&times;</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-intro">Do you want to leave the current Teen Patti Gold table?</p>
+      <form method="dialog" class="confirm-actions">
+        <button value="cancel" class="action-pill-btn action-pill-btn--secondary" autofocus>Stay</button>
+        <button value="leave" class="action-pill-btn">Leave Table</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/game.js?v=13"></script>
+</body>
+</html>

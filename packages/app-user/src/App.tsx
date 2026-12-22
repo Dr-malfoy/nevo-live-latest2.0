@@ -946,6 +946,18 @@ export default function App() {
               }
             />
             <Route
+              path="/game/teen-patti-gold"
+              element={
+                <ProtectedRoute>
+                  <IframeGamePage
+                    gameKey="teen-patti-gold"
+                    title="Teen Patti Gold"
+                    src="/games/teen-patti-gold/index.html"
+                  />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/roulette"
               element={
                 <ProtectedRoute>

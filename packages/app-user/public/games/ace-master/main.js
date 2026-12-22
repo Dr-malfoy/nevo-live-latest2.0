@@ -105,6 +105,10 @@ spinBtn.addEventListener("click", ()=> {//-----------------clicked-----------
     isScatter_Ongoing = true;
     useFreeSpins();
   }else{
+    if (currentBalance < currentBet) {
+      alert("Insufficient diamond balance!");
+      return;
+    }
     isScatter_Ongoing = false;
     roll();
   }
@@ -544,7 +548,7 @@ function rotateAnimation() {
 
 /* --- Cabinet UI Controls & Readouts --- */
 let currentBet = 30;
-let currentBalance = 1000;
+let currentBalance = 0;
 let currentWin = 0;
 let cascadeStep = 0;
 const multiplierSteps = [1, 2, 3, 5];

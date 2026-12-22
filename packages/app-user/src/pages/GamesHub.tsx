@@ -27,14 +27,6 @@ const BUILT_IN_GAMES: GameItem[] = [
     color: 'linear-gradient(135deg, #FF416C 0%, #FF4B2B 100%)',
   },
   {
-    key: 'teenpatti',
-    name: '3 Patti',
-    currency: 'diamond',
-    launchUrl: '/game/teenpatti',
-    badge: 'POPULAR ♠️',
-    color: 'linear-gradient(135deg, #11998E 0%, #38EF7D 100%)',
-  },
-  {
     key: 'fortune-royal',
     name: 'Fortune Royal',
     currency: 'diamond',
@@ -74,6 +66,14 @@ const BUILT_IN_GAMES: GameItem[] = [
     badge: 'NEW 🃏',
     color: 'linear-gradient(135deg, #f59e0b 0%, #b45309 100%)',
   },
+  {
+    key: 'teen-patti-gold',
+    name: 'Teen Patti Gold',
+    currency: 'diamond',
+    launchUrl: '/game/teen-patti-gold',
+    badge: 'GOLD 👑',
+    color: 'linear-gradient(135deg, #D97706 0%, #F59E0B 100%)',
+  },
 ];
 
 const QUICK_ACTIONS = [
@@ -95,6 +95,7 @@ export const GamesHub = () => {
   const [loading, setLoading] = useState(true);
   const [live, setLive] = useState(true);
   const [warningOpen, setWarningOpen] = useState(true);
+  const [winnersModalOpen, setWinnersModalOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,6 +109,7 @@ export const GamesHub = () => {
         if (cancelled) return;
         const rawItems = home?.data?.games ?? list?.data ?? [];
         const items = rawItems
+          .filter((item: GameItem) => item.key !== 'teenpatti')
           .map((item: GameItem) => {
             if (item.key === 'aviator') {
               return {
@@ -151,6 +153,7 @@ export const GamesHub = () => {
   }, []);
 
   const visible = games
+    .filter((g) => g.key !== 'teenpatti')
     .filter((g) =>
       tab === 'diamonds' ? g.currency === 'diamond' : g.currency === 'coupon'
     );
@@ -159,6 +162,11 @@ export const GamesHub = () => {
     if (game.key === 'aviator' || game.launchUrl === '/aviator') return '/game/aviator';
     if (game.key === 'teenpatti' || game.launchUrl === '/teenpatti') return '/game/teenpatti';
     if (game.key === 'roulette' || game.launchUrl === '/roulette') return '/game/roulette';
+    if (game.key === 'fortune-royal') return '/game/fortune-royal';
+    if (game.key === 'plinko') return '/game/plinko';
+    if (game.key === 'lucky-99') return '/game/lucky-99';
+    if (game.key === 'ace-master') return '/game/ace-master';
+    if (game.key === 'teen-patti-gold') return '/game/teen-patti-gold';
     return game.launchUrl;
   };
 
@@ -241,7 +249,11 @@ export const GamesHub = () => {
 
       {/* Winner ticker (#70.4) */}
       {winners.length > 0 && (
-        <div className="mx-3 mt-3 h-11 rounded-full bg-[#FFF0F0] flex items-center gap-2 px-3">
+        <button
+          type="button"
+          onClick={() => setWinnersModalOpen(true)}
+          className="mx-3 mt-3 w-[calc(100%-1.5rem)] h-11 rounded-full bg-[#FFF0F0] hover:bg-[#FFE4E4] flex items-center gap-2 px-3 text-left transition active:scale-[0.99]"
+        >
           <Avatar src={winners[0].avatar} nickname={winners[0].nickname} size="xs" />
           <p className="flex-1 text-[12px] truncate">
             <span className="text-accent-600 font-semibold">{winners[0].nickname}</span>
@@ -250,6 +262,47 @@ export const GamesHub = () => {
               {compactNumber(winners[0].amount)}
             </span>
           </p>
+          <span className="text-[11px] font-semibold text-[#FF4D8A]">View all →</span>
+        </button>
+      )}
+
+      {/* All Winners Modal */}
+      {winnersModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setWinnersModalOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-md max-h-[75vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+              <h3 className="text-sm font-bold text-gray-900">Recent Game Winners</h3>
+              <button
+                type="button"
+                onClick={() => setWinnersModalOpen(false)}
+                className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-600"
+                aria-label="Close winners"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto divide-y divide-gray-100 px-4 py-2">
+              {winners.map((w, idx) => (
+                <div key={`${w.nickname}-${idx}`} className="py-2.5 flex items-center gap-3">
+                  <span className="w-5 text-xs font-bold text-gray-400 tabular-nums">#{idx + 1}</span>
+                  <Avatar src={w.avatar} nickname={w.nickname} size="xs" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-semibold text-gray-900 truncate">{w.nickname}</p>
+                    {w.gameName && <p className="text-[11px] text-gray-500 truncate">{w.gameName}</p>}
+                  </div>
+                  <span className="text-xs font-bold text-[#FF4D8A] tabular-nums">
+                    +{compactNumber(w.amount)} 💎
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

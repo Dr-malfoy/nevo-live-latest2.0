@@ -35,7 +35,7 @@ import AgoraRTC from 'agora-rtc-sdk-ng';
 import { getMediaUrl } from '../../lib/media';
 import { MicRequestBanner } from './MicRequestBanner';
 import { GiftPopupStack } from '../room-overlay/GiftPopupStack';
-import { RoomChatPanel } from '../room-overlay/RoomChatPanel';
+import { RoomChatPanel, type GlobalFeedMessage, type RoomSystemMessage } from '../room-overlay/RoomChatPanel';
 import { WomenHostMissionWidget } from '../room-overlay/WomenHostMissionWidget';
 import { MakeAWishModal } from '../room-overlay/MakeAWishModal';
 import { roomOverlayApi, type RoomWishState } from '../../api/roomOverlay.api';
@@ -910,6 +910,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     progressPercent: 0,
   });
   const [overlayWish, setOverlayWish] = useState<RoomWishState | null>(null);
+  const [overlayGlobalFeed, setOverlayGlobalFeed] = useState<GlobalFeedMessage[]>([]);
+  const [overlayRoomEvents, setOverlayRoomEvents] = useState<RoomSystemMessage[]>([]);
 
   useEffect(() => {
     const rid = currentStreamId || (isSideA ? streamIdA : streamIdB);
@@ -928,6 +930,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
         if (d && 'wish' in d) {
           setOverlayWish(d.wish ?? null);
+        }
+        if (Array.isArray(d?.recentGlobalFeed)) {
+          setOverlayGlobalFeed(d.recentGlobalFeed);
+        }
+        if (Array.isArray(d?.recentRoomEvents)) {
+          setOverlayRoomEvents(d.recentRoomEvents);
         }
       })
       .catch(() => {});
@@ -2415,8 +2423,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           <RoomChatPanel
             socket={socket}
             roomType="pk"
-            roomId={currentStreamId || streamIdA || ''}
+            roomId={currentStreamId || (isSideA ? streamIdA : streamIdB) || streamIdA || ''}
             messages={messages}
+            initialGlobalFeed={overlayGlobalFeed}
+            initialRoomEvents={overlayRoomEvents}
             onOpenGiftTab={() => onSendGift(ownHost.userId, 'left')}
             onMinimizeBeforeNavigate={onMinimize}
           />

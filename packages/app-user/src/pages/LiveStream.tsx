@@ -1374,7 +1374,13 @@ export const LiveStreamPage = ({
     if (currentUser) {
       setChatMessages((prev) => [
         ...prev,
-        { userId: currentUser._id, nickname: currentUser.nickname, avatar: currentUser.avatar, message },
+        {
+          userId: currentUser._id,
+          nickname: currentUser.nickname,
+          avatar: currentUser.avatar,
+          message,
+          createdAt: new Date().toISOString(),
+        } as any,
       ]);
     }
   }, [socket, id]);
