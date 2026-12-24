@@ -517,24 +517,27 @@ export const streamService = {
   async leaveStream(streamId: string, userId?: string) {
     if (userId) {
       // Idempotent per-viewer decrement — remove from the set and decrement
-      // only when the count is above zero so it can never go negative.
+      // only when the user is actually in `viewers` (prevents duplicate usersLeft on double disconnect).
       await LiveStream.updateOne(
         { _id: streamId, viewers: userId, viewerCount: { $gt: 0 } },
-        { $pull: { viewers: userId }, $inc: { viewerCount: -1 } }
+        { $pull: { viewers: userId }, $inc: { viewerCount: -1, usersLeft: 1 } }
       );
     } else {
       // Legacy path (no viewer id) — guarded decrement.
       await LiveStream.updateOne(
         { _id: streamId, viewerCount: { $gt: 0 } },
-        { $inc: { viewerCount: -1 } }
+        { $inc: { viewerCount: -1, usersLeft: 1 } }
       );
     }
 
     try {
-      const currentStream = await LiveStream.findById(streamId).select('viewerCount').lean();
+      const currentStream = await LiveStream.findById(streamId).select('viewerCount usersLeft').lean();
       const count = Math.max(0, currentStream?.viewerCount ?? 0);
       const { getIO } = await import('../socket');
-      getIO()?.to(`stream:${streamId}`).emit('stream:viewer-count', { count });
+      getIO()?.to(`stream:${streamId}`).emit('stream:viewer-count', {
+        count,
+        usersLeft: currentStream?.usersLeft ?? 0,
+      });
     } catch {}
   },
 

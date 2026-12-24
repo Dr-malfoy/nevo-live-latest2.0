@@ -5,17 +5,18 @@ import {
   PiGiftFill as GiftIcon,
   PiMicrophoneFill as Mic,
   PiMicrophoneSlashFill as MicOff,
-  PiPaperPlaneRightFill as SendIcon,
   PiSlidersBold as ToolsGrid,
   PiSparkleFill as EffectsIcon,
 } from 'react-icons/pi';
+import { MessageInput, type MentionUser } from '../MessageInput';
 
 interface PKBottomBarProps {
   showChatInput: boolean;
   setShowChatInput: React.Dispatch<React.SetStateAction<boolean>>;
-  textInput: string;
-  setTextInput: (val: string) => void;
-  onSendChat: (e: React.FormEvent) => void;
+  onSendChatMessage: (message: string, mentions?: string[]) => void;
+  mentionUsers?: MentionUser[];
+  socket?: any;
+  roomId?: string;
   micOn: boolean;
   canToggleMic: boolean;
   onToggleMic?: () => void;
@@ -30,9 +31,10 @@ interface PKBottomBarProps {
 export const PKBottomBar = React.memo(({
   showChatInput,
   setShowChatInput,
-  textInput,
-  setTextInput,
-  onSendChat,
+  onSendChatMessage,
+  mentionUsers,
+  socket,
+  roomId,
   micOn,
   canToggleMic,
   onToggleMic,
@@ -46,24 +48,20 @@ export const PKBottomBar = React.memo(({
   return (
     <div className="relative z-20 shrink-0 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       {showChatInput && (
-        <form onSubmit={onSendChat} className="mb-2 flex items-center gap-2">
-          <input
+        <div className="mb-2">
+          <MessageInput
+            onSend={(msg, mentions) => {
+              onSendChatMessage(msg, mentions);
+              setShowChatInput(false);
+            }}
             autoFocus
-            type="text"
-            value={textInput}
-            onChange={(e) => setTextInput(e.target.value)}
-            placeholder="Say something..."
-            className="h-10 min-w-0 flex-1 rounded-full border border-white/15 bg-black/45 px-4 text-xs text-white outline-none backdrop-blur-md focus:border-[#5B4DFF]"
+            onClose={() => setShowChatInput(false)}
+            mentionUsers={mentionUsers}
+            socket={socket}
+            roomType="pk"
+            roomId={roomId}
           />
-          <button
-            type="submit"
-            disabled={!textInput.trim()}
-            aria-label="Send chat"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#5B4DFF] text-white disabled:opacity-40"
-          >
-            <SendIcon className="h-4 w-4" />
-          </button>
-        </form>
+        </div>
       )}
 
       <div className="flex items-center justify-between gap-2">

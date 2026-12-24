@@ -22,3 +22,5 @@ packages/*/uploads/
 *.mp4
 *.zip
 Live_Com/
+packages/face-service/.insightface/
+packages/face-service/__pycache__/

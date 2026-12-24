@@ -21,6 +21,7 @@ import { BeautyModal } from './BeautyModal';
 import { PKModal } from './PKModal';
 import { PKRankModal } from './PKRankModal';
 import { PKBattleView } from './PKBattleView';
+import { RoomInviteSheet } from '../room-overlay/RoomInviteSheet';
 import { GiftGalleryModal } from './GiftGalleryModal';
 import { AudienceRewardModal } from './AudienceRewardModal';
 import { ShareModal } from './ShareModal';
@@ -127,6 +128,7 @@ export const LiveRoom = ({
 }: LiveRoomProps) => {
   const [showAudience, setShowAudience] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [shared, setShared] = useState(false);
   const { hearts, burst } = useFloatingHearts();
   const { items: reactions, trigger: triggerReaction } = useReactions();
@@ -522,11 +524,31 @@ export const LiveRoom = ({
   // Live session statistics
   const liveStats = useMemo(() => {
     const giftMsgs = messages.filter((m) => m.isGift);
-    const totalGifts = giftMsgs.reduce((acc, m) => acc + (m.count || 1), 0);
-    const valuation = giftMsgs.reduce((acc, m) => acc + ((m.gift?.diamondPrice || 10) * (m.count || 1)), 0);
+    const msgGifts = giftMsgs.reduce((acc, m) => acc + (m.count || 1), 0);
+    const grossValuation = giftMsgs.reduce(
+      (acc, m) =>
+        acc +
+        ((Number((m.gift as any)?.priceDiamonds) ||
+          Number((m.gift as any)?.diamondPrice) ||
+          Number((m.gift as any)?.priceCoins) ||
+          0) *
+          (m.count || 1)),
+      0
+    );
+    const totalGifts = Math.max(Number((stream as any)?.giftCount || 0), msgGifts);
+    const valuation = Math.max(
+      Number((stream as any)?.earningsCoins || 0),
+      Math.round(grossValuation * 0.7)
+    );
     const uniqueUsers = new Set(messages.map((m) => m.userId).filter(Boolean));
-    const totalJoined = Math.max(uniqueUsers.size, viewers.length, stream?.viewerCount || 0, 1);
-    const totalLeft = Math.max(0, Math.floor(totalJoined * 0.15));
+    const totalJoined = Math.max(
+      Number((stream as any)?.totalViewers || 0),
+      uniqueUsers.size,
+      viewers.length,
+      stream?.viewerCount || 0,
+      1
+    );
+    const totalLeft = Number((stream as any)?.usersLeft || 0);
 
     return {
       totalJoined,
@@ -535,7 +557,15 @@ export const LiveRoom = ({
       valuation,
       peakViewers: Math.max(stream?.viewerCount || 0, viewers.length, 1),
     };
-  }, [messages, viewers.length, stream?.viewerCount]);
+  }, [
+    messages,
+    viewers.length,
+    stream?.viewerCount,
+    (stream as any)?.giftCount,
+    (stream as any)?.earningsCoins,
+    (stream as any)?.usersLeft,
+    (stream as any)?.totalViewers,
+  ]);
 
   // Top 3 gifts received in this live session (for Gift Gallery)
   const sessionTopGifts = useMemo(() => {
@@ -750,24 +780,48 @@ export const LiveRoom = ({
       {/* Full-screen UI elements (shown ONLY when NOT minimized and NOT in Android PiP) */}
       {!isMinimized && !isInPip && (
         <>
-          {/* Camera-off placeholder for host (video rooms only) */}
+          {/* Camera-Off Circular Profile Picture Fallback for Host (video rooms only) */}
           <AnimatePresence>
             {joined && isHost && videoEnabled && !cameraOn && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="absolute inset-0 z-10 flex items-center justify-center bg-[#0B0B0F]/95"
+                className="absolute inset-0 z-10 flex items-center justify-center bg-gradient-to-br from-[#19102e] via-[#100b1e] to-[#080511] overflow-hidden"
               >
-                <div className="flex flex-col items-center gap-3">
+                {(host?.avatar || user?.avatar) && (
+                  <img
+                    src={host?.avatar || user?.avatar}
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-125 pointer-events-none"
+                  />
+                )}
+                <div className="relative z-10 flex flex-col items-center gap-3 px-4 text-center">
                   <motion.div
-                    initial={{ scale: 0.7 }}
+                    initial={{ scale: 0.85 }}
                     animate={{ scale: 1 }}
-                    className="w-24 h-24 rounded-full bg-white/5 border border-white/10 flex items-center justify-center"
+                    className="w-28 h-28 rounded-full overflow-hidden border-2 border-purple-400/70 bg-purple-950 shadow-[0_0_35px_rgba(168,85,247,0.35)] flex items-center justify-center"
                   >
-                    <CameraOff className="w-10 h-10 text-white/40" />
+                    {host?.avatar || user?.avatar ? (
+                      <img
+                        src={host?.avatar || user?.avatar}
+                        alt={host?.nickname || user?.nickname || 'Host'}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-3xl font-black text-purple-200">
+                        {(host?.nickname || user?.nickname || 'H').charAt(0).toUpperCase()}
+                      </span>
+                    )}
                   </motion.div>
-                  <p className="text-white/50 text-sm font-medium">Camera is off</p>
+                  <div className="flex flex-col items-center gap-1">
+                    <span className="text-sm font-extrabold text-white drop-shadow">
+                      {host?.nickname || user?.nickname || 'Host'}
+                    </span>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${micOn ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300' : 'bg-rose-500/20 border-rose-400/40 text-rose-300'}`}>
+                      {micOn ? 'Mic On · Camera Off' : 'Mic Off · Camera Off'}
+                    </span>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -907,6 +961,7 @@ export const LiveRoom = ({
               elapsed={elapsed}
               onOpenGift={onOpenGift}
               onShare={handleShare}
+        onInvite={() => setInviteOpen(true)}
               onToggleCamera={onToggleCamera}
               onToggleMic={onToggleMic}
               onSwitchCamera={handleSwitchCamera}
@@ -914,6 +969,14 @@ export const LiveRoom = ({
               onLeave={onLeave}
               onEnd={onEnd}
               onChatSend={onChatSend}
+              socket={activeSocket}
+              roomType="live"
+              roomId={stream?._id}
+              mentionUsers={[
+                ...(host?._id ? [{ _id: String(host._id), nickname: host.nickname || "Host", avatar: host.avatar }] : []),
+                ...(speakers || []).map((s) => ({ _id: String(s.userId), nickname: s.nickname || "Speaker", avatar: s.avatar })),
+                ...(mappedTopGifters || []).map((g) => ({ _id: String(g.userId), nickname: g.nickname || "Gifter", avatar: g.avatar })),
+              ]}
               onOpenMenu={() => setToolsOpen(true)}
               onOpenPK={isHost ? () => setShowPKModal(true) : undefined}
               onOpenGames={() => {
@@ -1051,6 +1114,26 @@ export const LiveRoom = ({
       )}
 
       {/* Live tools and features menu sheet */}
+      <RoomInviteSheet
+        isOpen={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        payload={{
+          roomType: pkBattle ? 'pk' : 'live',
+          roomId: stream?._id || '',
+          title: stream?.title || (pkBattle ? 'PK Battle' : 'Live Stream'),
+          coverImage: stream?.cover || host?.avatar,
+          hostName: host?.nickname || 'Host',
+          joinUrl: `/live/${stream?._id || ''}`,
+          ...(pkBattle
+            ? {
+                inviteType: 'audience' as const,
+                pkId: pkBattle.battleId,
+                pkMode: pkBattle.pkMode || 'single',
+              }
+            : {}),
+        }}
+      />
+
       <LiveToolsSheet
         isOpen={toolsOpen}
         onClose={() => setToolsOpen(false)}
@@ -1074,13 +1157,14 @@ export const LiveRoom = ({
         onToggleSpeakerCamera={onToggleSpeakerCamera}
         onMuteSpeaker={onMuteSpeaker}
         onKickSpeaker={onKickSpeaker}
-        onOpenInviteCall={isHost && onInviteSpeaker ? () => setShowAudience(true) : undefined}
+        onOpenInviteCall={() => { useLivePlayerStore.getState().setMinimized(true); navigate('/games'); }}
         onToggleCamera={onToggleCamera}
         onToggleMic={onToggleMic}
         onSwitchCamera={handleSwitchCamera}
         onToggleFilters={onToggleFilters}
         onOpenGift={onOpenGift}
         onShare={handleShare}
+        onInvite={() => setInviteOpen(true)}
         onReport={onReport}
         onOpenLiveData={() => setShowLiveData(true)}
         onOpenMessenger={() => setShowMessenger(true)}
@@ -1395,7 +1479,7 @@ export const LiveRoom = ({
           onOpenPKRank={() => setShowPKRank(true)}
           onOpenGift={onOpenGift}
           onShare={() => setShowShareModal(true)}
-          onOpenInviteCall={isHost && onInviteSpeaker ? () => setShowAudience(true) : undefined}
+          onOpenInviteCall={() => { useLivePlayerStore.getState().setMinimized(true); navigate('/games'); }}
           isMirrored={mirrorOn}
         />
       )}

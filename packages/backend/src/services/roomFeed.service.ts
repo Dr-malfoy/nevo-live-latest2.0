@@ -7,6 +7,7 @@ export interface GlobalFeedItem {
   source: 'lucky_gift' | 'lucky_spin' | 'aviator' | 'roulette' | 'teenpatti' | 'host_milestone' | 'system';
   message: string;
   highlightName?: string;
+  highlights?: string[];
   amount?: number;
   ctaLabel?: string;
   ctaTarget?: string;
@@ -24,8 +25,13 @@ export interface RoomSystemItem {
   userId?: string;
   nickname?: string;
   avatar?: string;
+  level?: number;
   message: string;
   amount?: number;
+  giftName?: string;
+  giftIcon?: string;
+  count?: number;
+  recipientName?: string;
   timestamp: number;
 }
 
@@ -38,6 +44,7 @@ export interface ScopedChatItem {
   avatar?: string;
   level?: number;
   message: string;
+  mentions?: string[];
   timestamp: number;
 }
 
@@ -145,6 +152,97 @@ export const roomFeedService = {
     } catch {
       return null;
     }
+  },
+
+  async announceLevelUp(
+    username: string,
+    level: number,
+    roomType?: 'live' | 'party' | 'pk',
+    roomId?: string
+  ) {
+    const cleanUser = (username || 'User').trim();
+    const lvlStr = String(level);
+    return this.emitGlobalFeedEvent(
+      {
+        source: 'system',
+        highlightName: cleanUser,
+        highlights: [cleanUser, `Level ${lvlStr}`],
+        amount: level,
+        message: `🔊 Congrats to ${cleanUser} for reaching Level ${lvlStr}!`,
+        roomType,
+        roomId,
+        ctaTarget: roomId ? (roomType === 'party' ? `/party/${roomId}` : `/live/${roomId}`) : undefined,
+      },
+      { bypassThrottle: true }
+    );
+  },
+
+  async announceTaskCompleted(username: string, points: number) {
+    const cleanUser = (username || 'User').trim();
+    const ptsStr = `${points.toLocaleString()} points`;
+    return this.emitGlobalFeedEvent(
+      {
+        source: 'system',
+        highlightName: cleanUser,
+        highlights: [cleanUser, ptsStr],
+        amount: points,
+        message: `🔊 Congrats to ${cleanUser} for completing their task and earning ${ptsStr}!`,
+      },
+      { bypassThrottle: true }
+    );
+  },
+
+  async announceLargeGameWin(params: {
+    source: 'aviator' | 'roulette' | 'teenpatti' | 'lucky_spin';
+    username: string;
+    amount: number;
+    gameName: string;
+    roomType?: 'live' | 'party' | 'pk';
+    roomId?: string;
+    ctaTarget?: string;
+  }) {
+    const cleanUser = (params.username || 'Player').trim();
+    const amtStr = `${params.amount.toLocaleString()} diamonds`;
+    return this.emitGlobalFeedEvent(
+      {
+        source: params.source,
+        highlightName: cleanUser,
+        highlights: [cleanUser, amtStr, params.gameName],
+        amount: params.amount,
+        message: `🔊 Congrats to ${cleanUser} for winning ${amtStr} in ${params.gameName}!`,
+        ctaLabel: 'Go and see >>',
+        ctaTarget: params.ctaTarget,
+        roomType: params.roomType,
+        roomId: params.roomId,
+      },
+      { bypassThrottle: true }
+    );
+  },
+
+  async announceMegaGift(
+    senderName: string,
+    amount: number,
+    hostName: string,
+    roomType?: 'live' | 'party' | 'pk',
+    roomId?: string
+  ) {
+    const cleanSender = (senderName || 'Viewer').trim();
+    const cleanHost = (hostName || 'Host').trim();
+    const amtStr = `${amount.toLocaleString()} diamonds`;
+    return this.emitGlobalFeedEvent(
+      {
+        source: 'system',
+        highlightName: cleanSender,
+        highlights: [cleanSender, amtStr, cleanHost],
+        amount: amount,
+        message: `🔊 Congrats to ${cleanSender} for sending ${amtStr} to ${cleanHost}!`,
+        roomType,
+        roomId,
+        ctaLabel: roomId ? 'Go and see >>' : undefined,
+        ctaTarget: roomId ? (roomType === 'party' ? `/party/${roomId}` : `/live/${roomId}`) : undefined,
+      },
+      { bypassThrottle: true }
+    );
   },
 
   clearRoomBuffers(roomType: string, roomId: string) {

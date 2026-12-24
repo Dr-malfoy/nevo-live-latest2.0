@@ -54,19 +54,17 @@ const REPORT_REASONS = [
   'Other violation',
 ];
 
-// The exact 6 required message tabs
-export type MessageTab = 'all' | 'following' | 'friends' | 'strangers' | 'agency' | 'system';
+// The 4 Messenger category tabs
+export type MessageTab = 'all' | 'chats' | 'official' | 'strangers';
 
 // Secondary filter system
 export type MessageFilterType = 'all' | 'unread' | 'online' | 'stories';
 
 const TABS: { key: MessageTab; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'following', label: 'Following' },
-  { key: 'friends', label: 'Friends' },
-  { key: 'strangers', label: 'Spam' },
-  { key: 'agency', label: 'Agency' },
-  { key: 'system', label: 'System' },
+  { key: 'chats', label: 'Chats' },
+  { key: 'official', label: 'Official' },
+  { key: 'strangers', label: 'Spam / Requests' },
 ];
 
 const DEFAULT_OFFICIALS: OfficialChatRow[] = [
@@ -176,8 +174,14 @@ export const Chats = () => {
 
       const officialList = (officialRes && officialRes.length > 0) ? officialRes : DEFAULT_OFFICIALS;
 
-      // Filter out official channels that the user has previously deleted
-      const activeOfficialList = officialList.filter((row) => {
+      // Deduplicate official channels by key so each distinct channel appears at most once
+      const officialMap = new Map<string, OfficialChatRow>();
+      for (const row of officialList) {
+        if (row?.key && !officialMap.has(row.key)) {
+          officialMap.set(row.key, row);
+        }
+      }
+      const activeOfficialList = Array.from(officialMap.values()).filter((row) => {
         return !isChatDeleted(row.key, currentUser?._id) && !isChatDeleted(`official_${row.key}`, currentUser?._id);
       });
 
@@ -189,19 +193,24 @@ export const Chats = () => {
         officialKey: row.key,
         other: {
           _id: `official_${row.key}`,
-          nickname: row.title,
+          nickname: row.title || (row as any).label || 'Official Notice',
           avatar: row.icon,
           category: 'system',
           isOfficial: true,
         },
         lastMessage: row.subtitle,
         lastMessageAt: row.time,
-        unread: row.unread,
+        unread: row.unread || 0,
         muted: false,
       }));
 
-      // Combine official chats seamlessly with user conversations and filter out any deleted IDs
-      const rawUserChats = (listRes || []).filter((c: any) => !isChatDeleted(c._id, currentUser?._id));
+      // Combine official chats seamlessly with user conversations and deduplicate by _id
+      const seenIds = new Set<string>(officialChatRows.map((r) => r._id));
+      const rawUserChats = (listRes || []).filter((c: any) => {
+        if (!c?._id || isChatDeleted(c._id, currentUser?._id) || seenIds.has(c._id)) return false;
+        seenIds.add(c._id);
+        return true;
+      });
       const allRows = [...officialChatRows, ...rawUserChats];
       setChats(allRows);
       setActiveUsers(activeRes || []);
@@ -544,7 +553,7 @@ export const Chats = () => {
 
   const openOfficial = (key: OfficialChatKey) => {
     optional(chatApi.markOfficialRead(key)).catch(() => {});
-    navigate(key === 'new_followers' ? '/notifications' : '/official-notifications');
+    navigate(`/messages/official/${key}`);
   };
 
   const handleOpenChatRow = (chat: ChatRow) => {
@@ -577,24 +586,23 @@ export const Chats = () => {
     return chats.reduce((sum, c) => sum + (c.unread || 0), 0);
   }, [chats]);
 
-  // Counts for each of the 6 tabs
+  // Counts for each of the 4 tabs
   const tabCounts = useMemo(() => {
     const counts: Record<MessageTab, number> = {
-      all: chats.length,
-      following: 0,
-      friends: 0,
+      all: 0,
+      chats: 0,
+      official: 0,
       strangers: 0,
-      agency: 0,
-      system: 0,
     };
 
     for (const c of chats) {
       const cat = c.category || c.other?.category;
-      if (cat === 'following' || c.other?.isFollowing) counts.following++;
-      if (cat === 'friends' || c.other?.isFriend) counts.friends++;
-      if (cat === 'strangers' || (!c.other?.isFollowing && !c.other?.isFriend && !c.other?.isAgency && c.type !== 'system')) counts.strangers++;
-      if (cat === 'agency' || c.other?.isAgency || c.type === 'agency') counts.agency++;
-      if (cat === 'system' || c.type === 'system' || c.officialKey) counts.system++;
+      const isOfficial = Boolean(cat === 'system' || c.type === 'system' || c.officialKey || c.other?.isOfficial);
+      const isSpam = !isOfficial && cat === 'strangers';
+      if (!isOfficial && !isSpam) counts.all++;
+      if (isOfficial) counts.official++;
+      else if (isSpam) counts.strangers++;
+      else counts.chats++;
     }
 
     return counts;
@@ -613,19 +621,15 @@ export const Chats = () => {
         if (!nameMatch && !uidMatch && !idMatch && !msgMatch) return false;
       }
 
-      // 2. Tab Filter (The 6 Tabs)
+      // 2. Tab Filter (All, Chats, Official, Spam / Requests)
       const cat = c.category || c.other?.category;
-      if (currentTab === 'all' && cat === 'strangers') return false;
-      if (currentTab === 'following' && cat !== 'following' && !c.other?.isFollowing) return false;
-      if (currentTab === 'friends' && cat !== 'friends' && !c.other?.isFriend) return false;
-      if (
-        currentTab === 'strangers' &&
-        cat !== 'strangers' &&
-        (c.other?.isFollowing || c.other?.isFriend || c.other?.isAgency || c.type === 'system' || c.officialKey)
-      )
-        return false;
-      if (currentTab === 'agency' && cat !== 'agency' && !c.other?.isAgency && c.type !== 'agency') return false;
-      if (currentTab === 'system' && cat !== 'system' && c.type !== 'system' && !c.officialKey) return false;
+      const isOfficial = Boolean(cat === 'system' || c.type === 'system' || c.officialKey || c.other?.isOfficial);
+      const isSpam = !isOfficial && cat === 'strangers';
+
+      if (currentTab === 'all' && (isOfficial || isSpam)) return false;
+      if (currentTab === 'chats' && (isOfficial || isSpam)) return false;
+      if (currentTab === 'official' && !isOfficial) return false;
+      if (currentTab === 'strangers' && !isSpam) return false;
 
       // 3. Secondary Filter System
       if (filterType === 'unread') {

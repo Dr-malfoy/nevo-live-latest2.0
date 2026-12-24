@@ -29,6 +29,7 @@ export type TransactionType =
   | 'referral_bonus'
   | 'referral_reward'
   | 'host_bonus'
+  | 'host_game_reward'
   | 'lucky_gift_win';
 
 export interface ITransactionDocument extends Document {
@@ -72,7 +73,7 @@ const TRANSACTION_TYPES: TransactionType[] = [
   'agent_recharge', 'commission', 'transfer', 'transfer_in', 'income_exchange',
   'game_bet', 'game_win', 'daily_reward', 'task_reward', 'signin_reward',
   'activity_reward', 'spin_reward', 'store_purchase', 'call_payment',
-  'call_earning', 'fanclub_join', 'highlight', 'creator_reward', 'ranking_prize', 'referral_bonus', 'referral_reward', 'host_bonus', 'lucky_gift_win',
+  'call_earning', 'fanclub_join', 'highlight', 'creator_reward', 'ranking_prize', 'referral_bonus', 'referral_reward', 'host_bonus', 'host_game_reward', 'lucky_gift_win',
 ];
 
 export function getTxPrefix(type: TransactionType | string): 'TRX' | 'TICKET' | 'DEP' | 'WTH' {

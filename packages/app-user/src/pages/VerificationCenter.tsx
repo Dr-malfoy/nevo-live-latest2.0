@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   PiCaretLeftBold as ArrowLeft,
@@ -19,11 +19,9 @@ import {
   PiArrowClockwiseBold as RefreshCw,
   PiSparkleFill as Sparkle,
   PiUserCheckFill as UserCheck,
-  PiSmileyFill as SmileyFace,
-  PiWarningCircleFill as AlertCircle,
-  PiScanFill as ScanIcon,
 } from 'react-icons/pi';
 import { DiamondIcon as Diamond } from '../components/ui/CurrencyIcon';
+import { LiveFaceScanner } from '../components/verification';
 import { useAuthStore } from '../stores';
 import { verificationApi, uploadApi, usersApi } from '../api';
 import { getMediaUrl } from '../lib/media';
@@ -31,34 +29,7 @@ import type { VerificationRequest } from '../types';
 
 type Mode = 'hub' | 'face_scan' | 'nid_form';
 
-type DetectionState =
-  | 'initializing'
-  | 'no_face'
-  | 'off_center'
-  | 'too_far'
-  | 'too_close'
-  | 'not_frontal'
-  | 'too_dark'
-  | 'too_bright'
-  | 'spoof_detected'
-  | 'analyzing_liveness'
-  | 'verified_ready'
-  | 'permission_denied';
-
 const UPLOAD_FOLDER = 'verification';
-
-interface FrameBiometricSample {
-  timestamp: number;
-  centerSkinRatio: number;
-  avgLuminance: number;
-  edgeContrast: number;
-  symmetryScore: number;
-  faceScale: number;
-  highFreqEnergy: number;
-  centerDeltaX: number;
-  centerDeltaY: number;
-  rawSample: Uint8ClampedArray;
-}
 
 export const VerificationCenter = () => {
   const navigate = useNavigate();
@@ -71,30 +42,6 @@ export const VerificationCenter = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-
-  // ── Face Verification state ──────────────────────────────────────────
-  const [cameraActive, setCameraActive] = useState(false);
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
-  const [faceCapturedImage, setFaceCapturedImage] = useState<string | null>(null);
-  const [scanStep, setScanStep] = useState<'ready' | 'verifying' | 'done'>('ready');
-
-  // Real-time Face Detection & Auto-Capture states
-  const [detectionState, setDetectionState] = useState<DetectionState>('initializing');
-  const [guidanceMessage, setGuidanceMessage] = useState<string>('Place your face inside the circle.');
-  const [livenessProgress, setLivenessProgress] = useState<number>(0);
-  const [isFaceProperlyPositioned, setIsFaceProperlyPositioned] = useState(false);
-  const [permissionError, setPermissionError] = useState<string | null>(null);
-
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const animFrameIdRef = useRef<number | null>(null);
-  const isCapturingRef = useRef<boolean>(false);
-  const faceDetectorRef = useRef<any>(null);
-
-  // Anti-spoofing & frame history buffer
-  const frameHistoryRef = useRef<FrameBiometricSample[]>([]);
-  const consecutiveValidFramesRef = useRef<number>(0);
 
   // ── NID Verification state ──────────────────────────────────────────
   const [nidFullName, setNidFullName] = useState(user?.nickname || '');
@@ -111,7 +58,7 @@ export const VerificationCenter = () => {
   const selfieDocInputRef = useRef<HTMLInputElement | null>(null);
 
   const verification = user?.verification;
-  const isFaceVerified = Boolean(verification?.faceVerified || (verification?.verified && !verification?.nidVerified));
+  const isFaceVerified = Boolean(user?.isFaceVerified || verification?.faceVerified || (verification?.verified && !verification?.nidVerified));
   const isNidVerified = Boolean(verification?.nidVerified);
 
   useEffect(() => {
@@ -149,402 +96,6 @@ export const VerificationCenter = () => {
       }
     } catch {
       // non-fatal
-    }
-  };
-
-  // Clean up camera stream and animation on unmount or mode switch
-  useEffect(() => {
-    return () => {
-      if (animFrameIdRef.current) cancelAnimationFrame(animFrameIdRef.current);
-      if (cameraStream) {
-        cameraStream.getTracks().forEach((track) => track.stop());
-      }
-    };
-  }, [cameraStream]);
-
-  // ── Auto-attach stream to video element whenever video element or stream updates ──
-  useEffect(() => {
-    if (videoRef.current && cameraStream && cameraActive) {
-      const video = videoRef.current;
-      if (video.srcObject !== cameraStream) {
-        video.srcObject = cameraStream;
-      }
-      video.onloadedmetadata = () => {
-        video.play().catch((e) => console.warn('Video auto-play prevented:', e));
-      };
-      video.play().catch(() => {});
-    }
-  }, [cameraStream, cameraActive, mode]);
-
-  // ── High Accuracy Biometric Computer Vision & Liveness Analyzer ─────
-  const analyzeLiveFaceBiometrics = useCallback(async (): Promise<{
-    state: DetectionState;
-    message: string;
-    isProper: boolean;
-    sample?: FrameBiometricSample;
-  }> => {
-    if (!videoRef.current || videoRef.current.readyState < 2) {
-      return { state: 'initializing', message: 'Starting camera...', isProper: false };
-    }
-
-    const video = videoRef.current;
-
-    // 1. Try Native FaceDetector API if supported (Chrome/Android/Edge)
-    if (typeof (window as any).FaceDetector === 'function') {
-      try {
-        if (!faceDetectorRef.current) {
-          faceDetectorRef.current = new (window as any).FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
-        }
-        const faces = await faceDetectorRef.current.detect(video);
-        if (faces && faces.length > 0) {
-          const face = faces[0];
-          const box = face.boundingBox;
-          const vw = video.videoWidth || 640;
-          const vh = video.videoHeight || 480;
-          const faceCenterX = box.x + box.width / 2;
-          const faceCenterY = box.y + box.height / 2;
-          const isCentered = Math.abs(faceCenterX - vw / 2) < vw * 0.38 && Math.abs(faceCenterY - vh / 2) < vh * 0.38;
-
-          if (isCentered) {
-            return {
-              state: 'analyzing_liveness',
-              message: 'Face detected! Hold still...',
-              isProper: true,
-            };
-          } else {
-            return {
-              state: 'off_center',
-              message: 'Place your face inside the circle.',
-              isProper: false,
-            };
-          }
-        }
-      } catch {
-        // fallback to algorithmic canvas detection
-      }
-    }
-
-    // 2. High Speed Algorithmic Biometric Detector
-    if (!analysisCanvasRef.current) {
-      analysisCanvasRef.current = document.createElement('canvas');
-    }
-    const canvas = analysisCanvasRef.current;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
-      return { state: 'initializing', message: 'Initializing...', isProper: false };
-    }
-
-    const sampleSize = 96;
-    canvas.width = sampleSize;
-    canvas.height = sampleSize;
-
-    const vw = video.videoWidth || 640;
-    const vh = video.videoHeight || 480;
-    const cropDim = Math.min(vw, vh);
-    const sx = (vw - cropDim) / 2;
-    const sy = (vh - cropDim) / 2;
-
-    ctx.drawImage(video, sx, sy, cropDim, cropDim, 0, 0, sampleSize, sampleSize);
-
-    const imgData = ctx.getImageData(0, 0, sampleSize, sampleSize);
-    const data = imgData.data;
-
-    let totalLuminance = 0;
-    let totalSkinPixels = 0;
-    let centerSkinPixels = 0;
-    let skinCenterXAcc = 0;
-    let skinCenterYAcc = 0;
-
-    const cX = sampleSize / 2;
-    const cY = sampleSize / 2;
-    const radius = sampleSize * 0.45;
-    const radiusSq = radius * radius;
-    const totalPixels = sampleSize * sampleSize;
-
-    for (let y = 0; y < sampleSize; y++) {
-      for (let x = 0; x < sampleSize; x++) {
-        const i = (y * sampleSize + x) * 4;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        totalLuminance += lum;
-
-        // Comprehensive Skin Chrominance & Multi-ethnic model
-        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-        const isYCbCrSkin = cb >= 68 && cb <= 145 && cr >= 120 && cr <= 185;
-        const isRgbSkin = r > 35 && r > g * 0.85 && (r >= b || cr > 125);
-
-        const isSkin = isYCbCrSkin || isRgbSkin;
-
-        const dx = x - cX;
-        const dy = y - cY;
-        const distSq = dx * dx + dy * dy;
-
-        if (isSkin) {
-          totalSkinPixels++;
-          skinCenterXAcc += x;
-          skinCenterYAcc += y;
-
-          if (distSq <= radiusSq) {
-            centerSkinPixels++;
-          }
-        }
-      }
-    }
-
-    const avgLuminance = totalLuminance / totalPixels;
-
-    // 1. Lighting checks (forgiving thresholds)
-    if (avgLuminance < 15) {
-      return { state: 'too_dark', message: 'Lighting too dark — move to a brighter place.', isProper: false };
-    }
-    if (avgLuminance > 252) {
-      return { state: 'too_bright', message: 'Lighting too bright / glare detected.', isProper: false };
-    }
-
-    // 2. Face Presence in Center Circle
-    const circleArea = Math.PI * radiusSq;
-    const centerSkinRatio = centerSkinPixels / circleArea;
-
-    if (centerSkinRatio < 0.05 && totalSkinPixels < totalPixels * 0.06) {
-      return { state: 'no_face', message: 'Place your face inside the circle.', isProper: false };
-    }
-
-    // 3. Face Centering
-    const faceCenterAvgX = skinCenterXAcc / Math.max(1, totalSkinPixels);
-    const faceCenterAvgY = skinCenterYAcc / Math.max(1, totalSkinPixels);
-    const centerDeltaX = (faceCenterAvgX - cX) / sampleSize;
-    const centerDeltaY = (faceCenterAvgY - cY) / sampleSize;
-
-    if (Math.abs(centerDeltaX) > 0.36 || Math.abs(centerDeltaY) > 0.38) {
-      return { state: 'off_center', message: 'Place your face inside the circle.', isProper: false };
-    }
-
-    return {
-      state: 'analyzing_liveness',
-      message: 'Face detected! Hold still...',
-      isProper: true,
-    };
-  }, []);
-
-  // ── Camera Handlers ──────────────────────────────────────────────────
-  const startCamera = async () => {
-    setError('');
-    setPermissionError(null);
-    setDetectionState('initializing');
-    setGuidanceMessage('Starting camera & face scanner...');
-    setIsFaceProperlyPositioned(false);
-    setLivenessProgress(0);
-    consecutiveValidFramesRef.current = 0;
-    frameHistoryRef.current = [];
-    isCapturingRef.current = false;
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setError('Camera access is not supported on this browser or webview.');
-      setCameraActive(false);
-      return;
-    }
-
-    let stream: MediaStream | null = null;
-
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'user',
-          width: { ideal: 720 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
-    } catch (err: any) {
-      console.warn('Strict facingMode:user constraints failed, attempting fallback...', err);
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: false,
-        });
-      } catch (fallbackErr: any) {
-        console.error('Camera initialization failed:', fallbackErr);
-        const name = fallbackErr.name || err.name;
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          setPermissionError('Camera permission denied. Please allow camera access in your device settings.');
-          setError('Camera permission denied. Please enable camera permission and tap Retry.');
-          setDetectionState('permission_denied');
-        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-          setError('No camera detected on this device.');
-        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-          setError('Camera is currently in use by another app.');
-        } else {
-          setError(`Unable to start camera: ${fallbackErr.message || 'Unknown error'}`);
-        }
-        setCameraActive(false);
-        return;
-      }
-    }
-
-    if (stream) {
-      setCameraStream(stream);
-      setCameraActive(true);
-      setPermissionError(null);
-      setGuidanceMessage('Place your face inside the circle.');
-    }
-  };
-
-  const stopCamera = () => {
-    if (animFrameIdRef.current) {
-      cancelAnimationFrame(animFrameIdRef.current);
-      animFrameIdRef.current = null;
-    }
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((track) => track.stop());
-      setCameraStream(null);
-    }
-    setCameraActive(false);
-    setIsFaceProperlyPositioned(false);
-    setLivenessProgress(0);
-    frameHistoryRef.current = [];
-  };
-
-  // Auto-start camera when navigating to face_scan mode
-  useEffect(() => {
-    if (mode === 'face_scan' && !cameraActive && !faceCapturedImage && scanStep === 'ready') {
-      startCamera();
-    }
-  }, [mode]);
-
-  // ── Auto-Capture and Instant Verification Submission ─────────────────
-  const autoVerifyLiveFace = useCallback(async () => {
-    if (isCapturingRef.current) return;
-    if (!videoRef.current || !canvasRef.current) return;
-
-    isCapturingRef.current = true;
-    setScanStep('verifying');
-    setGuidanceMessage('Live face captured! Verifying instant...');
-    setLivenessProgress(100);
-
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-
-    const vw = video.videoWidth || 640;
-    const vh = video.videoHeight || 480;
-    canvas.width = vw;
-    canvas.height = vh;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      isCapturingRef.current = false;
-      return;
-    }
-
-    ctx.drawImage(video, 0, 0, vw, vh);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.90);
-    setFaceCapturedImage(dataUrl);
-
-    stopCamera();
-
-    // Directly submit live verification
-    await handleFaceVerifySubmit(dataUrl);
-  }, []);
-
-  // ── Multi-Frame Liveness & Real-Time Processing Loop ─────────────────
-  useEffect(() => {
-    if (!cameraActive || faceCapturedImage || scanStep === 'verifying' || scanStep === 'done') {
-      return;
-    }
-
-    let isRunning = true;
-
-    const processFrame = async () => {
-      if (!isRunning || isCapturingRef.current) return;
-
-      const evalResult = await analyzeLiveFaceBiometrics();
-
-      setGuidanceMessage(evalResult.message);
-      setDetectionState(evalResult.state);
-
-      if (evalResult.isProper) {
-        setIsFaceProperlyPositioned(true);
-        consecutiveValidFramesRef.current += 1;
-
-        // Progress jumps 0% -> 40% -> 75% -> 100% in ~350ms of face in frame
-        const frameCount = consecutiveValidFramesRef.current;
-        const progress = Math.min(100, frameCount * 30);
-        setLivenessProgress(progress);
-
-        if (progress >= 100 && !isCapturingRef.current) {
-          autoVerifyLiveFace();
-          return;
-        }
-      } else {
-        setIsFaceProperlyPositioned(false);
-        consecutiveValidFramesRef.current = Math.max(0, consecutiveValidFramesRef.current - 1);
-        setLivenessProgress((prev) => Math.max(0, prev - 25));
-      }
-
-      if (isRunning) {
-        setTimeout(() => {
-          if (isRunning) animFrameIdRef.current = requestAnimationFrame(processFrame);
-        }, 80);
-      }
-    };
-
-    animFrameIdRef.current = requestAnimationFrame(processFrame);
-
-    return () => {
-      isRunning = false;
-      if (animFrameIdRef.current) cancelAnimationFrame(animFrameIdRef.current);
-    };
-  }, [cameraActive, faceCapturedImage, scanStep, analyzeLiveFaceBiometrics, autoVerifyLiveFace]);
-
-  const handleFaceVerifySubmit = async (imageToSubmit?: string) => {
-    const targetImage = imageToSubmit || faceCapturedImage;
-    if (!targetImage) {
-      setError('Please scan your face before verifying.');
-      return;
-    }
-
-    setSubmitting(true);
-    setScanStep('verifying');
-    setError('');
-
-    try {
-      let selfieUrl = targetImage;
-      if (targetImage.startsWith('data:image')) {
-        try {
-          const res = await fetch(targetImage);
-          const blob = await res.blob();
-          const file = new File([blob], `live-face-${Date.now()}.jpg`, { type: 'image/jpeg' });
-          selfieUrl = await uploadApi.upload(file, UPLOAD_FOLDER);
-        } catch {
-          // Fallback to sending direct image if upload endpoint encounters an issue
-          selfieUrl = targetImage;
-        }
-      }
-
-      const { data } = await verificationApi.verifyFace({
-        selfieUrl,
-      });
-
-      if (data.success) {
-        setScanStep('done');
-        setSuccessMessage('Face Verified! Live streaming, Party rooms, Chat, and Moments are now unlocked!');
-        await refreshProfile();
-        setTimeout(() => {
-          setMode('hub');
-          setScanStep('ready');
-          setFaceCapturedImage(null);
-          setSuccessMessage('');
-          isCapturingRef.current = false;
-        }, 2000);
-      }
-    } catch (err: any) {
-      setError(err?.response?.data?.error || 'Live face verification failed. Please try again.');
-      setScanStep('ready');
-      isCapturingRef.current = false;
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -659,7 +210,7 @@ export const VerificationCenter = () => {
   );
 
   // ═════════════════════════════════════════════════════════════════════
-  // MODE: FACE SCANNER WITH REAL-TIME FACE DETECTION & AUTO SCAN
+  // MODE: MULTI-STEP LIVE FACE LIVENESS & 1:N VERIFICATION
   // ═════════════════════════════════════════════════════════════════════
   if (mode === 'face_scan') {
     return (
@@ -668,232 +219,45 @@ export const VerificationCenter = () => {
         <header className="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-white/10">
           <div className="flex items-center justify-between px-4 h-14 max-w-md mx-auto w-full">
             <button
-              onClick={() => {
-                stopCamera();
-                setMode('hub');
-              }}
+              onClick={() => setMode('hub')}
               className="p-2 -ml-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors"
             >
               <ArrowLeft className="w-6 h-6" />
             </button>
             <div className="text-center">
               <h1 className="text-base font-bold text-white">Live Face Verification</h1>
-              <p className="text-[11px] font-medium text-emerald-400">Automatic Biometric Verification</p>
+              <p className="text-[11px] font-medium text-emerald-400">Multi-Step Liveness &amp; AI Security</p>
             </div>
             <div className="w-8" />
           </div>
         </header>
 
-        {/* Live Face Camera Viewport */}
-        <main className="flex-1 max-w-md w-full mx-auto p-4 flex flex-col items-center justify-between py-6 space-y-4">
-          <div className="w-full flex flex-col items-center justify-center space-y-6 flex-1">
-            
-            {/* Top Prompt / Instruction Pill */}
-            <div className="w-full max-w-xs text-center">
-              <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition-all duration-300 shadow-lg ${
-                scanStep === 'done'
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                  : scanStep === 'verifying'
-                  ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 animate-pulse'
-                  : isFaceProperlyPositioned
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 shadow-emerald-500/20'
-                  : detectionState === 'spoof_detected'
-                  ? 'bg-red-500/20 text-red-300 border border-red-500/50'
-                  : 'bg-white/10 text-white/90 border border-white/15'
-              }`}>
-                {scanStep === 'verifying' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-purple-400" />
-                ) : scanStep === 'done' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                ) : isFaceProperlyPositioned ? (
-                  <SmileyFace className="w-4 h-4 text-emerald-400 animate-bounce" />
-                ) : (
-                  <ScanIcon className="w-4 h-4 text-cyan-400" />
-                )}
-                <span>{scanStep === 'verifying' ? 'Verifying Live Face...' : guidanceMessage}</span>
-              </div>
+        {/* Guided Multi-Step Scanner */}
+        <main className="flex-1 max-w-md w-full mx-auto p-4 flex flex-col items-center justify-center py-6 space-y-5">
+          {successMessage && (
+            <div className="w-full max-w-xs p-3 bg-emerald-950/80 border border-emerald-500/50 rounded-xl text-xs font-medium text-emerald-200 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+              <span>{successMessage}</span>
             </div>
+          )}
 
-            {/* Circular Face Scanner Target Viewport */}
-            <div className="relative flex items-center justify-center">
-              
-              {/* Outer Glowing Progress Arc Indicator */}
-              <svg className="absolute w-72 h-72 sm:w-80 sm:h-80 -rotate-90 pointer-events-none z-20">
-                <circle
-                  cx="50%"
-                  cy="50%"
-                  r="46%"
-                  className="stroke-white/10 fill-none"
-                  strokeWidth="4"
-                />
-                <circle
-                  cx="50%"
-                  cy="50%"
-                  r="46%"
-                  className={`fill-none transition-all duration-200 ${
-                    scanStep === 'done'
-                      ? 'stroke-emerald-400'
-                      : scanStep === 'verifying'
-                      ? 'stroke-purple-400'
-                      : isFaceProperlyPositioned
-                      ? 'stroke-emerald-400'
-                      : 'stroke-amber-400/40'
-                  }`}
-                  strokeWidth="5"
-                  strokeDasharray="1000"
-                  strokeDashoffset={1000 - (1000 * livenessProgress) / 100}
-                  strokeLinecap="round"
-                />
-              </svg>
-
-              {/* Circular Target Container */}
-              <div
-                onClick={() => {
-                  if (cameraActive && scanStep === 'ready' && !submitting) {
-                    autoVerifyLiveFace();
-                  }
-                }}
-                className={`relative w-64 h-64 sm:w-72 sm:h-72 rounded-full overflow-hidden border-4 bg-black shadow-2xl flex items-center justify-center shrink-0 transition-all duration-300 ${
-                  cameraActive && scanStep === 'ready' ? 'cursor-pointer' : ''
-                } ${
-                  scanStep === 'done'
-                    ? 'border-emerald-400 shadow-emerald-500/30'
-                    : scanStep === 'verifying'
-                    ? 'border-purple-400 shadow-purple-500/40 ring-4 ring-purple-500/20'
-                    : isFaceProperlyPositioned
-                    ? 'border-emerald-400 shadow-emerald-400/50 ring-4 ring-emerald-400/30'
-                    : permissionError
-                    ? 'border-red-500 shadow-red-500/30'
-                    : 'border-slate-700 shadow-black/80'
-                }`}
-              >
-                {scanStep === 'verifying' ? (
-                  <div className="flex flex-col items-center gap-3 p-4 text-center z-10">
-                    <Loader2 className="w-12 h-12 text-purple-400 animate-spin" />
-                    <p className="text-sm font-bold text-white">Verifying Live Face...</p>
-                    <p className="text-xs text-white/70">Connecting biometric security</p>
-                  </div>
-                ) : scanStep === 'done' ? (
-                  <div className="flex flex-col items-center gap-3 z-10 animate-scale-in">
-                    <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/30">
-                      <CheckCircle2 className="w-10 h-10 text-emerald-400" />
-                    </div>
-                    <p className="text-base font-bold text-emerald-400">Face Verified!</p>
-                  </div>
-                ) : faceCapturedImage ? (
-                  <img src={getMediaUrl(faceCapturedImage)} alt="Captured Face" className="w-full h-full object-cover" crossOrigin="anonymous" />
-                ) : cameraActive ? (
-                  <>
-                    <video
-                      ref={videoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      className="w-full h-full object-cover transform -scale-x-100"
-                    />
-
-                    {/* Face Scanning Overlay Elements */}
-                    <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
-                      
-                      {/* Face Oval Silhouette Guide */}
-                      <div className={`w-44 h-56 rounded-[50%] border-2 transition-all duration-300 ${
-                        isFaceProperlyPositioned
-                          ? 'border-emerald-400 shadow-[0_0_20px_#34d399] scale-100'
-                          : 'border-dashed border-white/40 scale-95'
-                      }`} />
-
-                      {/* Laser / Scanner Line Sweep when active */}
-                      {isFaceProperlyPositioned && (
-                        <div className="absolute inset-x-8 h-1 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_#34d399] animate-pulse" />
-                      )}
-
-                      {/* Percentage overlay */}
-                      {isFaceProperlyPositioned && livenessProgress > 0 && (
-                        <div className="absolute bottom-6 bg-slate-900/90 text-emerald-400 font-mono font-bold text-xs px-3 py-1 rounded-full border border-emerald-500/40 shadow-md">
-                          Scanning: {livenessProgress}%
-                        </div>
-                      )}
-                    </div>
-                  </>
-                ) : permissionError ? (
-                  <div className="flex flex-col items-center gap-2 p-6 text-center z-10">
-                    <div className="w-14 h-14 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center">
-                      <AlertCircle className="w-8 h-8 text-red-400" />
-                    </div>
-                    <p className="text-xs font-bold text-white">Camera Access Denied</p>
-                    <p className="text-[11px] text-white/70">Please grant camera permissions</p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-3 p-6 text-center">
-                    <div className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center">
-                      <Camera className="w-8 h-8 text-cyan-400" />
-                    </div>
-                    <p className="text-sm font-medium text-white/80">Starting live camera...</p>
-                  </div>
-                )}
-
-                {/* Pulse Ring when Face is Locked */}
-                {cameraActive && isFaceProperlyPositioned && (
-                  <div className="absolute inset-0 pointer-events-none border-2 border-emerald-400 rounded-full animate-ping opacity-30" />
-                )}
-                
-                <canvas ref={canvasRef} className="hidden" />
-              </div>
-            </div>
-
-            {/* Quick Manual Trigger Button */}
-            {cameraActive && !faceCapturedImage && scanStep === 'ready' && (
-              <div className="w-full max-w-xs">
-                <button
-                  type="button"
-                  onClick={() => autoVerifyLiveFace()}
-                  disabled={submitting}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.98] font-bold text-white flex items-center justify-center gap-2 shadow-xl shadow-emerald-500/25 transition-all text-sm border border-emerald-400/30"
-                >
-                  <Sparkle className="w-4 h-4 text-amber-300 animate-pulse" />
-                  <span>{isFaceProperlyPositioned ? 'Face Detected — Verify Now' : 'Verify Face Now'}</span>
-                </button>
-              </div>
-            )}
-
-            {/* Verification Instruction Note */}
-            <div className="text-center max-w-xs space-y-1">
-              <p className="text-xs text-white/60">
-                Hold your phone naturally and look straight into the circle. Face detection and verification will complete automatically.
-              </p>
-            </div>
-
-            {error && (
-              <div className="w-full max-w-xs p-3 bg-red-950/80 border border-red-500/50 rounded-xl text-xs font-medium text-red-200 flex items-center gap-2">
-                <XCircle className="w-4 h-4 shrink-0 text-red-400" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {successMessage && (
-              <div className="w-full max-w-xs p-3 bg-emerald-950/80 border border-emerald-500/50 rounded-xl text-xs font-medium text-emerald-200 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-                <span>{successMessage}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Security Note & Controls */}
-          <div className="w-full max-w-xs space-y-2.5 pb-2">
-            {!cameraActive && permissionError && (
-              <button
-                onClick={startCamera}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-[0.99] font-bold text-white flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 transition-all text-sm"
-              >
-                <RefreshCw className="w-4 h-4" /> Retry Camera Access
-              </button>
-            )}
-
-            <div className="flex items-center justify-center gap-2 py-2.5 px-3.5 bg-white/5 rounded-2xl border border-white/10 text-white/70 text-xs text-center shadow-sm">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>In-App Live Camera Capture Only • Gallery uploads disabled</span>
-            </div>
-          </div>
+          <LiveFaceScanner
+            mode="profile"
+            identifierHint={user?.phone || (user as any)?.email || user?.uid}
+            onVerified={async (payload) => {
+              if (payload.user) {
+                updateUser(payload.user);
+              } else {
+                await refreshProfile();
+              }
+              setSuccessMessage('Face Verified! Live streaming, Party rooms, Chat, and Moments are now unlocked!');
+              setTimeout(() => {
+                setMode('hub');
+                setSuccessMessage('');
+              }, 1800);
+            }}
+            onCancel={() => setMode('hub')}
+          />
         </main>
       </div>
     );
@@ -1170,7 +534,6 @@ export const VerificationCenter = () => {
             <button
               onClick={() => {
                 setMode('face_scan');
-                startCamera();
               }}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 active:scale-[0.99] font-bold flex items-center justify-center gap-2 text-sm text-white shadow-md shadow-purple-600/25 transition-all"
             >

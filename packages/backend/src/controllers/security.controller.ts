@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { securityService } from '../services/security.service';
+import { deviceSecurityService, extractDeviceContext } from '../services/deviceSecurity.service';
 import { sendSuccess, sendError } from '../utils/response';
 
 export const securityController = {
@@ -73,6 +74,47 @@ export const securityController = {
         newPassword,
       });
       sendSuccess(res, result, 'Asset password reset successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /** GET /api/security/devices */
+  async getDevices(req: Request, res: Response, next: NextFunction) {
+    try {
+      const ctx = extractDeviceContext(req);
+      const result = await deviceSecurityService.getDevices(req.user!.userId, ctx);
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /** POST /api/security/devices/:deviceId/trust */
+  async trustDevice(req: Request, res: Response, next: NextFunction) {
+    try {
+      const ctx = extractDeviceContext(req);
+      const result = await deviceSecurityService.trustDevice(
+        req.user!.userId,
+        req.params.deviceId,
+        ctx
+      );
+      sendSuccess(res, result, 'Device approved as trusted');
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /** DELETE /api/security/devices/:deviceId */
+  async removeDevice(req: Request, res: Response, next: NextFunction) {
+    try {
+      const ctx = extractDeviceContext(req);
+      const result = await deviceSecurityService.removeDevice(
+        req.user!.userId,
+        req.params.deviceId,
+        ctx
+      );
+      sendSuccess(res, result, 'Device removed');
     } catch (error) {
       next(error);
     }

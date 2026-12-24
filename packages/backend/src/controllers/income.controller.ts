@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { incomeService, IncomeSourceKey } from '../services/income.service';
+import { extractDeviceContext } from '../services/deviceSecurity.service';
 import { sendSuccess, sendPaginated, sendError } from '../utils/response';
 
 export const incomeController = {
@@ -36,7 +37,8 @@ export const incomeController = {
   async exchange(req: Request, res: Response, next: NextFunction) {
     try {
       const { points } = req.body;
-      const result = await incomeService.exchangePoints(req.user!.userId, points);
+      const deviceCtx = extractDeviceContext(req);
+      const result = await incomeService.exchangePoints(req.user!.userId, points, deviceCtx);
       sendSuccess(res, result, 'Points exchanged successfully');
     } catch (error) {
       next(error);

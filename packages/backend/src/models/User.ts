@@ -68,6 +68,9 @@ export interface IUserDocument extends Document {
   cover: string;
   /** ISO 3166-1 alpha-2, uppercase (BD, IN, PK…). Drives the country filter. */
   country: string;
+  countryCode?: string;
+  countryName?: string;
+  countryFlag?: string;
   gender: 'male' | 'female' | 'other' | 'unspecified';
   genderUpdatedAt?: Date;
   birthday?: Date;
@@ -152,6 +155,8 @@ export interface IUserDocument extends Document {
   hostBadgeAssignedAt?: Date;
   hostBadgeExpiresAt?: Date;
   verification: IVerificationState;
+  faceEmbedding?: number[];
+  isFaceVerified: boolean;
   isBanned: boolean;
   bannedAt?: Date;
   bannedBy?: Schema.Types.ObjectId;
@@ -182,6 +187,16 @@ export interface IUserDocument extends Document {
   following: Schema.Types.ObjectId[];
   followers: Schema.Types.ObjectId[];
   deviceId?: string;
+  devices?: {
+    deviceId: string;
+    deviceName: string;
+    isTrusted: boolean;
+    isPrimary: boolean;
+    ip?: string;
+    location?: string;
+    firstSeenAt: Date;
+    lastLoginAt: Date;
+  }[];
   hasLifetimeReferralCommission?: boolean;
   lifetimeReferralCommissionPercent?: number;
   totalWatchMinutes?: number;
@@ -212,6 +227,26 @@ const userSchema = new Schema<IUserDocument>(
       trim: true,
       maxlength: 2,
       index: true,
+    },
+    countryCode: {
+      type: String,
+      default: '',
+      uppercase: true,
+      trim: true,
+      maxlength: 2,
+      index: true,
+    },
+    countryName: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 100,
+    },
+    countryFlag: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 32,
     },
     gender: {
       type: String,
@@ -245,6 +280,21 @@ const userSchema = new Schema<IUserDocument>(
     invitedBy: { type: Schema.Types.ObjectId, ref: 'User', index: true },
     hasRedeemedReferral: { type: Boolean, default: false, index: true },
     deviceId: { type: String, index: true },
+    devices: {
+      type: [
+        {
+          deviceId: { type: String, required: true },
+          deviceName: { type: String, default: 'Unknown Device' },
+          isTrusted: { type: Boolean, default: false },
+          isPrimary: { type: Boolean, default: false },
+          ip: { type: String, default: '' },
+          location: { type: String, default: '' },
+          firstSeenAt: { type: Date, default: Date.now },
+          lastLoginAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: undefined,
+    },
     hasLifetimeReferralCommission: { type: Boolean, default: false },
     lifetimeReferralCommissionPercent: { type: Number, default: 0 },
     totalWatchMinutes: { type: Number, default: 0 },
@@ -352,6 +402,9 @@ const userSchema = new Schema<IUserDocument>(
       submittedAt: { type: Date },
       reviewedAt: { type: Date },
     },
+    /** 512-dimensional normalized face embedding vector from InsightFace buffalo_l (never exposed by default). */
+    faceEmbedding: { type: [Number], select: false, default: undefined },
+    isFaceVerified: { type: Boolean, default: false, index: true },
     isBanned: { type: Boolean, default: false, index: true },
     bannedAt: { type: Date },
     bannedBy: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -415,6 +468,9 @@ userSchema.pre('save', function (next) {
     this.isAgent = true;
   }
   this.isAgent = this.role === 'agent' || this.role === 'diamond_seller';
+  if (this.verification?.faceVerified) {
+    this.isFaceVerified = true;
+  }
   if ((this.diamonds && this.diamonds > 0) || this.hasPurchasedDiamonds || this.noble) {
     this.isVip = true;
   }

@@ -1,5 +1,6 @@
 import { Socket } from 'socket.io';
 import { getIO } from '.';
+import { calculateGiftShare } from '../services/revenueSplit.service';
 import { User, Transaction, LiveStream } from '../models';
 import { streamService } from '../services/stream.service';
 import { roomFeedService } from '../services/roomFeed.service';
@@ -73,6 +74,75 @@ const streamUserAgoraUidMap = new Map<string, Map<string, number>>();
 const streamLikesMap = new Map<string, Set<string>>();
 // Track 1 like per user per PK battle: battleId -> Set<userId | socketId>
 const pkBattleLikesMap = new Map<string, Set<string>>();
+
+// Throttled + batched +1 PK tap boost state (Flower / Egg buttons)
+const PK_TAP_MAX_PER_SECOND = 10;
+const PK_TAP_FLUSH_MS = 250;
+const pkTapRateMap = new Map<string, { windowStart: number; count: number }>();
+const pkTapBoostBuffer = new Map<
+  string,
+  { deltaA: number; deltaB: number; timer: NodeJS.Timeout | null }
+>();
+
+const flushPkTapBoost = async (battleId: string) => {
+  const entry = pkTapBoostBuffer.get(battleId);
+  if (!entry) return;
+  const deltaA = entry.deltaA;
+  const deltaB = entry.deltaB;
+  entry.deltaA = 0;
+  entry.deltaB = 0;
+  entry.timer = null;
+
+  if (deltaA <= 0 && deltaB <= 0) {
+    pkTapBoostBuffer.delete(battleId);
+    return;
+  }
+
+  try {
+    const { PkBattle } = await import('../models/PkBattle');
+    const battle = await PkBattle.findOneAndUpdate(
+      { _id: battleId, status: 'active' },
+      { $inc: { scoreA: deltaA, scoreB: deltaB } },
+      { new: true }
+    );
+    if (!battle) {
+      pkTapBoostBuffer.delete(battleId);
+      return;
+    }
+
+    const scoreA = battle.scoreA || 0;
+    const scoreB = battle.scoreB || 0;
+    const leadDiff = Math.abs(scoreA - scoreB);
+    const leadSide = scoreA > scoreB ? 'A' : scoreB > scoreA ? 'B' : 'draw';
+
+    const payload = {
+      battleId,
+      scoreA,
+      scoreB,
+      leadSide,
+      leadDiff,
+    };
+
+    const io = getIO();
+    const targets = new Set<string>();
+    if (battle.streamIdA) targets.add(`stream:${battle.streamIdA.toString()}`);
+    if (battle.streamIdB) targets.add(`stream:${battle.streamIdB.toString()}`);
+    if (battle.partyRoomId) targets.add(`room:${battle.partyRoomId.toString()}`);
+    if (Array.isArray(battle.participants)) {
+      for (const p of battle.participants) {
+        if (p?.streamId) targets.add(`stream:${p.streamId.toString()}`);
+      }
+    }
+    targets.forEach((room) => io.to(room).emit('pk:live:score', payload));
+  } catch (err: any) {
+    console.warn('[pk:tap_boost flush error]:', err?.message || err);
+  } finally {
+    const current = pkTapBoostBuffer.get(battleId);
+    if (current && current.deltaA === 0 && current.deltaB === 0 && !current.timer) {
+      pkTapBoostBuffer.delete(battleId);
+    }
+  }
+};
 
 export interface StreamFilterState {
   smoothness: number;
@@ -513,9 +583,12 @@ export const registerStreamHandlers = (socket: Socket): void => {
     });
   });
 
-  socket.on('stream:chat', async ({ streamId, message }) => {
+  socket.on('stream:chat', async ({ streamId, message, mentions }: { streamId?: string; message?: string; mentions?: unknown }) => {
     const { userId, nickname, avatar, level, wealthLevel, liveLevel } = await getUserProfile(socket.data.user?.userId);
     const cleanMsg = String(message ?? '').trim().slice(0, MAX_MESSAGE_LENGTH);
+    const cleanMentions = Array.isArray(mentions)
+      ? mentions.map((id) => String(id).trim()).filter(Boolean).slice(0, 20)
+      : [];
     if (streamId && cleanMsg) {
       roomFeedService.recordChat('live', String(streamId), {
         userId: String(userId || ''),
@@ -523,6 +596,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
         avatar,
         level,
         message: cleanMsg,
+        mentions: cleanMentions.length > 0 ? cleanMentions : undefined,
       });
     }
     // Emit to the whole room (including sender) so everyone, including the
@@ -535,10 +609,11 @@ export const registerStreamHandlers = (socket: Socket): void => {
       wealthLevel,
       liveLevel,
       message: cleanMsg,
+      mentions: cleanMentions.length > 0 ? cleanMentions : undefined,
     });
   });
 
-  socket.on('stream:gift', async ({ streamId, gift, count, receiverId, isFromHost: clientIsFromHost, senderId, senderNickname }: any) => {
+  socket.on('stream:gift', async ({ streamId, gift, count, receiverId, isFromHost: clientIsFromHost, senderId, senderNickname, clientGiftId }: any) => {
     const rawUserId = socket.data.user?.userId || senderId;
     const { userId, nickname, avatar, level, wealthLevel, liveLevel } = await getUserProfile(rawUserId);
     const finalUserId = userId || senderId || socket.data.user?.userId;
@@ -590,7 +665,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
         avatar,
         totalGifts: 0,
       };
-      const giftValue = (Number(gift?.priceDiamonds) || Number(gift?.priceCoins) || 1) * (Number(count) || 1);
+      const giftValue = calculateGiftShare((Number(gift?.priceDiamonds) || Number(gift?.priceCoins) || 1) * (Number(count) || 1), 70);
       existing.totalGifts += giftValue;
       existing.nickname = finalNickname;
       existing.avatar = avatar;
@@ -599,6 +674,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
 
     const giftPayload = {
       id: `gift-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      clientGiftId,
       userId: finalUserId,
       nickname: finalNickname,
       avatar,
@@ -636,7 +712,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
         status: 'active',
       });
       if (activeBattle) {
-        const giftPoints = (Number(gift?.priceDiamonds) || Number(gift?.priceCoins) || 1) * (Number(count) || 1);
+        const giftPoints = calculateGiftShare((Number(gift?.priceDiamonds) || Number(gift?.priceCoins) || 1) * (Number(count) || 1), 70);
         const isTargetHostB = receiverId && activeBattle.teamB.some((t: any) => t.toString() === receiverId);
         const targetSide = isTargetHostB || activeBattle.streamIdB?.toString() === streamId ? 'B' : 'A';
 
@@ -1321,6 +1397,57 @@ export const registerStreamHandlers = (socket: Socket): void => {
       console.warn('[pk:live:like error]:', err?.message || err);
     }
   });
+
+  // Free +1 PK tap boost (Flower = left/Team A, Egg = right/Team B) with per-user rate limit & batched DB $inc
+  socket.on(
+    'pk:tap_boost',
+    (data: { pkId?: string; battleId?: string; targetSide?: 'left' | 'right'; side?: 'A' | 'B' }) => {
+      try {
+        const battleId = String(data?.pkId || data?.battleId || '').trim();
+        if (!battleId) return;
+
+        const targetSide: 'A' | 'B' | null =
+          data?.side === 'A' || data?.side === 'B'
+            ? data.side
+            : data?.targetSide === 'left'
+            ? 'A'
+            : data?.targetSide === 'right'
+            ? 'B'
+            : null;
+        if (!targetSide) return;
+
+        const rawUserId = socket.data.user?.userId;
+        const userKey = `${battleId}:${rawUserId ? String(rawUserId) : socket.id}`;
+        const now = Date.now();
+        const rate = pkTapRateMap.get(userKey);
+        if (!rate || now - rate.windowStart >= 1000) {
+          pkTapRateMap.set(userKey, { windowStart: now, count: 1 });
+        } else {
+          if (rate.count >= PK_TAP_MAX_PER_SECOND) return;
+          rate.count += 1;
+        }
+
+        let buf = pkTapBoostBuffer.get(battleId);
+        if (!buf) {
+          buf = { deltaA: 0, deltaB: 0, timer: null };
+          pkTapBoostBuffer.set(battleId, buf);
+        }
+        if (targetSide === 'A') {
+          buf.deltaA += 1;
+        } else {
+          buf.deltaB += 1;
+        }
+
+        if (!buf.timer) {
+          buf.timer = setTimeout(() => {
+            void flushPkTapBoost(battleId);
+          }, PK_TAP_FLUSH_MS);
+        }
+      } catch (err: any) {
+        console.warn('[pk:tap_boost error]:', err?.message || err);
+      }
+    }
+  );
 
   // ── LIVE PK BATTLE SOCKET EVENTS ──────────────────────────────────
   socket.on('pk:live:invite:send', async (data: any) => {

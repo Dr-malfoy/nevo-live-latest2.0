@@ -10,6 +10,7 @@ import {
   PiCameraRotateFill as CameraRotate,
   PiMagicWandFill as Wand2,
   PiShareNetworkFill as Share2,
+  PiPaperPlaneTiltFill as InviteIcon,
   PiGiftFill as Gift,
   PiFlagFill as Flag,
   PiStarFill as Star,
@@ -69,6 +70,7 @@ export interface LiveToolsSheetProps {
   onToggleFilters?: () => void;
   onOpenGift?: () => void;
   onShare?: () => void;
+  onInvite?: () => void;
   onReport?: () => void;
   onOpenLiveData?: () => void;
   onOpenMessenger?: () => void;
@@ -174,6 +176,7 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
   onToggleFilters,
   onOpenGift,
   onShare,
+  onInvite,
   onReport,
   onOpenLiveData,
   onOpenMessenger,
@@ -290,6 +293,17 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
                 onClick={() => {
                   onClose();
                   onShare?.();
+                }}
+              />
+
+              {/* 4. Invite */}
+              <ToolButton
+                id="invite"
+                label="Invite"
+                icon={<InviteIcon className="w-6 h-6 text-fuchsia-400" />}
+                onClick={() => {
+                  onClose();
+                  onInvite?.();
                 }}
               />
             </div>
@@ -597,6 +611,16 @@ export const LiveToolsSheet: React.FC<LiveToolsSheetProps> = ({
                   onClick={() => {
                     onClose();
                     onShare?.();
+                  }}
+                />
+
+                <ToolButton
+                  id="invite"
+                  label="Invite"
+                  icon={<InviteIcon className="w-6 h-6 text-fuchsia-400" />}
+                  onClick={() => {
+                    onClose();
+                    onInvite?.();
                   }}
                 />
 

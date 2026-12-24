@@ -35,6 +35,7 @@ export interface PartyRoomDetail {
   seatCount: number;
   seats: RoomSeat[];
   admins?: string[];
+  kickedFromBoard?: string[];
   viewerCount?: number;
   isPrivate?: boolean;
   agoraChannel?: string;

@@ -97,6 +97,7 @@ export const chatController = {
         voiceUrl,
         voiceDuration,
         imageUrl,
+        roomInvite,
       } = req.body;
       const msg = await chatService.sendMessage(req.params.chatId, req.user!.userId, message, {
         kind,
@@ -108,6 +109,7 @@ export const chatController = {
         voiceUrl,
         voiceDuration,
         imageUrl,
+        roomInvite,
       });
       sendSuccess(res, msg, 'Message sent', 201);
     } catch (error) {
@@ -126,9 +128,9 @@ export const chatController = {
 
   // ── §4.10 Chat Extras ──────────────────────────────────────────────────────
 
-  async getOfficialChats(_req: Request, res: Response, next: NextFunction) {
+  async getOfficialChats(req: Request, res: Response, next: NextFunction) {
     try {
-      sendSuccess(res, await chatService.getOfficialChats());
+      sendSuccess(res, await chatService.getOfficialChats(req.user?.userId));
     } catch (error) {
       next(error);
     }

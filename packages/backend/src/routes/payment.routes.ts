@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { paymentService } from '../services/payment.service';
+import { extractDeviceContext } from '../services/deviceSecurity.service';
 import { authenticate, optionalAuth } from '../middleware/auth';
 import { requireFaceVerified } from '../middleware/roleGuard';
 import { sendSuccess, sendPaginated, sendError } from '../utils/response';
@@ -88,7 +89,12 @@ router.post('/withdraw', authenticate, async (req, res, next) => {
       sendError(res, 'Missing required fields: currency, amount, method, accountNumber', 400);
       return;
     }
-    const request = await paymentService.createWithdrawalRequest(req.user!.userId, { currency, amount, method, accountNumber, assetPassword });
+    const deviceCtx = extractDeviceContext(req);
+    const request = await paymentService.createWithdrawalRequest(
+      req.user!.userId,
+      { currency, amount, method, accountNumber, assetPassword },
+      deviceCtx
+    );
     sendSuccess(res, request, 'Withdrawal request created', 201);
   } catch (e) { next(e); }
 });

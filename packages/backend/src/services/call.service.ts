@@ -36,6 +36,7 @@ const getDisplayProfile = async (userId: string) => {
 
 /** Sync wealthLevel & overall level on a user after wealthExp increases from call billing. */
 const syncCallerWealthLevel = async (userDoc: any): Promise<number> => {
+  const oldLevel = userDoc?.level || Math.max(userDoc?.wealthLevel || 1, userDoc?.liveLevel || 1, 1);
   const newWealthLevel = calculateWealthLevel(userDoc?.wealthExp || 0).level;
   const newLevel = Math.max(newWealthLevel, userDoc?.liveLevel || 1, 1);
   if (newWealthLevel !== userDoc?.wealthLevel || newLevel !== userDoc?.level) {
@@ -43,6 +44,11 @@ const syncCallerWealthLevel = async (userDoc: any): Promise<number> => {
       { _id: userDoc._id },
       { $set: { wealthLevel: newWealthLevel, level: newLevel } }
     );
+    if (newLevel > oldLevel) {
+      import('./roomFeed.service')
+        .then(({ roomFeedService }) => roomFeedService.announceLevelUp(userDoc?.nickname || 'User', newLevel))
+        .catch(() => {});
+    }
   }
   return newWealthLevel;
 };

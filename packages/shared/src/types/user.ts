@@ -22,6 +22,17 @@ export interface IVerificationState {
   reviewedAt?: Date;
 }
 
+export interface ITrustedDevice {
+  deviceId: string;
+  deviceName: string;
+  isTrusted: boolean;
+  isPrimary: boolean;
+  ip?: string;
+  location?: string;
+  firstSeenAt: Date | string;
+  lastLoginAt: Date | string;
+}
+
 export interface IUser {
   _id: string;
   uid: string;
@@ -36,6 +47,9 @@ export interface IUser {
   cover: string;
   /** ISO 3166-1 alpha-2, uppercase. Empty when the user has not set one. */
   country: string;
+  countryCode?: string;
+  countryName?: string;
+  countryFlag?: string;
   gender: Gender;
   birthday?: Date;
   bio: string;
@@ -54,11 +68,13 @@ export interface IUser {
   agencyId?: string;
   sellerType?: 'none' | 'official' | 'paylor';
   verification?: IVerificationState;
+  isFaceVerified?: boolean;
   hostBadge?: 'alpha' | 'aurora' | 'none';
   hostBadgeType?: 'manual' | 'auto' | 'none';
   hostBadgeAssignedAt?: Date;
   hostBadgeExpiresAt?: Date;
   isBanned: boolean;
+  devices?: ITrustedDevice[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -82,6 +98,9 @@ export interface IUserPublic {
   hostBadgeExpiresAt?: Date;
   verification?: IVerificationState;
   country?: string;
+  countryCode?: string;
+  countryName?: string;
+  countryFlag?: string;
   gender?: Gender;
   bio?: string;
   tags?: string[];
@@ -122,7 +141,6 @@ export interface UpdateUserInput {
   nickname?: string;
   avatar?: string;
   cover?: string;
-  country?: string;
   gender?: Gender;
   birthday?: string;
   bio?: string;

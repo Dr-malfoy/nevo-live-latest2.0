@@ -55,6 +55,9 @@ export interface User {
   cover?: string;
   /** ISO 3166-1 alpha-2, uppercase. Empty when not set. */
   country?: string;
+  countryCode?: string;
+  countryName?: string;
+  countryFlag?: string;
   gender?: Gender;
   genderUpdatedAt?: string;
   birthday?: string;
@@ -102,6 +105,7 @@ export interface User {
     totalFreeCalls: number;
   };
   verification?: VerificationState;
+  isFaceVerified?: boolean;
   following: string[];
   followers: string[];
   createdAt: string;
@@ -114,6 +118,9 @@ export interface UserPublic {
   avatar: string;
   cover?: string;
   country?: string;
+  countryCode?: string;
+  countryName?: string;
+  countryFlag?: string;
   gender?: Gender;
   genderUpdatedAt?: string;
   bio?: string;
@@ -153,6 +160,7 @@ export interface UserPublic {
   isInParty?: boolean;
   partyRoomId?: string | null;
   partyRoom?: { _id: string; name?: string; isPrivate?: boolean; viewerCount?: number } | null;
+  activeRoom?: { isLive: boolean; roomType: 'live' | 'party'; roomId: string } | null;
 }
 
 /** Requirement #2 — the four counts shown on a profile. */

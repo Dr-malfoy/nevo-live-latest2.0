@@ -17,6 +17,8 @@ export const verifyOtpSchema = z.object({
   code: z.string().min(4).max(10).optional(),
   idToken: z.string().optional(),
   purpose: z.enum(['signup', 'login', 'reset_password']).optional().default('signup'),
+  deviceId: z.string().optional(),
+  deviceName: z.string().optional(),
 });
 
 export const passwordLoginSchema = z
@@ -25,6 +27,8 @@ export const passwordLoginSchema = z
     identifier: z.string().optional(),
     email: z.string().optional(),
     password: z.string().min(6, 'Password must be at least 6 characters'),
+    deviceId: z.string().optional(),
+    deviceName: z.string().optional(),
   })
   .refine((data) => !!(data.phone || data.identifier || data.email), {
     message: 'Phone number or Gmail is required',
@@ -34,6 +38,7 @@ export const googleLoginSchema = z.object({
   idToken: z.string().min(1, 'Google ID token required'),
   country: z.string().optional(),
   deviceId: z.string().optional(),
+  deviceName: z.string().optional(),
 });
 
 export const facebookLoginSchema = z.object({
@@ -41,6 +46,7 @@ export const facebookLoginSchema = z.object({
   accessToken: z.string().optional(),
   country: z.string().optional(),
   deviceId: z.string().optional(),
+  deviceName: z.string().optional(),
 }).refine((data) => !!(data.idToken || data.accessToken), {
   message: 'idToken or accessToken is required for Facebook login',
 });
@@ -69,6 +75,9 @@ export const registerSchema = z
     verificationToken: z.string().optional(),
     idToken: z.string().optional(),
     deviceId: z.string().optional(),
+    deviceName: z.string().optional(),
+    faceVerificationToken: z.string().optional(),
+    faceEmbedding: z.array(z.number().finite()).length(512).optional(),
   })
   .refine((data) => !!((data.phone && data.phone.trim()) || (data.email && data.email.trim())), {
     message: 'Phone number or Gmail is required',

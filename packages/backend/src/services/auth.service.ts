@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { isValidObjectId } from 'mongoose';
 import { User, Agency, OtpChannel, OtpPurpose } from '../models';
 import { signToken } from '../utils/jwt';
@@ -7,6 +8,9 @@ import { verifyIdToken } from '../config/firebase';
 import { otpService, SendOtpServiceResult } from './otp.service';
 import { normalizePhoneNumber, getPhoneSearchVariants } from '../utils/phone.util';
 import { referralService } from './referral.service';
+import { detectCountryFromRequest } from '../utils/countryDetection';
+import { deviceSecurityService, extractDeviceContext } from './deviceSecurity.service';
+import { faceVerificationService } from './faceVerification.service';
 
 const generateUid = async (): Promise<string> => {
   const count = await User.countDocuments();
@@ -76,7 +80,7 @@ export const authService = {
     return otpService.verifyOtp({ rawPhone: phone, code, purpose });
   },
 
-  async verifyOtpAndLogin(phone: string, code?: string, idToken?: string, purpose: OtpPurpose = 'login', deviceId?: string) {
+  async verifyOtpAndLogin(phone: string, code?: string, idToken?: string, purpose: OtpPurpose = 'login', deviceId?: string, req?: Request) {
     let verifiedPhone = phone;
     let firebaseUidFromToken: string | undefined;
 
@@ -96,18 +100,28 @@ export const authService = {
     const targetPhone = norm.isValid ? norm.e164 : verifiedPhone;
 
     let user = await User.findOne({ phone: targetPhone });
+    const deviceCtx = extractDeviceContext(req, deviceId);
+    let isNewUser = false;
 
     if (!user) {
+      isNewUser = true;
       // Auto-register
+      const detected = await detectCountryFromRequest(req);
       const uid = await generateUid();
-      user = await User.create({
+      user = new User({
         uid,
         phone: targetPhone,
         firebaseUid: firebaseUidFromToken,
         nickname: `User${uid.slice(-4)}`,
         avatar: '',
-        deviceId: deviceId || undefined,
+        country: detected.countryCode,
+        countryCode: detected.countryCode,
+        countryName: detected.countryName,
+        countryFlag: detected.countryFlag,
+        deviceId: deviceCtx.deviceId || undefined,
       });
+      deviceSecurityService.registerDeviceOnSignup(user, deviceCtx);
+      await user.save();
     } else if (firebaseUidFromToken && !(user as any).firebaseUid) {
       (user as any).firebaseUid = firebaseUidFromToken;
       await user.save().catch(() => {});
@@ -121,7 +135,10 @@ export const authService = {
     }
 
     await ensureAgentRole(user);
-    await referralService.onUserLogin(user._id.toString(), deviceId).catch(() => {});
+    const { isNewUntrustedDevice } = isNewUser
+      ? { isNewUntrustedDevice: false }
+      : await deviceSecurityService.recordDeviceLogin(user, deviceCtx, 'OTP');
+    await referralService.onUserLogin(user._id.toString(), deviceCtx.deviceId || deviceId).catch(() => {});
 
     const token = signToken({
       userId: user._id.toString(),
@@ -131,10 +148,10 @@ export const authService = {
       isAdmin: user.isAdmin,
     });
 
-    return { token, user: user.toObject() };
+    return { token, user: user.toObject(), isNewUntrustedDevice };
   },
 
-  async loginWithPassword(identifier: string, password: string, deviceId?: string) {
+  async loginWithPassword(identifier: string, password: string, deviceId?: string, req?: Request) {
     const raw = (identifier || '').trim();
     console.log(`[Auth] Login attempt — identifier: ${raw}`);
     if (!raw) {
@@ -192,7 +209,9 @@ export const authService = {
     }
 
     console.log(`[Auth] Login SUCCESS — uid: ${user.uid}, role: ${user.role}`);
-    await referralService.onUserLogin(user._id.toString(), deviceId).catch(() => {});
+    const deviceCtx = extractDeviceContext(req, deviceId);
+    const { isNewUntrustedDevice } = await deviceSecurityService.recordDeviceLogin(user, deviceCtx, 'Password');
+    await referralService.onUserLogin(user._id.toString(), deviceCtx.deviceId || deviceId).catch(() => {});
     const token = signToken({
       userId: user._id.toString(),
       uid: user.uid,
@@ -201,10 +220,10 @@ export const authService = {
       isAdmin: user.isAdmin,
     });
 
-    return { token, user: user.toObject() };
+    return { token, user: user.toObject(), isNewUntrustedDevice };
   },
 
-  async loginWithGoogle(idToken: string, country?: string, deviceId?: string) {
+  async loginWithGoogle(idToken: string, _country?: string, deviceId?: string, req?: Request) {
     const decoded = await verifyIdToken(idToken);
     if (!decoded) throw new AppError('Firebase auth unavailable — check FIREBASE_SERVICE_ACCOUNT', 503);
     const googleId = decoded.uid;
@@ -224,13 +243,14 @@ export const authService = {
       avatar = avatar.replace(/=[sw]\d+.*$/i, '=s0');
     }
 
+    const deviceCtx = extractDeviceContext(req, deviceId);
+    let isNewUser = false;
+
     if (!user) {
-      let cleanCountry = (country || '').trim().toUpperCase();
-      if (!cleanCountry || cleanCountry.length !== 2) {
-        cleanCountry = 'BD';
-      }
+      isNewUser = true;
+      const detected = await detectCountryFromRequest(req);
       const uid = await generateUid();
-      user = await User.create({
+      user = new User({
         uid,
         phone: `google_${googleId}`,
         googleId,
@@ -238,15 +258,17 @@ export const authService = {
         email: email || undefined,
         nickname: name,
         avatar,
-        country: cleanCountry,
-        deviceId: deviceId || undefined,
+        country: detected.countryCode,
+        countryCode: detected.countryCode,
+        countryName: detected.countryName,
+        countryFlag: detected.countryFlag,
+        deviceId: deviceCtx.deviceId || undefined,
       });
+      deviceSecurityService.registerDeviceOnSignup(user, deviceCtx);
+      await user.save();
     } else {
       if ((user as any).isDeleted) {
         throw new AppError('This account has been deleted.', 403);
-      }
-      if (!user.country && country && country.trim().length === 2) {
-        user.country = country.trim().toUpperCase();
       }
       if (!user.googleId) {
         user.googleId = googleId;
@@ -259,8 +281,8 @@ export const authService = {
       } else if (user.avatar && /googleusercontent\.com|ggpht\.com/i.test(user.avatar) && /=[sw]\d+.*$/i.test(user.avatar)) {
         user.avatar = user.avatar.replace(/=[sw]\d+.*$/i, '=s0');
       }
-      if (deviceId && !user.deviceId) {
-        user.deviceId = deviceId;
+      if (deviceCtx.deviceId && !user.deviceId) {
+        user.deviceId = deviceCtx.deviceId;
       }
       await user.save().catch(() => {});
     }
@@ -270,7 +292,10 @@ export const authService = {
     }
 
     await ensureAgentRole(user);
-    await referralService.onUserLogin(user._id.toString(), deviceId).catch(() => {});
+    const { isNewUntrustedDevice } = isNewUser
+      ? { isNewUntrustedDevice: false }
+      : await deviceSecurityService.recordDeviceLogin(user, deviceCtx, 'Google');
+    await referralService.onUserLogin(user._id.toString(), deviceCtx.deviceId || deviceId).catch(() => {});
 
     const token = signToken({
       userId: user._id.toString(),
@@ -280,10 +305,10 @@ export const authService = {
       isAdmin: user.isAdmin,
     });
 
-    return { token, user: user.toObject() };
+    return { token, user: user.toObject(), isNewUntrustedDevice };
   },
 
-  async loginWithFacebook(idToken?: string, accessToken?: string, country?: string, deviceId?: string) {
+  async loginWithFacebook(idToken?: string, accessToken?: string, _country?: string, deviceId?: string, req?: Request) {
     let facebookId: string = '';
     let email: string = '';
     let name: string = 'Facebook User';
@@ -330,31 +355,34 @@ export const authService = {
       ],
     });
 
+    const deviceCtx = extractDeviceContext(req, deviceId);
+    let isNewUser = false;
+
     if (!user) {
-      let cleanCountry = (country || '').trim().toUpperCase();
-      if (!cleanCountry || cleanCountry.length !== 2) {
-        cleanCountry = 'BD';
-      }
+      isNewUser = true;
+      const detected = await detectCountryFromRequest(req);
       const uid = await generateUid();
-      user = await User.create({
+      user = new User({
         uid,
         phone: `fb_${facebookId}`,
         facebookId,
         email: email || undefined,
         nickname: name,
         avatar,
-        country: cleanCountry,
-        deviceId: deviceId || undefined,
+        country: detected.countryCode,
+        countryCode: detected.countryCode,
+        countryName: detected.countryName,
+        countryFlag: detected.countryFlag,
+        deviceId: deviceCtx.deviceId || undefined,
       });
+      deviceSecurityService.registerDeviceOnSignup(user, deviceCtx);
+      await user.save();
     } else {
-      if (!user.country && country && country.trim().length === 2) {
-        user.country = country.trim().toUpperCase();
-      }
       if (!user.facebookId) {
         user.facebookId = facebookId;
       }
       if (!user.avatar && avatar) user.avatar = avatar;
-      if (deviceId && !user.deviceId) user.deviceId = deviceId;
+      if (deviceCtx.deviceId && !user.deviceId) user.deviceId = deviceCtx.deviceId;
       await user.save().catch(() => {});
     }
 
@@ -362,7 +390,10 @@ export const authService = {
     if (user.isBanned) throw new AppError('Account is banned', 403);
 
     await ensureAgentRole(user);
-    await referralService.onUserLogin(user._id.toString(), deviceId).catch(() => {});
+    const { isNewUntrustedDevice } = isNewUser
+      ? { isNewUntrustedDevice: false }
+      : await deviceSecurityService.recordDeviceLogin(user, deviceCtx, 'Facebook');
+    await referralService.onUserLogin(user._id.toString(), deviceCtx.deviceId || deviceId).catch(() => {});
 
     const token = signToken({
       userId: user._id.toString(),
@@ -372,24 +403,38 @@ export const authService = {
       isAdmin: user.isAdmin,
     });
 
-    return { token, user: user.toObject() };
+    return { token, user: user.toObject(), isNewUntrustedDevice };
   },
 
-  async devLogin(phone: string, nickname?: string) {
+  async devLogin(phone: string, nickname?: string, req?: Request) {
     let user = await User.findOne({ phone });
+    const deviceCtx = extractDeviceContext(req);
+    let isNewUser = false;
     if (!user) {
+      isNewUser = true;
+      const detected = await detectCountryFromRequest(req);
       const uid = await generateUid();
-      user = await User.create({
+      user = new User({
         uid,
         phone,
         nickname: nickname || `User${uid.slice(-4)}`,
         avatar: '',
+        country: detected.countryCode,
+        countryCode: detected.countryCode,
+        countryName: detected.countryName,
+        countryFlag: detected.countryFlag,
+        deviceId: deviceCtx.deviceId || undefined,
       });
+      deviceSecurityService.registerDeviceOnSignup(user, deviceCtx);
+      await user.save();
     }
     if ((user as any).isDeleted) throw new AppError('This account has been deleted.', 403);
     if (user.isBanned) throw new AppError('Account is banned', 403);
     await ensureAgentRole(user);
-    await referralService.onUserLogin(user._id.toString()).catch(() => {});
+    if (!isNewUser) {
+      await deviceSecurityService.recordDeviceLogin(user, deviceCtx, 'Dev');
+    }
+    await referralService.onUserLogin(user._id.toString(), deviceCtx.deviceId || undefined).catch(() => {});
     const token = signToken({
       userId: user._id.toString(),
       uid: user.uid,
@@ -476,11 +521,14 @@ export const authService = {
           deviceId?: string;
           country?: string;
           countryCode?: string;
+          faceVerificationToken?: string;
+          faceEmbedding?: number[];
         },
     nicknameParam?: string,
     passwordParam?: string,
     verificationTokenParam?: string,
-    codeParam?: string
+    codeParam?: string,
+    req?: Request
   ) {
     let fullName: string | undefined;
     let username: string | undefined;
@@ -627,18 +675,21 @@ export const authService = {
     }
 
     const paramObj = typeof phoneOrParams === 'object' && phoneOrParams !== null ? (phoneOrParams as any) : null;
-    const userDeviceId = paramObj?.deviceId
-      ? String(paramObj.deviceId).trim()
-      : undefined;
 
-    const userCountry = (paramObj?.country || paramObj?.countryCode)
-      ? String(paramObj.country || paramObj.countryCode).trim().toUpperCase()
-      : undefined;
+    // Enforce unique live face verification & 1:N duplicate prevention BEFORE user creation
+    const verifiedFace = await faceVerificationService.validateSignupFaceVerification({
+      faceVerificationToken: paramObj?.faceVerificationToken,
+      faceEmbedding: paramObj?.faceEmbedding,
+      identifierHint: normalizedPhone || rawEmail || username,
+      req,
+    });
 
-    if (!userCountry || userCountry.length !== 2) {
-      throw new AppError('Please select your country to create an account', 400);
-    }
+    const deviceCtx = extractDeviceContext(req, paramObj?.deviceId, paramObj?.deviceName);
+    const userDeviceId = deviceCtx.deviceId || undefined;
 
+    const detected = await detectCountryFromRequest(req);
+
+    const now = new Date();
     const uid = await generateUid();
     const data: any = {
       uid,
@@ -649,15 +700,34 @@ export const authService = {
       nickname: nickname.trim() || fullName.trim() || `User${uid.slice(-4)}`,
       gender: gender || 'unspecified',
       birthday: birthday || undefined,
-      country: userCountry,
+      country: detected.countryCode,
+      countryCode: detected.countryCode,
+      countryName: detected.countryName,
+      countryFlag: detected.countryFlag,
       invitedBy: invitedById,
       avatar: '',
       deviceId: userDeviceId,
+      faceEmbedding: verifiedFace.embedding,
+      isFaceVerified: true,
+      verification: {
+        status: 'VERIFIED',
+        type: 'user',
+        verified: true,
+        faceVerified: true,
+        faceVerifiedAt: now,
+        facePhotoUrl: verifiedFace.facePhotoUrl || '',
+        verifiedAt: now,
+      },
     };
 
     data.password = await hashPassword(password);
 
-    const user = await User.create(data);
+    const user = new User(data);
+    deviceSecurityService.registerDeviceOnSignup(user, deviceCtx);
+    await user.save();
+
+    faceVerificationService.upsertCache(String(user._id), user.uid, verifiedFace.embedding);
+    faceVerificationService.consumePendingVerification(verifiedFace.verificationId);
 
     if (invitedById) {
       await referralService.recordReferralOnSignup({
@@ -677,7 +747,11 @@ export const authService = {
       isAdmin: user.isAdmin,
     });
 
-    return { token, user: user.toObject() };
+    const userObj = user.toObject();
+    delete (userObj as any).password;
+    delete (userObj as any).faceEmbedding;
+
+    return { token, user: userObj };
   },
 
   /**

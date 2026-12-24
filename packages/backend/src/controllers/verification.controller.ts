@@ -3,10 +3,21 @@ import { verificationService } from '../services/verification.service';
 import { sendSuccess, sendPaginated } from '../utils/response';
 
 export const verificationController = {
-  // User: Live Face Verification (instant auto verification)
+  // User: Live Face Verification (AI embedding + 1:N duplicate prevention)
   async verifyFace(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await verificationService.verifyFace(req.user!.userId, req.body);
+      const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+      const uploadedFile = files?.file?.[0] || files?.selfie?.[0] || req.file;
+      const result = await verificationService.verifyFace(
+        req.user!.userId,
+        {
+          ...req.body,
+          fileBuffer: uploadedFile?.buffer,
+          originalname: uploadedFile?.originalname,
+          mimetype: uploadedFile?.mimetype,
+        },
+        req
+      );
       sendSuccess(res, result, 'Live face verified successfully', 200);
     } catch (error) {
       next(error);

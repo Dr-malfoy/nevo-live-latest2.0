@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { streamsApi, giftsApi } from '../api';
+import { pkApi } from '../api/pk.api';
 import { gamesApi } from '../api/economy.api';
 import { transferApi } from '../api/transfer.api';
 import { useSocketStore, useAuthStore, useUIStore, useLivePlayerStore } from '../stores';
@@ -72,6 +73,7 @@ export const LiveStreamPage = ({
   const { id: paramId } = useParams<{ id: string }>();
   const id = streamIdProp || paramId;
   const navigate = useNavigate();
+  const location = useLocation();
   const { isMinimized: storeMinimized, setMinimized, closeStream } = useLivePlayerStore();
   const isMinimized = isMinimizedProp ?? storeMinimized;
   const user = useAuthStore((s) => s.user);
@@ -581,6 +583,33 @@ export const LiveStreamPage = ({
     }
   }, [joined, isHost, stream?.type, playLocalVideo]);
 
+  // If user joined via Messenger "Accept & Join PK", hydrate active PK battle immediately
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const pkBattleId = params.get('pkBattleId');
+    if (!pkBattleId || !id || pkBattle) return;
+    let cancelled = false;
+    pkApi.joinPlayerPk(pkBattleId, id)
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.pkBattle) {
+          setPkBattle(res.pkBattle);
+        }
+      })
+      .catch(() => {
+        pkApi.getLivePkSnapshot(pkBattleId)
+          .then((snap) => {
+            if (!cancelled && snap && snap.status !== 'ended') {
+              setPkBattle(snap);
+            }
+          })
+          .catch(() => {});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [location.search, id, pkBattle]);
+
   // If friend accepted a live call invite from outside the room, auto-enable mic once joined
   useEffect(() => {
     if (!joined || !id || isHost) return;
@@ -653,6 +682,7 @@ export const LiveStreamPage = ({
           wealthLevel: msg?.wealthLevel || msg?.level || 1,
           liveLevel: msg?.liveLevel || msg?.level || 1,
           message: String(msg?.message ?? '').slice(0, 500),
+          mentions: Array.isArray(msg?.mentions) ? msg.mentions : undefined,
         },
       ]);
     };
@@ -668,6 +698,23 @@ export const LiveStreamPage = ({
       const giftCount = msg?.count || 1;
       const giftObj = msg?.gift;
       const giftMsgId = msg?.id || `gift-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      // Update real-time stream analytics (giftCount & 70% valuation)
+      const giftUnitPrice =
+        Number(giftObj?.priceDiamonds) ||
+        Number(giftObj?.diamondPrice) ||
+        Number(giftObj?.priceCoins) ||
+        0;
+      const earned70 = Math.round(giftUnitPrice * giftCount * 0.7);
+      setStream((prev) =>
+        prev
+          ? {
+              ...prev,
+              giftCount: Number((prev as any).giftCount || 0) + giftCount,
+              earningsCoins: Number((prev as any).earningsCoins || 0) + earned70,
+            }
+          : prev
+      );
 
       const streamHostId = getCleanHostId(streamRef.current, hostRef.current, userRef.current, isHostRef.current);
       const hostNick = getCleanHostNickname(streamRef.current, hostRef.current, userRef.current, isHostRef.current);
@@ -938,17 +985,34 @@ export const LiveStreamPage = ({
       }
     };
     const onViewerLeft = (msg: any) => {
-      if (typeof msg?.viewerCount === 'number') {
-        setStream((prev) => (prev ? { ...prev, viewerCount: Math.max(0, msg.viewerCount) } : prev));
-      } else {
-        setStream((prev) => (prev ? { ...prev, viewerCount: Math.max(0, (prev.viewerCount || 0) - 1) } : prev));
-      }
+      setStream((prev) => {
+        if (!prev) return prev;
+        const nextCount =
+          typeof msg?.viewerCount === 'number'
+            ? Math.max(0, msg.viewerCount)
+            : Math.max(0, (prev.viewerCount || 0) - 1);
+        const nextLeft =
+          typeof msg?.usersLeft === 'number'
+            ? Math.max(0, msg.usersLeft)
+            : Number((prev as any).usersLeft || 0) + 1;
+        return { ...prev, viewerCount: nextCount, usersLeft: nextLeft };
+      });
     };
     const onViewerCount = (msg: any) => {
       if (typeof msg?.count === 'number') {
         peakViewersRef.current = Math.max(peakViewersRef.current, msg.count);
         totalViewersRef.current = Math.max(totalViewersRef.current, msg.count);
-        setStream((prev) => (prev ? { ...prev, viewerCount: Math.max(0, msg.count) } : prev));
+        setStream((prev) =>
+          prev
+            ? {
+                ...prev,
+                viewerCount: Math.max(0, msg.count),
+                ...(typeof msg?.usersLeft === 'number'
+                  ? { usersLeft: Math.max(0, msg.usersLeft) }
+                  : {}),
+              }
+            : prev
+        );
       }
     };
 
@@ -1365,9 +1429,9 @@ export const LiveStreamPage = ({
     }
   }, [socket, id]);
 
-  const handleChat = useCallback((message: string) => {
+  const handleChat = useCallback((message: string, mentions?: string[]) => {
     if (!socket || !id) return;
-    socket.emit('stream:chat', { streamId: id, message });
+    socket.emit('stream:chat', { streamId: id, message, mentions });
     gamesApi.recordProgress('chat_sent', 1).catch(() => {});
     // Optimistic local echo so the sender sees their own message immediately
     const currentUser = userRef.current;
@@ -1379,6 +1443,7 @@ export const LiveStreamPage = ({
           nickname: currentUser.nickname,
           avatar: currentUser.avatar,
           message,
+          mentions,
           createdAt: new Date().toISOString(),
         } as any,
       ]);
@@ -1515,119 +1580,121 @@ export const LiveStreamPage = ({
     quantity: number,
     meta?: { idempotencyKey?: string; comboCount?: number; roomType?: 'live' | 'party' | 'pk' | 'other'; roomId?: string; pkBattleId?: string }
   ) => {
-    // Block double-send while a request is in flight
-    if (sendingGiftRef.current) return;
-    sendingGiftRef.current = true;
     const receiverId = customGiftReceiverId || giftReceiverId;
     if (!receiverId) {
-      sendingGiftRef.current = false;
       showToast('Recipient unavailable', 'error');
       return;
     }
     if (user && receiverId === user._id) {
-      sendingGiftRef.current = false;
       showToast('You cannot send a gift to yourself', 'error');
       return;
     }
-    try {
-      const { data } = await giftsApi.send(receiverId, gift._id, quantity, 'live', {
+    const costDiamonds = (gift.priceDiamonds || 0) * quantity;
+    const currentDiamonds = userRef.current?.diamonds ?? 0;
+    if (currentDiamonds < costDiamonds) {
+      showToast('Insufficient diamonds', 'error');
+      return;
+    }
+
+    // Optimistic balance deduction (0ms perceived delay)
+    updateUser({ diamonds: Math.max(0, currentDiamonds - costDiamonds) });
+
+    const currentUser = userRef.current;
+    const streamHostId = getCleanHostId(streamRef.current, hostRef.current, currentUser, isHostRef.current);
+    const hostNick = (getCleanHostNickname(streamRef.current, hostRef.current, currentUser, isHostRef.current) || '').trim().toLowerCase();
+    const myId = currentUser?._id ? String(currentUser._id) : '';
+    const myNick = (currentUser?.nickname || '').trim().toLowerCase();
+    const isHostSender = Boolean(
+      isHostRef.current ||
+      (streamHostId && myId && streamHostId === myId) ||
+      (hostNick && myNick && (hostNick === myNick || hostNick.includes(myNick) || myNick.includes(hostNick)))
+    );
+    const isHostToUserGift = Boolean(isHostSender && receiverId);
+
+    if (socket && id) {
+      socket.emit('stream:gift', {
+        streamId: id,
+        gift,
+        count: quantity,
+        receiverId,
+        isFromHost: isHostSender,
+        senderId: currentUser?._id,
+        senderNickname: currentUser?.nickname,
+        clientGiftId: meta?.idempotencyKey,
+      });
+    }
+    gamesApi.recordProgress('gift_sent', quantity).catch(() => {});
+
+    // Optimistic local gift message for the sender ONLY if NOT a host-to-user gift
+    if (currentUser && !isHostToUserGift) {
+      const selfGiftId = `gift-self-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: selfGiftId,
+          userId: currentUser._id,
+          nickname: currentUser.nickname,
+          avatar: currentUser.avatar,
+          message: `Sent ${quantity > 1 ? `${quantity}x ` : ''}${gift.name}!`,
+          isGift: true,
+          gift,
+          count: quantity,
+        },
+      ]);
+      setTimeout(() => {
+        setChatMessages((prev) => prev.filter((m) => m.id !== selfGiftId));
+      }, 5000);
+    }
+
+    // Trigger pop-up animation and floating gifts for the sender ONLY if NOT the Host
+    if (!isHostSender) {
+      setGiftBurst({
+        id: `${Date.now()}-${Math.random()}`,
+        gift,
+        count: quantity,
+        nickname: currentUser?.nickname || 'You',
+        receiverId,
+        userId: currentUser?._id,
+        isFromHost: isHostSender,
+      });
+      if (burstTimer.current) clearTimeout(burstTimer.current);
+      burstTimer.current = setTimeout(() => setGiftBurst(null), 5000);
+
+      triggerGifts(gift.icon || (gift as any).animation || '🎁', gift.name, Math.min(quantity, 6));
+    }
+
+    // Persist and sync authoritative balance in the background
+    giftsApi
+      .send(receiverId, gift._id, quantity, 'live', {
         idempotencyKey: meta?.idempotencyKey,
         comboCount: meta?.comboCount,
         roomType: pkBattle ? 'pk' : 'live',
         roomId: id,
         pkBattleId: pkBattle?.battleId,
+      })
+      .then(({ data }) => {
+        if (data.success) {
+          const d = data.data || {};
+          const patch: Record<string, any> = {};
+          if (d.senderCoins != null) {
+            patch.coins = d.senderCoins;
+            patch.diamonds = d.senderDiamonds ?? userRef.current?.diamonds;
+          } else if (d.senderBalance != null) {
+            patch.coins = d.senderBalance;
+          }
+          if (d.senderWealthLevel != null) patch.wealthLevel = d.senderWealthLevel;
+          if (d.senderWealthExp != null) patch.wealthExp = d.senderWealthExp;
+          if (d.senderLevel != null) patch.level = d.senderLevel;
+          if (Object.keys(patch).length > 0) {
+            updateUser(patch);
+          }
+        }
+      })
+      .catch((err: any) => {
+        const latestDiamonds = userRef.current?.diamonds ?? 0;
+        updateUser({ diamonds: latestDiamonds + costDiamonds });
+        showToast(err?.response?.data?.error || 'Failed to send gift', 'error');
       });
-      // Reflect the sender's updated coin balance & wealth level immediately
-      if (data.success) {
-        const d = data.data || {};
-        const patch: Record<string, any> = {};
-        if (d.senderCoins != null) {
-          patch.coins = d.senderCoins;
-          patch.diamonds = d.senderDiamonds ?? user?.diamonds;
-        } else if (d.senderBalance != null) {
-          patch.coins = d.senderBalance;
-        }
-        if (d.senderWealthLevel != null) patch.wealthLevel = d.senderWealthLevel;
-        if (d.senderWealthExp != null) patch.wealthExp = d.senderWealthExp;
-        if (d.senderLevel != null) patch.level = d.senderLevel;
-        if (Object.keys(patch).length > 0) {
-          updateUser(patch);
-        }
-      }
-      const currentUser = userRef.current;
-      const streamHostId = getCleanHostId(streamRef.current, hostRef.current, currentUser, isHostRef.current);
-      const hostNick = (getCleanHostNickname(streamRef.current, hostRef.current, currentUser, isHostRef.current) || '').trim().toLowerCase();
-      const myId = currentUser?._id ? String(currentUser._id) : '';
-      const myNick = (currentUser?.nickname || '').trim().toLowerCase();
-      const isHostSender = Boolean(
-        isHostRef.current ||
-        (streamHostId && myId && streamHostId === myId) ||
-        (hostNick && myNick && (hostNick === myNick || hostNick.includes(myNick) || myNick.includes(hostNick)))
-      );
-      const isHostToUserGift = Boolean(isHostSender && receiverId);
-
-      if (socket && id) {
-        socket.emit('stream:gift', {
-          streamId: id,
-          gift,
-          count: quantity,
-          receiverId,
-          isFromHost: isHostSender,
-          senderId: currentUser?._id,
-          senderNickname: currentUser?.nickname,
-        });
-      }
-      gamesApi.recordProgress('gift_sent', quantity).catch(() => {});
-
-      // Optimistic local gift message for the sender ONLY if NOT a host-to-user gift:
-      // "host kono joind user k git korle ta live a float hbe na just j user k dewa hbe tar oikhane float korbe"
-      if (currentUser && !isHostToUserGift) {
-        const selfGiftId = `gift-self-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            id: selfGiftId,
-            userId: currentUser._id,
-            nickname: currentUser.nickname,
-            avatar: currentUser.avatar,
-            message: `Sent ${quantity > 1 ? `${quantity}x ` : ''}${gift.name}!`,
-            isGift: true,
-            gift,
-            count: quantity,
-          },
-        ]);
-        // Auto-remove self gift notification after 5 seconds
-        setTimeout(() => {
-          setChatMessages((prev) => prev.filter((m) => m.id !== selfGiftId));
-        }, 5000);
-      }
-
-      // Trigger pop-up animation and floating gifts for the sender ONLY if NOT the Host:
-      // Host gift pop-up should only appear on the audience side, never on the host's own window
-      if (!isHostSender) {
-        setGiftBurst({
-          id: `${Date.now()}-${Math.random()}`,
-          gift,
-          count: quantity,
-          nickname: currentUser?.nickname || 'You',
-          receiverId,
-          userId: currentUser?._id,
-          isFromHost: isHostSender,
-        });
-        if (burstTimer.current) clearTimeout(burstTimer.current);
-        burstTimer.current = setTimeout(() => setGiftBurst(null), 5000);
-
-        triggerGifts(gift.icon || (gift as any).animation || '🎁', gift.name, Math.min(quantity, 6));
-      }
-
-      const costDiamonds = (gift.priceDiamonds || 0) * quantity;
-      showToast(`Sent ${quantity}x ${gift.name}! (-${costDiamonds.toLocaleString()} Diamonds)`, 'success');
-    } catch (err: any) {
-      showToast(err.response?.data?.error || 'Failed to send gift', 'error');
-      throw err; // rethrow so the panel can show inline feedback
-    } finally {
-      sendingGiftRef.current = false;
-    }
   };
 
   // End/Leave request handlers (show confirmation dialogs)

@@ -288,13 +288,36 @@ export const paymentService = {
       });
     }
 
+    const nowStr = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const usdVal = order.amountUsd ? Number(order.amountUsd).toFixed(2) : (Number(order.amountBdt || 0) / 120).toFixed(2);
     await notificationService.createNotification({
       userId: order.userId.toString(),
       type: 'recharge',
-      title: 'Recharge approved',
+      title: 'Deposit Successful',
       message: `Your recharge of ৳${order.amountBdt} was approved. ${unitCount} ${currency}s credited.`,
       targetUrl: '/wallet',
-      data: { orderId: order._id.toString(), type: 'recharge', role: 'user' },
+      data: {
+        orderId: order._id.toString(),
+        type: 'recharge',
+        transactionType: 'deposit',
+        receiptTitle: 'Deposit Successful',
+        contractAddress: (order as any).paymentMethod || 'Official Wallet',
+        contractRole: order.agentId ? 'agent' : 'official',
+        usdAmount: usdVal,
+        localAmount: Number(order.amountBdt || 0).toFixed(2),
+        increaseAmount: unitCount,
+        increaseUnit: `${currency}s`,
+        increaseId: user.uid || order.userId.toString(),
+        dateTime: nowStr,
+        device: 'NavoLive App',
+        role: 'user',
+      },
     });
 
     // Real-time balance updates
@@ -760,12 +783,23 @@ export const paymentService = {
 
   // ─── Withdrawal Requests (User/Host → Linked Agent) ──────────────
 
-  async createWithdrawalRequest(userId: string, body: { currency: 'diamond' | 'coin'; amount: number; method: string; accountNumber: string; assetPassword?: string }) {
+  async createWithdrawalRequest(
+    userId: string,
+    body: { currency: 'diamond' | 'coin'; amount: number; method: string; accountNumber: string; assetPassword?: string },
+    deviceCtx?: import('./deviceSecurity.service').DeviceContext
+  ) {
     const { currency, amount, method, accountNumber, assetPassword } = body;
     const config = await PaymentConfig.getConfig() as any;
 
     const user = await User.findById(userId).select('+assetPassword +assetPasswordPlain');
     if (!user) throw new AppError('User not found', 404);
+
+    // Strict Trusted Device check before processing withdrawal
+    const { deviceSecurityService } = await import('./deviceSecurity.service');
+    await deviceSecurityService.assertTrustedDeviceForWithdrawal(
+      user,
+      deviceCtx || { deviceId: '', deviceName: 'Unknown Device', ip: '', location: '' }
+    );
 
     // Require asset password to be created first
     if (!user.assetPassword) {
@@ -934,13 +968,42 @@ export const paymentService = {
     request.status = 'approved';
     await request.save();
 
+    const nowStr = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const usdVal = (request as any).amountUsd
+      ? Number((request as any).amountUsd).toFixed(2)
+      : (Number(request.amount || 0) / 10000).toFixed(2);
+    const localVal = (request as any).amountBdt
+      ? Number((request as any).amountBdt).toFixed(2)
+      : (Number(usdVal) * 118).toFixed(2);
+
     await notificationService.createNotification({
       userId: request.userId.toString(),
       type: 'withdrawal',
-      title: 'Withdrawal approved',
+      title: 'Withdrawal Successful',
       message: `Your withdrawal of ${request.amount} ${request.currency} was approved. You will be paid via ${request.method}.`,
-      targetUrl: '/withdraw',
-      data: { withdrawalId: request._id.toString(), type: 'withdrawal', role: 'user' },
+      targetUrl: '/wallet',
+      data: {
+        withdrawalId: request._id.toString(),
+        type: 'withdrawal',
+        transactionType: 'withdrawal',
+        receiptTitle: 'Withdrawal Successful',
+        contractAddress: request.accountNumber || request.method,
+        contractRole: 'agent',
+        usdAmount: usdVal,
+        localAmount: localVal,
+        deductionAmount: request.amount,
+        deductionUnit: request.currency === 'diamond' ? 'points' : 'coins',
+        deductionId: request.userId.toString(),
+        dateTime: nowStr,
+        device: 'NavoLive App',
+        role: 'user',
+      },
     });
 
     return request;
@@ -975,13 +1038,42 @@ export const paymentService = {
     request.status = 'paid';
     await request.save();
 
+    const nowStr = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const usdVal = (request as any).amountUsd
+      ? Number((request as any).amountUsd).toFixed(2)
+      : (Number(request.amount || 0) / 10000).toFixed(2);
+    const localVal = (request as any).amountBdt
+      ? Number((request as any).amountBdt).toFixed(2)
+      : (Number(usdVal) * 118).toFixed(2);
+
     await notificationService.createNotification({
       userId: request.userId.toString(),
       type: 'withdrawal',
-      title: 'Withdrawal paid',
+      title: 'Withdrawal Successful',
       message: `Your withdrawal of ${request.amount} ${request.currency} has been paid.`,
-      targetUrl: '/withdraw',
-      data: { withdrawalId: request._id.toString(), type: 'withdrawal', role: 'user' },
+      targetUrl: '/wallet',
+      data: {
+        withdrawalId: request._id.toString(),
+        type: 'withdrawal',
+        transactionType: 'withdrawal',
+        receiptTitle: 'Withdrawal Successful',
+        contractAddress: request.accountNumber || request.method,
+        contractRole: 'agent',
+        usdAmount: usdVal,
+        localAmount: localVal,
+        deductionAmount: request.amount,
+        deductionUnit: request.currency === 'diamond' ? 'points' : 'coins',
+        deductionId: request.userId.toString(),
+        dateTime: nowStr,
+        device: 'NavoLive App',
+        role: 'user',
+      },
     });
 
     return request;

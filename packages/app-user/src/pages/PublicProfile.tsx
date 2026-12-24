@@ -42,10 +42,11 @@ import {
 import { useAuthStore, useSocketStore, useUIStore } from '../stores';
 import { ReportModal } from '../components/report/ReportModal';
 import { Loading, ImageLightboxModal } from '../components/ui';
+import { CountryFlag } from '../components/ui/CountryFlag';
 import { InsufficientCoinsModal } from '../components/call/InsufficientCoinsModal';
 import { CallScreen } from '../components/call/CallScreen';
 import { requestMediaPermissions } from '../lib/permissions';
-import { countryLabel, flagEmoji } from '../lib/countries';
+import { countryLabel, countryName, flagEmoji } from '../lib/countries';
 import { getMediaUrl, getOriginalMediaUrl } from '../lib/media';
 import { formatActiveStatus } from '../lib/time';
 import { calculateWealthLevel, calculateLiveLevel } from '../lib/userLevels';
@@ -119,30 +120,44 @@ export const PublicProfile = () => {
 
     const onLiveStatus = (data: { userId?: string; isLive?: boolean; streamId?: string; liveStream?: any }) => {
       if (!data?.userId || String(data.userId) !== String(profile._id)) return;
-      setProfile((prev) =>
-        prev
-          ? {
-              ...prev,
-              isLive: Boolean(data.isLive),
-              liveStreamId: data.isLive ? (data.streamId || data.liveStream?._id || null) : null,
-              liveStream: data.isLive ? (data.liveStream || null) : null,
-            }
-          : prev
-      );
+      setProfile((prev) => {
+        if (!prev) return prev;
+        const nextStreamId = data.isLive ? (data.streamId || data.liveStream?._id || null) : null;
+        const nextActiveRoom =
+          data.isLive && nextStreamId
+            ? { isLive: true, roomType: 'live' as const, roomId: String(nextStreamId) }
+            : prev.isInParty && prev.partyRoomId
+              ? { isLive: true, roomType: 'party' as const, roomId: String(prev.partyRoomId) }
+              : null;
+        return {
+          ...prev,
+          isLive: Boolean(data.isLive),
+          liveStreamId: nextStreamId,
+          liveStream: data.isLive ? (data.liveStream || null) : null,
+          activeRoom: nextActiveRoom,
+        };
+      });
     };
 
     const onRoomClosed = (data: { roomId?: string }) => {
       if (!data?.roomId) return;
-      setProfile((prev) =>
-        prev && String(prev.partyRoomId) === String(data.roomId)
-          ? {
-              ...prev,
-              isInParty: false,
-              partyRoomId: null,
-              partyRoom: null,
-            }
-          : prev
-      );
+      setProfile((prev) => {
+        if (!prev) return prev;
+        const matchesParty =
+          String(prev.partyRoomId) === String(data.roomId) ||
+          (prev.activeRoom?.roomType === 'party' && String(prev.activeRoom.roomId) === String(data.roomId));
+        if (!matchesParty) return prev;
+        return {
+          ...prev,
+          isInParty: false,
+          partyRoomId: null,
+          partyRoom: null,
+          activeRoom:
+            prev.isLive && prev.liveStreamId
+              ? { isLive: true, roomType: 'live' as const, roomId: String(prev.liveStreamId) }
+              : null,
+        };
+      });
     };
 
     socket.on('user:live-status', onLiveStatus);
@@ -347,8 +362,14 @@ export const PublicProfile = () => {
 
   const coverMediaUrl = profile.cover ? getMediaUrl(profile.cover) : null;
   const avatarMediaUrl = profile.avatar ? getMediaUrl(profile.avatar) : null;
-  const activeLiveId = profile.isLive && profile.liveStreamId ? profile.liveStreamId : null;
-  const activePartyId = !activeLiveId && profile.isInParty && profile.partyRoomId ? profile.partyRoomId : null;
+  const activeRoom =
+    profile.activeRoom && profile.activeRoom.isLive && profile.activeRoom.roomId
+      ? profile.activeRoom
+      : profile.isLive && profile.liveStreamId
+        ? { isLive: true, roomType: 'live' as const, roomId: profile.liveStreamId }
+        : profile.isInParty && profile.partyRoomId
+          ? { isLive: true, roomType: 'party' as const, roomId: profile.partyRoomId }
+          : null;
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] pb-24 select-none">
@@ -434,27 +455,27 @@ export const PublicProfile = () => {
         </div>
 
         {/* Clickable Live / Party Status Pill (right-docked on cover banner) */}
-        {(activeLiveId || activePartyId) && (
+        {activeRoom && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              if (activeLiveId) {
-                navigate(`/live/${activeLiveId}`);
-              } else if (activePartyId) {
-                navigate(`/party/${activePartyId}`);
+              if (activeRoom.roomType === 'live') {
+                navigate(`/live/${activeRoom.roomId}`);
+              } else {
+                navigate(`/party/${activeRoom.roomId}`);
               }
             }}
-            className="absolute bottom-14 right-0 z-20 flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 rounded-l-full bg-white/95 backdrop-blur-sm shadow-[0_4px_14px_rgba(0,0,0,0.18)] border border-r-0 border-purple-100/80 active:scale-95 transition-transform"
-            title={activeLiveId ? 'Tap to join live stream' : 'Tap to join party room'}
+            className="absolute bottom-14 right-0 z-20 cursor-pointer bg-white/95 text-gray-900 rounded-l-full shadow-md px-3 py-1.5 flex items-center gap-1.5 backdrop-blur-sm border border-r-0 border-purple-100/80 active:scale-95 transition-transform"
+            title={activeRoom.roomType === 'live' ? 'Tap to join live stream' : 'Tap to join party room'}
           >
             <span className="inline-flex items-end gap-[2.5px] h-3.5" aria-hidden="true">
               <span className="w-[3px] h-2 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '0ms' }} />
               <span className="w-[3px] h-3.5 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '180ms' }} />
               <span className="w-[3px] h-2.5 rounded-full bg-[#8B72D6] live-eq-bar" style={{ animationDelay: '360ms' }} />
             </span>
-            <span className="text-[13px] font-semibold text-[#5E5A75] leading-none">
-              {activeLiveId ? 'Live' : 'Party'}
+            <span className="text-[13px] font-semibold leading-none">
+              {activeRoom.roomType === 'live' ? 'Live' : 'Party'}
             </span>
           </button>
         )}
@@ -687,10 +708,14 @@ export const PublicProfile = () => {
               </span>
             )}
 
-            {profile.country && (
-              <span className="h-6 px-2.5 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold flex items-center gap-1">
-                <span>{flagEmoji(profile.country)}</span>
-                <span>{countryLabel(profile.country)}</span>
+            {(profile.countryCode || profile.country || profile.countryFlag) && (
+              <span className="h-6 px-2.5 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold flex items-center gap-1.5">
+                {profile.countryCode || profile.country ? (
+                  <CountryFlag code={profile.countryCode || profile.country} size="sm" />
+                ) : (
+                  <span>{profile.countryFlag}</span>
+                )}
+                <span>{profile.countryName || countryName(profile.countryCode || profile.country)}</span>
               </span>
             )}
           </div>

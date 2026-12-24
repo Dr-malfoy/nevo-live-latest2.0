@@ -111,16 +111,20 @@ export const registerRoomHandlers = (socket: Socket): void => {
     });
   });
 
-  socket.on('room:chat', async ({ roomId, message }) => {
+  socket.on('room:chat', async ({ roomId, message, mentions }: { roomId?: string; message?: string; mentions?: unknown }) => {
     if (!roomId || !message) return;
     const { userId, nickname, avatar, level } = await getUserProfile(socket.data.user?.userId);
     const cleanMsg = String(message).slice(0, 500);
+    const cleanMentions = Array.isArray(mentions)
+      ? mentions.map((id) => String(id).trim()).filter(Boolean).slice(0, 20)
+      : [];
     roomFeedService.recordChat('party', String(roomId), {
       userId: String(userId || ''),
       nickname,
       avatar,
       level,
       message: cleanMsg,
+      mentions: cleanMentions.length > 0 ? cleanMentions : undefined,
     });
     const payload = {
       userId,
@@ -128,20 +132,25 @@ export const registerRoomHandlers = (socket: Socket): void => {
       avatar,
       level,
       message: cleanMsg,
+      mentions: cleanMentions.length > 0 ? cleanMentions : undefined,
     };
     getIO().to(`room:${roomId}`).emit('room:chat-message', payload);
   });
 
-  socket.on('room:message', async ({ roomId, message }) => {
+  socket.on('room:message', async ({ roomId, message, mentions }: { roomId?: string; message?: string; mentions?: unknown }) => {
     if (!roomId || !message) return;
     const { userId, nickname, avatar, level } = await getUserProfile(socket.data.user?.userId);
     const cleanMsg = String(message).slice(0, 500);
+    const cleanMentions = Array.isArray(mentions)
+      ? mentions.map((id) => String(id).trim()).filter(Boolean).slice(0, 20)
+      : [];
     roomFeedService.recordChat('party', String(roomId), {
       userId: String(userId || ''),
       nickname,
       avatar,
       level,
       message: cleanMsg,
+      mentions: cleanMentions.length > 0 ? cleanMentions : undefined,
     });
     const payload = {
       userId,
@@ -149,19 +158,22 @@ export const registerRoomHandlers = (socket: Socket): void => {
       avatar,
       level,
       message: cleanMsg,
+      mentions: cleanMentions.length > 0 ? cleanMentions : undefined,
     };
     getIO().to(`room:${roomId}`).emit('room:message', payload);
   });
 
-  socket.on('room:gift', async ({ roomId, giftId, receiverId, count = 1 }) => {
+  socket.on('room:gift', async ({ roomId, giftId, receiverId, count = 1, clientGiftId, senderNickname }) => {
     if (!roomId || !giftId) return;
     try {
       const gift = await Gift.findById(giftId);
       const { userId, nickname, avatar } = await getUserProfile(socket.data.user?.userId);
+      const resolvedName = (nickname && nickname !== 'Guest') ? nickname : (senderNickname || 'User');
       if (gift) {
          getIO().to(`room:${roomId}`).emit('room:gift', {
+           clientGiftId,
            senderId: userId,
-           senderName: nickname,
+           senderName: resolvedName,
            avatar,
            receiverId,
            count: count || 1,
@@ -185,8 +197,22 @@ export const registerRoomHandlers = (socket: Socket): void => {
       const userId = socket.data.user?.userId;
       if (!userId || !roomId || !seatIndex) return;
 
-      const room = await Room.findById(roomId).select('ownerId seats status').lean();
+      const room = await Room.findById(roomId).select('ownerId seats status kickedFromBoard').lean();
       if (!room || room.status !== 'active') return;
+
+      const isKicked = Array.isArray((room as any).kickedFromBoard) &&
+        (room as any).kickedFromBoard.some((k: any) => k.toString() === String(userId));
+      if (isKicked && room.ownerId.toString() !== String(userId)) {
+        socket.emit('room:seat:response', {
+          roomId,
+          seatIndex: Number(seatIndex),
+          requesterUserId: userId,
+          approved: false,
+          kicked: true,
+          message: 'You were removed from the board. Only the Host can invite you back.',
+        });
+        return;
+      }
 
       const profile = await getUserProfile(userId);
 
@@ -232,6 +258,19 @@ export const registerRoomHandlers = (socket: Socket): void => {
       const profile = await getUserProfile(requesterUserId);
 
       if (isApproved) {
+        const isKicked = Array.isArray(room.kickedFromBoard) &&
+          room.kickedFromBoard.some((k) => k.toString() === String(requesterUserId));
+        if (isKicked) {
+          getIO().to(`user:${requesterUserId}`).emit('room:seat:response', {
+            roomId,
+            seatIndex,
+            requesterUserId,
+            approved: false,
+            kicked: true,
+            message: 'You were removed from the board. Only the Host can invite you back.',
+          });
+          return;
+        }
         const seat = room.seats.find((s) => s.index === seatIndex);
         if (seat) {
           // If seat already occupied by someone else, inform requester
@@ -387,6 +426,13 @@ export const registerRoomHandlers = (socket: Socket): void => {
         return;
       }
 
+      // Allow re-entry upon accepting Host seat invitation: remove from kickedFromBoard
+      if (Array.isArray(room.kickedFromBoard)) {
+        room.kickedFromBoard = room.kickedFromBoard.filter(
+          (k) => k.toString() !== String(userId)
+        );
+      }
+
       // Remove user from any other seat in this room first
       room.seats.forEach((s) => {
         if (s.userId && s.userId.toString() === userId) {
@@ -406,6 +452,10 @@ export const registerRoomHandlers = (socket: Socket): void => {
       getIO().to(`room:${room._id}`).emit('room:seat:update', {
         roomId: room._id,
         seats: populated.seats,
+      });
+      getIO().to(`user:${userId}`).emit('room:seat:kicked-cleared', {
+        roomId: room._id,
+        userId,
       });
     } catch (err) {
       console.error('[roomHandlers] room:seat:invite-respond error:', err);

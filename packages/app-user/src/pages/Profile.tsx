@@ -41,9 +41,10 @@ import { useAuthStore, useSocketStore, useAppUpdateStore } from '../stores';
 import { Avatar, EditProfileSheet, ProfileStatsRow, UserNameplate, LiveLevelPill, WealthLevelPill, VipCapsule, LevelDetailSheet, HostBadge, EquippedBadge, SellerBadge, RoleTags, AccountSwitcherSheet, FansContributionBanner } from '../components/user';
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import { ImageLightboxModal } from '../components/ui';
+import { CountryFlag } from '../components/ui/CountryFlag';
 import { ContactUsModal } from '../components/contact/ContactUsModal';
 import { usersApi, notificationApi, agentApi, agencyApi } from '../api';
-import { countryLabel } from '../lib/countries';
+import { countryLabel, countryName } from '../lib/countries';
 import { getMediaUrl, getOriginalMediaUrl } from '../lib/media';
 import { calculateWealthLevel, calculateLiveLevel } from '../lib/userLevels';
 import type { ProfileStats } from '../types';
@@ -489,6 +490,17 @@ export const Profile = () => {
                   {copied ? <Check className="w-3.5 h-3.5 text-status-online" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
+
+              {(user.countryCode || user.country || user.countryFlag) && (
+                <span className="h-6 px-2 rounded-full bg-black/5 text-ink text-xs font-semibold inline-flex items-center gap-1.5">
+                  {user.countryCode || user.country ? (
+                    <CountryFlag code={user.countryCode || user.country} size="sm" />
+                  ) : (
+                    <span>{user.countryFlag}</span>
+                  )}
+                  <span>{user.countryName || countryName(user.countryCode || user.country)}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>

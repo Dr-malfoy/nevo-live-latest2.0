@@ -11,7 +11,8 @@ import {
   PiClockCountdownBold as CountdownIcon,
   PiFastForwardBold as SkipForward,
 } from 'react-icons/pi';
-import { pkApi, type LiveOpponentHost } from '../../api/pk.api';
+import { pkApi, type LiveOpponentHost, type PkModeType } from '../../api/pk.api';
+import { usersApi } from '../../api';
 import { useUIStore } from '../../stores';
 import { getMediaUrl } from '../../lib/media';
 
@@ -19,6 +20,8 @@ interface PKModalProps {
   isOpen: boolean;
   onClose: () => void;
   streamId: string;
+  roomType?: 'live' | 'party';
+  partyRoomId?: string;
   onInviteSent?: (opponent: LiveOpponentHost, duration: number) => void;
   pkBattle?: any;
   socket?: any;
@@ -30,18 +33,29 @@ export const PKModal: React.FC<PKModalProps> = ({
   isOpen,
   onClose,
   streamId,
+  roomType = 'live',
+  partyRoomId,
   onInviteSent,
   pkBattle,
   socket,
 }) => {
   const showToast = useUIStore((s) => s.showToast);
   const [tab, setTab] = useState<TabType>('random');
+  const [pkCategory, setPkCategory] = useState<'single' | 'team'>('single');
+  const [teamSize, setTeamSize] = useState<3 | 4>(3);
   const [duration, setDuration] = useState<number>(180); // 3 minutes default (180s)
   const [loading, setLoading] = useState(false);
   const [invitingId, setInvitingId] = useState<string | null>(null);
+  const [messengerInvitedIds, setMessengerInvitedIds] = useState<Record<string, boolean>>({});
+  const [activeTeamBattleId, setActiveTeamBattleId] = useState<string | undefined>(undefined);
+
+  const effectivePkMode: PkModeType =
+    pkCategory === 'single' ? 'single' : teamSize === 4 ? 'team_4' : 'team_3';
+  const effectiveMaxParticipants = pkCategory === 'single' ? 2 : teamSize;
 
   // Lists
   const [friends, setFriends] = useState<LiveOpponentHost[]>([]);
+  const [messengerFriends, setMessengerFriends] = useState<LiveOpponentHost[]>([]);
   const [randomHosts, setRandomHosts] = useState<LiveOpponentHost[]>([]);
   const [noOpponentFound, setNoOpponentFound] = useState(false);
 
@@ -99,15 +113,35 @@ export const PKModal: React.FC<PKModalProps> = ({
     let active = true;
     setLoading(true);
 
-    pkApi
-      .getLiveOpponents(streamId)
-      .then((res) => {
+    Promise.all([
+      pkApi.getLiveOpponents(streamId, roomType).catch(() => ({ friends: [], random: [], totalAvailable: 0 })),
+      usersApi.getFriends('me', 1).catch(() => ({ data: { data: [] } })),
+    ])
+      .then(([res, fRes]) => {
         if (!active) return;
-        setFriends(res?.friends || []);
+        const liveFriends = res?.friends || [];
+        setFriends(liveFriends);
         setRandomHosts(res?.random || []);
-      })
-      .catch((err) => {
-        console.error('Failed to load PK opponents:', err);
+
+        const rawFriends = (fRes as any)?.data?.data ?? (fRes as any)?.data ?? [];
+        const mappedFriends: LiveOpponentHost[] = (Array.isArray(rawFriends) ? rawFriends : [])
+          .filter((u: any) => u?._id)
+          .map((u: any) => {
+            const liveMatch = liveFriends.find((lf: any) => String(lf.userId || lf.hostId) === String(u._id));
+            return (
+              liveMatch || {
+                userId: String(u._id),
+                hostId: String(u._id),
+                streamId: '',
+                nickname: u.nickname || u.name || 'Friend',
+                avatar: u.avatar || '',
+                level: u.level || 1,
+                uid: u.uid || '',
+                streamTitle: 'Send PK Challenge to Messenger',
+              }
+            );
+          });
+        setMessengerFriends(mappedFriends);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -116,7 +150,7 @@ export const PKModal: React.FC<PKModalProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen, streamId, stopMatchmaking]);
+  }, [isOpen, streamId, roomType, stopMatchmaking]);
 
   // Sequential matchmaking: challenge host at queue index
   const sendMatchRequestAtIndex = useCallback(
@@ -151,6 +185,11 @@ export const PKModal: React.FC<PKModalProps> = ({
           targetHostId: hostId,
           targetStreamId: opponent.streamId,
           durationMinutes: Math.round(duration / 60),
+          pkMode: effectivePkMode,
+          maxParticipants: effectiveMaxParticipants,
+          roomType,
+          partyRoomId,
+          battleId: activeTeamBattleId || pkBattle?.battleId,
         });
         showToast(
           `Challenging ${opponent.nickname || 'Host'} (${index + 1}/${targetQueue.length})...`,
@@ -197,8 +236,8 @@ export const PKModal: React.FC<PKModalProps> = ({
     setNoOpponentFound(false);
 
     try {
-      // Actively search for live hosts
-      const res = await pkApi.getLiveOpponents(streamId);
+      // Actively search for live / party hosts
+      const res = await pkApi.getLiveOpponents(streamId, roomType);
       const freshRandom = res?.random || [];
       const freshFriends = res?.friends || [];
       setRandomHosts(freshRandom);
@@ -263,6 +302,11 @@ export const PKModal: React.FC<PKModalProps> = ({
         targetHostId: hostId,
         targetStreamId: opponent.streamId,
         durationMinutes: Math.round(duration / 60),
+        pkMode: effectivePkMode,
+        maxParticipants: effectiveMaxParticipants,
+        roomType,
+        partyRoomId,
+        battleId: activeTeamBattleId || pkBattle?.battleId,
       });
 
       setPendingOpponent(opponent);
@@ -331,6 +375,31 @@ export const PKModal: React.FC<PKModalProps> = ({
     }
   }, [pkBattle, stopMatchmaking, onClose]);
 
+  // Type A: Send PK Battle Player Challenge Invite directly to Friend's Messenger
+  const handleInviteFriendToPk = async (friend: LiveOpponentHost) => {
+    const targetId = friend.userId || friend.hostId;
+    if (!targetId || invitingId) return;
+    try {
+      setInvitingId(targetId);
+      const res = await pkApi.sendPlayerPkInvite({
+        targetUserId: targetId,
+        roomId: partyRoomId || streamId,
+        roomType,
+        pkMode: effectivePkMode,
+        maxParticipants: effectiveMaxParticipants,
+        durationMinutes: Math.round(duration / 60),
+        battleId: activeTeamBattleId || pkBattle?.battleId,
+      });
+      if (res?.battleId) setActiveTeamBattleId(res.battleId);
+      setMessengerInvitedIds((prev) => ({ ...prev, [targetId]: true }));
+      showToast(`PK Battle Challenge sent to ${friend.nickname} in Messenger!`, 'success');
+    } catch (err: any) {
+      showToast(err?.response?.data?.error || err?.message || 'Failed to send PK invite', 'error');
+    } finally {
+      setInvitingId(null);
+    }
+  };
+
   // Handle Search Host by UID
   const handleSearch = async () => {
     const q = searchUid.trim();
@@ -385,7 +454,7 @@ export const PKModal: React.FC<PKModalProps> = ({
               <h3 className="text-sm sm:text-base font-extrabold tracking-wide text-white flex items-center gap-1.5 flex-wrap">
                 PK BATTLE MATCH
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300 font-bold border border-pink-500/30 uppercase shrink-0">
-                  1v1 Live
+                  {pkCategory === 'single' ? '1v1 Single' : `Team ${teamSize}P`}
                 </span>
               </h3>
               <p className="text-[11px] text-white/50 truncate">Challenge another host to a real-time gift battle</p>
@@ -467,6 +536,60 @@ export const PKModal: React.FC<PKModalProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* PK Mode Selector: Single PK (1v1) vs Team PK (3 or 4 Players) */}
+        <div className="px-5 pt-3 pb-2 border-b border-white/5 shrink-0 bg-white/[0.03] space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setPkCategory('single')}
+              className={`py-2 rounded-xl text-xs font-extrabold transition-all border ${
+                pkCategory === 'single'
+                  ? 'bg-gradient-to-r from-purple-600 to-pink-600 border-pink-400/50 text-white shadow-md'
+                  : 'bg-white/5 border-white/10 text-white/65 hover:text-white'
+              }`}
+            >
+              Single PK (1v1)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPkCategory('team')}
+              className={`py-2 rounded-xl text-xs font-extrabold transition-all border ${
+                pkCategory === 'team'
+                  ? 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 border-fuchsia-400/50 text-white shadow-md'
+                  : 'bg-white/5 border-white/10 text-white/65 hover:text-white'
+              }`}
+            >
+              Team PK (3 / 4P)
+            </button>
+          </div>
+          {pkCategory === 'team' && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTeamSize(3)}
+                className={`py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
+                  teamSize === 3
+                    ? 'bg-fuchsia-500/30 border-fuchsia-400 text-fuchsia-200'
+                    : 'bg-white/5 border-white/10 text-white/60'
+                }`}
+              >
+                3 Players (1 + 2 Grid)
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamSize(4)}
+                className={`py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
+                  teamSize === 4
+                    ? 'bg-fuchsia-500/30 border-fuchsia-400 text-fuchsia-200'
+                    : 'bg-white/5 border-white/10 text-white/60'
+                }`}
+              >
+                4 Players (2×2 Grid)
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Duration Selector */}
         <div className="px-5 pt-3 pb-2 border-b border-white/5 shrink-0 bg-white/[0.02]">
@@ -551,16 +674,16 @@ export const PKModal: React.FC<PKModalProps> = ({
               <span className="text-xs">Finding available live hosts…</span>
             </div>
           ) : tab === 'friends' ? (
-            /* Friends Tab: ONLY followed friends who are currently streaming live! */
-            friends.length === 0 ? (
+            /* Friends / Hosts Tab: Invite to PK via Messenger + Live Host challenges */
+            messengerFriends.length === 0 && friends.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-10 gap-3 text-center">
                 <div className="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/40">
                   <Users className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-white/80">No Friends Live Right Now</p>
+                  <p className="text-sm font-bold text-white/80">No Friends or Live Hosts Found</p>
                   <p className="text-xs text-white/40 mt-0.5 max-w-xs">
-                    Only followed friends who are currently streaming live appear here.
+                    Follow friends or use Random / Custom UID to start a PK battle.
                   </p>
                 </div>
                 <button
@@ -573,20 +696,31 @@ export const PKModal: React.FC<PKModalProps> = ({
               </div>
             ) : (
               <div className="space-y-2.5">
-                {friends.map((friend) => {
-                  const fId = friend.userId || friend.hostId;
+                {Array.from(
+                  new Map(
+                    [...friends, ...messengerFriends].map((item) => [
+                      String(item.userId || item.hostId),
+                      item,
+                    ])
+                  ).values()
+                ).map((friend) => {
+                  const fId = String(friend.userId || friend.hostId);
                   const isThisInviting =
                     invitingId === fId ||
                     (pendingOpponent &&
                       (pendingOpponent.userId === fId || pendingOpponent.hostId === fId));
+                  const isMsgInvited = Boolean(messengerInvitedIds[fId]);
                   return (
-                    <OpponentCard
-                      key={fId || friend.nickname}
-                      opponent={friend}
-                      inviting={Boolean(isThisInviting)}
-                      disabled={Boolean(pendingOpponent && !isThisInviting)}
-                      onInvite={() => handleSingleInvite(friend)}
-                    />
+                    <div key={fId} className="space-y-1.5">
+                      <OpponentCard
+                        opponent={friend}
+                        inviting={Boolean(isThisInviting)}
+                        disabled={Boolean(pendingOpponent && !isThisInviting)}
+                        actionLabel={isMsgInvited ? 'Invited ✓' : 'Invite to PK'}
+                        onInvite={() => handleInviteFriendToPk(friend)}
+                        onLiveChallenge={friend.streamId ? () => handleSingleInvite(friend) : undefined}
+                      />
+                    </div>
                   );
                 })}
               </div>
@@ -755,10 +889,19 @@ interface OpponentCardProps {
   opponent: LiveOpponentHost;
   inviting: boolean;
   disabled: boolean;
+  actionLabel?: string;
   onInvite: () => void;
+  onLiveChallenge?: () => void;
 }
 
-const OpponentCard: React.FC<OpponentCardProps> = ({ opponent, inviting, disabled, onInvite }) => {
+const OpponentCard: React.FC<OpponentCardProps> = ({
+  opponent,
+  inviting,
+  disabled,
+  actionLabel = 'PK',
+  onInvite,
+  onLiveChallenge,
+}) => {
   const subtitle = opponent.title || opponent.streamTitle || 'Live Stream';
 
   return (
@@ -799,20 +942,33 @@ const OpponentCard: React.FC<OpponentCardProps> = ({ opponent, inviting, disable
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={onInvite}
-        disabled={inviting || disabled}
-        className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 active:scale-95 transition-all text-xs font-black text-white shadow-md shadow-purple-600/30 shrink-0 flex items-center gap-1 disabled:opacity-40"
-      >
-        {inviting ? (
-          <Spinner className="w-3.5 h-3.5 animate-spin" />
-        ) : (
-          <>
-            <Swords className="w-3.5 h-3.5" /> PK
-          </>
+      <div className="flex items-center gap-1.5 shrink-0">
+        {onLiveChallenge && (
+          <button
+            type="button"
+            onClick={onLiveChallenge}
+            disabled={inviting || disabled}
+            className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white border border-white/10 disabled:opacity-40"
+            title="Direct Live Challenge"
+          >
+            Live
+          </button>
         )}
-      </button>
+        <button
+          type="button"
+          onClick={onInvite}
+          disabled={inviting || disabled}
+          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 active:scale-95 transition-all text-xs font-black text-white shadow-md shadow-purple-600/30 shrink-0 flex items-center gap-1 disabled:opacity-40"
+        >
+          {inviting ? (
+            <Spinner className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <>
+              <Swords className="w-3.5 h-3.5" /> {actionLabel}
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 };

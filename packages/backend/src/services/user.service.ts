@@ -10,6 +10,7 @@ import { notificationService } from './notification.service';
 import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
 import { getBangladeshDayBounds, getBangladeshMonthBounds } from '../utils/date';
 import { getIO } from '../socket';
+import { countryCodeToFlagEmoji, resolveCountryName } from '../utils/countryDetection';
 
 const HEARTBEAT_STALE_MS = 180_000;
 
@@ -156,7 +157,7 @@ async function getActiveRoomStatusMap(userIds: string[]): Promise<{
  * the flag, and lastActiveAt for the online dot (requirement #3).
  */
 const CARD_FIELDS =
-  'uid nickname avatar cover level wealthLevel liveLevel wealthExp liveExp liveStreamSeconds liveStreamMinutes equipped equippedBadge equippedFrame isAgent isAdmin isDeveloper isDiamondSeller diamondSellerBadge noble role sellerType hostBadge hostBadgeType hostBadgeAssignedAt hostBadgeExpiresAt verification country gender genderUpdatedAt bio tags lastActiveAt diamonds coins isVip hasPurchasedDiamonds callPricePerMinute';
+  'uid nickname avatar cover level wealthLevel liveLevel wealthExp liveExp liveStreamSeconds liveStreamMinutes equipped equippedBadge equippedFrame isAgent isAdmin isDeveloper isDiamondSeller diamondSellerBadge noble role sellerType hostBadge hostBadgeType hostBadgeAssignedAt hostBadgeExpiresAt verification country countryCode countryName countryFlag gender genderUpdatedAt bio tags lastActiveAt diamonds coins isVip hasPurchasedDiamonds callPricePerMinute';
 
 /** A user counts as online if they were active in the last 5 minutes. */
 const ONLINE_WINDOW_MS = 5 * 60 * 1000;
@@ -200,8 +201,14 @@ const decorate = (plain: any) => {
     plain?.role === 'diamond_seller' ||
     plain?.sellerType === 'diamond_seller'
   );
+  const resolvedCountryCode = String(plain?.countryCode || plain?.country || '').trim().toUpperCase();
+  const hasValidCountry = /^[A-Z]{2}$/.test(resolvedCountryCode);
   return {
     ...plain,
+    country: hasValidCountry ? resolvedCountryCode : (plain?.country || ''),
+    countryCode: hasValidCountry ? resolvedCountryCode : (plain?.countryCode || ''),
+    countryName: plain?.countryName || (hasValidCountry ? resolveCountryName(resolvedCountryCode) : ''),
+    countryFlag: plain?.countryFlag || (hasValidCountry ? countryCodeToFlagEmoji(resolvedCountryCode) : ''),
     callPricePerMinute: typeof plain?.callPricePerMinute === 'number' ? plain.callPricePerMinute : 1000,
     wealthExp,
     liveExp,
@@ -390,6 +397,19 @@ export const userService = {
     const { liveMap, partyMap } = await getActiveRoomStatusMap([targetUserId]);
     const activeStream = liveMap.get(targetUserId) || null;
     const activeParty = partyMap.get(targetUserId) || null;
+    const activeRoom = activeStream
+      ? {
+          isLive: true,
+          roomType: 'live' as const,
+          roomId: activeStream._id.toString(),
+        }
+      : activeParty
+        ? {
+            isLive: true,
+            roomType: 'party' as const,
+            roomId: activeParty._id.toString(),
+          }
+        : null;
 
     const decorated = decorate(plain);
     return {
@@ -408,6 +428,7 @@ export const userService = {
       isInParty: Boolean(activeParty),
       partyRoomId: activeParty ? activeParty._id.toString() : null,
       partyRoom: activeParty || null,
+      activeRoom,
       online: Boolean(decorated.online || activeStream || activeParty),
     };
   },
@@ -611,7 +632,6 @@ export const userService = {
       nickname?: string;
       avatar?: string;
       cover?: string;
-      country?: string;
       gender?: 'male' | 'female' | 'other' | 'unspecified';
       birthday?: string;
       bio?: string;
@@ -645,27 +665,11 @@ export const userService = {
       update.genderUpdatedAt = new Date();
     }
 
-    if (data.country !== undefined) {
-      const cleanCountry = data.country.trim().toUpperCase();
-      if (currentUser.country && currentUser.country.trim() && currentUser.country.toUpperCase() !== cleanCountry) {
-        throw new AppError('Country cannot be changed once set.', 400);
-      }
-      update.country = cleanCountry;
-    }
     if (data.birthday !== undefined) update.birthday = data.birthday ? new Date(data.birthday) : null;
     if (data.tags !== undefined) update.tags = data.tags.slice(0, 10);
 
     const user = await User.findByIdAndUpdate(userId, { $set: update }, { new: true });
     if (!user) throw new AppError('User not found', 404);
-
-    // The host's country is denormalised onto their streams — keep any live
-    // session in sync so the country filter does not go stale mid-broadcast.
-    if (update.country !== undefined) {
-      await LiveStream.updateMany(
-        { hostId: userId, status: 'live' },
-        { $set: { country: update.country } }
-      );
-    }
 
     return decorate(user.toObject());
   },
@@ -1053,13 +1057,56 @@ export const userService = {
       {
         $group: {
           _id: '$userId',
-          contribution: { $sum: '$amount' },
-          todayContribution: {
+          giftAmount: {
             $sum: {
-              $cond: [{ $gte: ['$createdAt', todayBounds.start] }, '$amount', 0],
+              $cond: [{ $eq: ['$type', 'gift_send'] }, '$amount', 0],
+            },
+          },
+          callContribution: {
+            $sum: {
+              $cond: [{ $eq: ['$type', 'call_payment'] }, '$amount', 0],
+            },
+          },
+          todayGiftAmount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$type', 'gift_send'] },
+                    { $gte: ['$createdAt', todayBounds.start] },
+                  ],
+                },
+                '$amount',
+                0,
+              ],
+            },
+          },
+          todayCallContribution: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$type', 'call_payment'] },
+                    { $gte: ['$createdAt', todayBounds.start] },
+                  ],
+                },
+                '$amount',
+                0,
+              ],
             },
           },
           lastContributedAt: { $max: '$createdAt' },
+        },
+      },
+      {
+        $project: {
+          contribution: {
+            $add: [{ $multiply: ['$giftAmount', 0.7] }, '$callContribution'],
+          },
+          todayContribution: {
+            $add: [{ $multiply: ['$todayGiftAmount', 0.7] }, '$todayCallContribution'],
+          },
+          lastContributedAt: 1,
         },
       },
       { $match: { contribution: { $gt: 0 } } },

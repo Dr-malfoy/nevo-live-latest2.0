@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { io, Socket } from 'socket.io-client';
 import { Capacitor } from '@capacitor/core';
 import { clearActiveAuthStorage } from '../api/client';
+import { useAuthStore } from './authStore';
 
 const isNative = Capacitor.isNativePlatform();
 const isLocalWeb =
@@ -66,6 +67,19 @@ export const useSocketStore = create<SocketState>((set, get) => ({
     socket.on('account:banned', handleForceLogout);
     socket.on('account:deleted', handleForceLogout);
     socket.on('account:session-revoked', handleForceLogout);
+    socket.on('balance:update', (payload: { diamonds?: number; coins?: number }) => {
+      if (!payload || typeof payload !== 'object') return;
+      const patch: { diamonds?: number; coins?: number } = {};
+      if (typeof payload.diamonds === 'number' && Number.isFinite(payload.diamonds)) {
+        patch.diamonds = payload.diamonds;
+      }
+      if (typeof payload.coins === 'number' && Number.isFinite(payload.coins)) {
+        patch.coins = payload.coins;
+      }
+      if (Object.keys(patch).length > 0) {
+        useAuthStore.getState().updateUser(patch);
+      }
+    });
 
     set({ socket, currentToken: token });
   },

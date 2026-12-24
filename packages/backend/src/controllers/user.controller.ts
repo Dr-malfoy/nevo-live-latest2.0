@@ -110,7 +110,9 @@ export const userController = {
 
   async updateProfile(req: Request, res: Response, next: NextFunction) {
     try {
-      const profile = await userService.updateProfile(req.user!.userId, req.body);
+      // Country & flag are auto-detected at registration and strictly read-only.
+      const { country: _c, countryCode: _cc, countryName: _cn, countryFlag: _cf, ...safePayload } = req.body || {};
+      const profile = await userService.updateProfile(req.user!.userId, safePayload);
       sendSuccess(res, profile, 'Profile updated');
     } catch (error) {
       next(error);

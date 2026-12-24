@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { WomenHostMissionWidget } from '../components/room-overlay/WomenHostMissionWidget';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   PiVideoCameraFill as Video,
@@ -20,9 +19,13 @@ import {
   PiDotsThreeBold as DotsThreeIcon,
   PiMapPinSimpleBold as PinOnIcon,
   PiArrowsHorizontalBold as MirrorIcon,
+  PiCaretRightBold as ChevronRightIcon,
+  PiLightningFill as LightningIcon,
+  PiCoinsFill as CoinsIcon,
 } from 'react-icons/pi';
 import { VerificationGateModal } from '../components/ui';
 import { streamsApi, uploadApi } from '../api';
+import { hostWageApi, type HostWageStatus } from '../api/hostWage.api';
 import { roomsApi } from '../api/rooms.api';
 import { useAuthStore, useUIStore, useBeautyStore } from '../stores';
 import { canUseLiveFeatures } from '../services/verification';
@@ -89,6 +92,24 @@ export const GoLive: React.FC = () => {
   const [showGuidelines, setShowGuidelines] = useState(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [notifyFollowers, setNotifyFollowers] = useState(true);
+  const [hostWageStatus, setHostWageStatus] = useState<HostWageStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    hostWageApi
+      .getStatus()
+      .then((res) => {
+        if (active && res.data?.data) {
+          setHostWageStatus(res.data.data);
+        }
+      })
+      .catch(() => {
+        // Non-blocking: banner is omitted if status fails to load
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Camera preview & beauty controls
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -526,7 +547,6 @@ export const GoLive: React.FC = () => {
             >
               <CloseIcon className="w-6 h-6 drop-shadow" />
             </button>
-            <WomenHostMissionWidget />
           </div>
 
           <div className="flex items-center gap-3">
@@ -643,6 +663,73 @@ export const GoLive: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* ── Host Hourly Rate & Level-Up Criteria Banner ─────────────────── */}
+      {hostWageStatus && hostWageStatus.eligible && (
+        <div className="relative z-20 max-w-lg w-full mx-auto px-5 pt-2.5">
+          <button
+            type="button"
+            onClick={() => navigate('/rewards?group=live')}
+            className="bg-black/35 backdrop-blur-md rounded-2xl px-3 py-2.5 flex items-center gap-3 w-full text-left border border-white/10 hover:bg-black/45 active:scale-[0.99] transition-all"
+          >
+            {/* Left Icon: Glowing Level/Coin Badge */}
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-amber-400 via-pink-500 to-purple-600 p-[1.5px] shadow-[0_0_16px_rgba(244,114,182,0.45)]">
+              <div className="w-full h-full rounded-[10px] bg-black/55 backdrop-blur-sm flex items-center justify-center">
+                <CoinsIcon className="w-5 h-5 text-amber-300 drop-shadow-[0_0_6px_rgba(252,211,77,0.8)]" />
+              </div>
+            </div>
+
+            {/* Center Content: Two Rows */}
+            <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+              {/* Top Row */}
+              <div className="flex items-center gap-1.5 flex-wrap leading-tight">
+                <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-gradient-to-tr from-pink-500 to-amber-400 shrink-0">
+                  <CoinsIcon className="w-2.5 h-2.5 text-white" />
+                </span>
+                <span className="text-white font-bold text-sm tracking-tight">
+                  {hostWageStatus.currentHourlyRate.toLocaleString('en-US')}/h
+                </span>
+                <span className="text-white/70 text-xs truncate">
+                  {hostWageStatus.upcomingTiers.length === 0
+                    ? 'Max level reached'
+                    : `${hostWageStatus.pointsLeftToLevelUp.toLocaleString('en-US')} points left to level up`}
+                </span>
+              </div>
+
+              {/* Bottom Row: Horizontal Scrollable Tier Pills */}
+              {hostWageStatus.upcomingTiers.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {hostWageStatus.upcomingTiers.map((rate, idx) => {
+                    const isNextTier = idx === 0;
+                    return (
+                      <div
+                        key={rate}
+                        className={`relative overflow-hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold flex items-center gap-0.5 ${
+                          isNextTier
+                            ? 'bg-white/20 text-white border border-white/80'
+                            : 'bg-white/15 text-white/70 border border-transparent'
+                        }`}
+                      >
+                        <LightningIcon className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                        <span>{rate.toLocaleString('en-US')}/h</span>
+                        {isNextTier && (
+                          <div
+                            className="absolute bottom-0 left-0 h-[2px] bg-gradient-to-r from-amber-300 to-pink-400 transition-all duration-300"
+                            style={{ width: `${hostWageStatus.progressPercent}%` }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right Action: Chevron */}
+            <ChevronRightIcon className="w-4 h-4 text-white/70 shrink-0" />
+          </button>
+        </div>
+      )}
 
       {/* ── Open Center Camera Preview Spacer ─────────────────────────── */}
       <div className="flex-1 pointer-events-none" />

@@ -180,13 +180,13 @@ export const GiftBottomSheet = ({
     return gifts.filter((g) => !g.isLucky);
   }, [gifts, categories, activeTab]);
 
-  // Auto-select first visible gift when switching tab if current selection isn't in tab
+  // Auto-select first visible gift when switching tab
   useEffect(() => {
-    if (visibleGifts.length > 0 && (!selected || !visibleGifts.some((g) => g._id === selected._id))) {
-      setSelected(visibleGifts[0]);
+    if (visibleGifts.length > 0) {
+      setSelected((prev) => (prev && visibleGifts.some((g) => g._id === prev._id) ? prev : visibleGifts[0]));
       setComboCount(0);
     }
-  }, [visibleGifts, selected]);
+  }, [activeTab, visibleGifts]);
 
   const diamonds = user?.diamonds ?? 0;
   const totalCost = selected ? selected.priceDiamonds * quantity : 0;
@@ -197,10 +197,10 @@ export const GiftBottomSheet = ({
     !!selected &&
     selected.isActive !== false &&
     !isLuckyKillSwitched &&
-    canAfford &&
-    !sending;
+    canAfford;
 
   const activeTabMeta = tabs.find((t) => t.slug === activeTab);
+  const isLuckyTab = Boolean(activeTabMeta?.isLucky);
   const bannerMessage = selected?.isLucky
     ? `[${selected.name}] Random coin payback! · ${activeTabMeta?.bannerText || 'RTP: 96%'}`
     : activeTabMeta?.bannerText || 'Send a gift to light up the room!';
@@ -211,11 +211,8 @@ export const GiftBottomSheet = ({
   const nextLevelXp = Math.max(1000, Math.round(1000 * Math.pow(wealthLevel, 2.2)));
   const xpPercent = Math.min(100, Math.max(4, Math.round((wealthExp % nextLevelXp) / nextLevelXp * 100)));
 
-  const triggerSend = async (isComboTap: boolean) => {
+  const triggerSend = (isComboTap: boolean) => {
     if (!selected || !canSend) return;
-    const now = Date.now();
-    if (now - lastSendTsRef.current < 180) return; // 180ms debounce
-    lastSendTsRef.current = now;
 
     if (isComboTap && comboCount >= maxComboBurst) {
       setError(`Max combo burst (${maxComboBurst}) reached — tap again to start new burst`);
@@ -223,27 +220,31 @@ export const GiftBottomSheet = ({
       return;
     }
 
+    const giftToSend = selected;
     const nextCombo = isComboTap ? comboCount + 1 : 1;
-    setSending(true);
     setError('');
-    try {
-      await onSend(selected, quantity, {
+
+    if (isComboTap && giftToSend.comboEnabled !== false) {
+      setComboCount(nextCombo);
+      if (comboTimerRef.current) clearTimeout(comboTimerRef.current);
+      comboTimerRef.current = setTimeout(() => setComboCount(0), 3000);
+    } else if (!isLuckyTab) {
+      // Single-shot send in standard tabs: deselect immediately after sending
+      setSelected(null);
+      setComboCount(0);
+    }
+
+    void Promise.resolve(
+      onSend(giftToSend, quantity, {
         idempotencyKey: makeIdempotencyKey(),
         comboCount: nextCombo,
         roomType,
         roomId,
         pkBattleId,
-      });
-      if (isComboTap && selected.comboEnabled !== false) {
-        setComboCount(nextCombo);
-        if (comboTimerRef.current) clearTimeout(comboTimerRef.current);
-        comboTimerRef.current = setTimeout(() => setComboCount(0), 3000);
-      }
-    } catch (err: any) {
+      })
+    ).catch((err: any) => {
       setError(err?.response?.data?.error || err?.message || 'Failed to send gift');
-    } finally {
-      setSending(false);
-    }
+    });
   };
 
   const recipientInitial = (recipient?.nickname || 'H').charAt(0).toUpperCase();
@@ -457,7 +458,7 @@ export const GiftBottomSheet = ({
               </div>
             )}
 
-            {/* Docked bottom bar: Balance + Quantity pills + Round Combo Button */}
+            {/* Docked bottom bar: Balance + Quantity pills + Send action */}
             <div className="shrink-0 px-3 py-2 border-t border-white/10 bg-[#0D0E14]/95 flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -496,29 +497,39 @@ export const GiftBottomSheet = ({
                   ))}
                 </div>
 
-                {/* Round Glowing Combo Button (Pic 1) — sends immediately */}
-                <div className="relative">
-                  {comboCount > 0 && (
-                    <motion.span
-                      key={comboCount}
-                      initial={{ scale: 1.4, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      className="absolute -top-4 left-1/2 -translate-x-1/2 text-xs font-black text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] pointer-events-none"
+                {isLuckyTab ? (
+                  <div className="relative">
+                    {comboCount > 0 && (
+                      <motion.span
+                        key={comboCount}
+                        initial={{ scale: 1.4, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="absolute -top-4 left-1/2 -translate-x-1/2 text-xs font-black text-amber-300 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] pointer-events-none"
+                      >
+                        x{comboCount}
+                      </motion.span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!canSend}
+                      onClick={() => triggerSend(Boolean(selected && selected.comboEnabled !== false))}
+                      className="w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 via-pink-500 to-purple-600 p-[2px] shadow-[0_0_16px_rgba(236,72,153,0.55)] disabled:opacity-40 active:scale-90 transition-transform"
                     >
-                      x{comboCount}
-                    </motion.span>
-                  )}
+                      <span className="w-full h-full rounded-full bg-gradient-to-b from-pink-500 to-purple-700 flex flex-col items-center justify-center text-[10px] font-black leading-tight text-white">
+                        Combo
+                      </span>
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
                     disabled={!canSend}
-                    onClick={() => triggerSend(selected?.comboEnabled !== false)}
-                    className="w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 via-pink-500 to-purple-600 p-[2px] shadow-[0_0_16px_rgba(236,72,153,0.55)] disabled:opacity-40 active:scale-90 transition-transform"
+                    onClick={() => triggerSend(false)}
+                    className="px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-sm font-bold text-black disabled:opacity-40 active:scale-95 transition-transform"
                   >
-                    <span className="w-full h-full rounded-full bg-gradient-to-b from-pink-500 to-purple-700 flex flex-col items-center justify-center text-[10px] font-black leading-tight text-white">
-                      {sending ? '...' : 'Combo'}
-                    </span>
+                    Send
                   </button>
-                </div>
+                )}
               </div>
             </div>
           </motion.div>

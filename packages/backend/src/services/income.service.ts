@@ -228,10 +228,24 @@ export const incomeService = {
     };
   },
 
-  async exchangePoints(userId: string, points: number) {
+  async exchangePoints(
+    userId: string,
+    points: number,
+    deviceCtx?: import('./deviceSecurity.service').DeviceContext
+  ) {
     if (!points || points <= 0) {
       throw new AppError('Enter a valid points amount to exchange', 400);
     }
+
+    const existingUser = await User.findById(userId);
+    if (!existingUser) {
+      throw new AppError('User not found', 404);
+    }
+    const { deviceSecurityService } = await import('./deviceSecurity.service');
+    await deviceSecurityService.assertTrustedDeviceForWithdrawal(
+      existingUser,
+      deviceCtx || { deviceId: '', deviceName: 'Unknown Device', ip: '', location: '' }
+    );
 
     const config = await PaymentConfig.getConfig();
     const rate = config.coinRate && config.diamondRate ? config.coinRate / config.diamondRate : 1;
@@ -256,6 +270,42 @@ export const incomeService = {
       status: 'completed',
       description: `Exchanged ${points} diamonds for ${coinsToAdd} coins`,
     });
+
+    try {
+      const { notificationService } = await import('./notification.service');
+      const nowStr = new Date().toLocaleString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const usdVal = (points / 10000).toFixed(2);
+      const localVal = (Number(usdVal) * (config.usdBdtRate || 118)).toFixed(2);
+      await notificationService.createNotification({
+        userId,
+        type: 'wallet_transactions',
+        title: 'Successful Exchange',
+        message: `Exchanged ${points} points for ${coinsToAdd} coins.`,
+        targetUrl: '/wallet',
+        data: {
+          transactionType: 'exchange',
+          receiptTitle: 'Successful Exchange',
+          contractAddress: 'NavoLive Exchange',
+          contractRole: 'official',
+          usdAmount: usdVal,
+          localAmount: localVal,
+          deductionAmount: points,
+          deductionUnit: 'points',
+          deductionId: updatedUser.uid || userId,
+          increaseAmount: coinsToAdd,
+          increaseUnit: 'coins',
+          increaseId: updatedUser.uid || userId,
+          dateTime: nowStr,
+          device: 'NavoLive App',
+        },
+      });
+    } catch {}
 
     return {
       diamonds: updatedUser.diamonds,

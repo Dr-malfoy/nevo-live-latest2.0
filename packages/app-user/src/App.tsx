@@ -651,6 +651,7 @@ export default function App() {
               <Route path="/stream/:id" element={<div className="min-h-screen bg-black" />} />
               <Route path="/match" element={<ProtectedRoute><Match /></ProtectedRoute>} />
               <Route path="/go-live" element={<ProtectedRoute><GoLive /></ProtectedRoute>} />
+              <Route path="/messages/official/:key" element={<OfficialNotifications />} />
               <Route path="/official-notifications" element={<OfficialNotifications />} />
               <Route path="/notifications/official" element={<OfficialNotifications />} />
             </Route>

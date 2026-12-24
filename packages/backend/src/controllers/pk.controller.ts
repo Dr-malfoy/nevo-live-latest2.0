@@ -69,7 +69,8 @@ export const pkController = {
   async getLiveOpponents(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = req.user!.userId;
-      sendSuccess(res, await pkService.getLiveOpponents(userId));
+      const roomType = typeof req.query.roomType === 'string' ? req.query.roomType : undefined;
+      sendSuccess(res, await pkService.getLiveOpponents(userId, roomType));
     } catch (error) { next(error); }
   },
 
@@ -83,15 +84,52 @@ export const pkController = {
   async inviteLivePk(req: Request, res: Response, next: NextFunction) {
     try {
       const inviterId = req.user!.userId;
-      const { inviterStreamId, targetHostId, targetStreamId, durationMinutes } = req.body;
+      const { inviterStreamId, targetHostId, targetStreamId, durationMinutes, pkMode, maxParticipants, roomType, partyRoomId, battleId } = req.body;
       const result = await pkService.inviteLivePk({
         inviterId,
         inviterStreamId,
         targetHostId,
         targetStreamId,
         durationMinutes: Number(durationMinutes) || 3,
+        pkMode,
+        maxParticipants: maxParticipants ? Number(maxParticipants) : undefined,
+        roomType,
+        partyRoomId,
+        battleId,
       });
       sendSuccess(res, result, 'Live PK invitation sent', 201);
+    } catch (error) { next(error); }
+  },
+
+  async sendPlayerPkInvite(req: Request, res: Response, next: NextFunction) {
+    try {
+      const inviterId = req.user!.userId;
+      const { targetUserId, roomId, roomType, pkMode, maxParticipants, durationMinutes, battleId } = req.body;
+      const result = await pkService.sendPlayerPkInvite({
+        inviterId,
+        targetUserId,
+        roomId,
+        roomType,
+        pkMode,
+        maxParticipants: maxParticipants ? Number(maxParticipants) : undefined,
+        durationMinutes: Number(durationMinutes) || 3,
+        battleId,
+      });
+      sendSuccess(res, result, 'PK challenge sent to Messenger', 201);
+    } catch (error) { next(error); }
+  },
+
+  async joinPlayerPk(req: Request, res: Response, next: NextFunction) {
+    try {
+      const userId = req.user!.userId;
+      const { battleId } = req.params;
+      const { streamId } = req.body || {};
+      const result = await pkService.joinPlayerPk({
+        battleId,
+        userId,
+        streamId,
+      });
+      sendSuccess(res, result, 'Joined PK battle as player');
     } catch (error) { next(error); }
   },
 

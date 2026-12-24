@@ -11,6 +11,12 @@ export interface RevenueSplitResult {
   platformPercent: number;
 }
 
+export function calculateGiftShare(amount: number, percent: number): number {
+  const safeAmount = Math.max(0, Number(amount) || 0);
+  const safePercent = Math.max(0, Number(percent) || 0);
+  return Math.round((safeAmount * safePercent / 100 + Number.EPSILON) * 100) / 100;
+}
+
 export function validateSplitConfig(split: Partial<IRevenueSplitConfig>): {
   hostPercent: number;
   agencyPercent: number;
@@ -40,26 +46,23 @@ export function validateSplitConfig(split: Partial<IRevenueSplitConfig>): {
   return { hostPercent, agencyPercent, platformPercent, noAgencyFallback };
 }
 
-/**
- * Integer-math revenue split so `hostShare + agencyShare + platformShare === grossAmount`
- * with zero coin loss or creation.
- */
+/** Split gift revenue to two decimal places without losing or creating coins. */
 export function calculateRevenueSplit(
   grossAmount: number,
   hasAgency: boolean,
   config: IRevenueSplitConfig
 ): RevenueSplitResult {
-  const safeGross = Math.max(0, Math.floor(grossAmount));
+  const safeGross = calculateGiftShare(grossAmount, 100);
   const { hostPercent, agencyPercent, platformPercent, noAgencyFallback } = config;
 
-  let hostShare = Math.floor((safeGross * hostPercent) / 100);
-  const agencyShare = hasAgency ? Math.floor((safeGross * agencyPercent) / 100) : 0;
+  let hostShare = calculateGiftShare(safeGross, hostPercent);
+  const agencyShare = hasAgency ? calculateGiftShare(safeGross, agencyPercent) : 0;
 
   if (!hasAgency && noAgencyFallback === 'host') {
-    hostShare += Math.floor((safeGross * agencyPercent) / 100);
+    hostShare += calculateGiftShare(safeGross, agencyPercent);
   }
 
-  const platformShare = safeGross - hostShare - agencyShare;
+  const platformShare = Math.round((safeGross - hostShare - agencyShare + Number.EPSILON) * 100) / 100;
 
   return {
     grossAmount: safeGross,

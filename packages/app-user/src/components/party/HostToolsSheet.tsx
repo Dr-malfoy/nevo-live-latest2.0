@@ -12,6 +12,7 @@ import {
   PiSparkleFill,
   PiStarFill,
   PiShareNetworkFill,
+  PiPaperPlaneTiltFill,
   PiPowerFill,
   PiSlidersFill,
   PiHeadphonesFill,
@@ -247,6 +248,24 @@ export const HostToolsSheet = ({
                   </span>
                 </button>
 
+                {/* Invite Friends */}
+                <button
+                  type="button"
+                  onClick={() => onAction('invite', 'Invite Friends')}
+                  className="p-3 rounded-2xl bg-white/[0.05] border border-white/10 hover:bg-white/[0.08] active:scale-[0.98] text-left flex items-start justify-between transition-all"
+                >
+                  <div className="space-y-1">
+                    <div className="w-8 h-8 rounded-xl bg-fuchsia-500/20 text-fuchsia-400 flex items-center justify-center">
+                      <PiPaperPlaneTiltFill className="w-4 h-4" />
+                    </div>
+                    <p className="text-xs font-bold text-white pt-1">Invite</p>
+                    <p className="text-[10px] text-white/50 leading-tight">Send in-app chat invite</p>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-fuchsia-500/20 text-fuchsia-300">
+                    CHAT
+                  </span>
+                </button>
+
                 {/* End / Close Party */}
                 <button
                   type="button"
@@ -400,17 +419,30 @@ export const HostToolsSheet = ({
 
               {/* Share Party (Member View) */}
               {!isHost && (
-                <button
-                  type="button"
-                  onClick={() => onAction('share', 'Share Party')}
-                  className="flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] active:scale-95 transition-all text-center group"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-cyan-500/20 group-hover:shadow-cyan-500/40">
-                    <PiShareNetworkFill className="w-6 h-6 text-white" />
-                  </div>
-                  <span className="text-[11px] font-bold text-white">Share</span>
-                  <span className="text-[9px] text-white/40">Invite</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onAction('share', 'Share Party')}
+                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] active:scale-95 transition-all text-center group"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-cyan-500/20 group-hover:shadow-cyan-500/40">
+                      <PiShareNetworkFill className="w-6 h-6 text-white" />
+                    </div>
+                    <span className="text-[11px] font-bold text-white">Share</span>
+                    <span className="text-[9px] text-white/40">Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAction('invite', 'Invite Friends')}
+                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] active:scale-95 transition-all text-center group"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-500 to-indigo-500 flex items-center justify-center shadow-lg shadow-fuchsia-500/20 group-hover:shadow-fuchsia-500/40">
+                      <PiPaperPlaneTiltFill className="w-6 h-6 text-white" />
+                    </div>
+                    <span className="text-[11px] font-bold text-white">Invite</span>
+                    <span className="text-[9px] text-white/40">Friends</span>
+                  </button>
+                </>
               )}
             </div>
           </div>

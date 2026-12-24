@@ -27,6 +27,12 @@ export type HostWageStatus =
       baseRate: number;
       currentTier: ComputedWageTier;
       tiers: HostWageTier[];
+      currentHourlyRate: number;
+      currentPoints: number;
+      nextLevelTargetPoints: number;
+      pointsLeftToLevelUp: number;
+      progressPercent: number;
+      upcomingTiers: number[];
       liveMinutes: number;
       liveSeconds?: number;
       isLive?: boolean;

@@ -10,6 +10,7 @@ import { WishWidget } from './WishWidget';
 import { WomenHostMissionWidget } from './WomenHostMissionWidget';
 import { GiftPopupStack } from './GiftPopupStack';
 import { RoomChatPanel, type GlobalFeedMessage, type RoomSystemMessage } from './RoomChatPanel';
+import { useAuthStore, useUIStore } from '../../stores';
 import type { RoomMessage } from '../live/types';
 
 interface SharedRoomOverlayProps {
@@ -79,6 +80,7 @@ export const SharedRoomOverlay = ({
   const [totalViewers, setTotalViewers] = useState<number>(viewerCount);
   const [initialGlobalFeed, setInitialGlobalFeed] = useState<GlobalFeedMessage[]>([]);
   const [initialRoomEvents, setInitialRoomEvents] = useState<RoomSystemMessage[]>([]);
+  const [hostRewardBanner, setHostRewardBanner] = useState<{ id: number; message: string } | null>(null);
 
   useEffect(() => {
     setTotalViewers(viewerCount);
@@ -136,19 +138,47 @@ export const SharedRoomOverlay = ({
       if (Array.isArray(payload?.viewers)) setViewers(payload.viewers);
       if (typeof payload?.total === 'number') setTotalViewers(payload.total);
     };
+    const onHostGameReward = (payload: {
+      roomId?: string;
+      hostId?: string;
+      hostBalance?: number;
+      amount?: number;
+      message?: string;
+    }) => {
+      if (!payload) return;
+      if (payload.roomId && roomId && String(payload.roomId) !== String(roomId)) return;
+      const msg =
+        payload.message ||
+        (typeof payload.amount === 'number'
+          ? `Host received ${payload.amount} diamonds reward from board game!`
+          : '');
+      if (isHost && typeof payload.hostBalance === 'number' && Number.isFinite(payload.hostBalance)) {
+        useAuthStore.getState().updateUser({ diamonds: payload.hostBalance });
+      }
+      if (msg) {
+        const bannerId = Date.now();
+        setHostRewardBanner({ id: bannerId, message: msg });
+        useUIStore.getState().showToast(msg, 'success');
+        window.setTimeout(() => {
+          setHostRewardBanner((prev) => (prev?.id === bannerId ? null : prev));
+        }, 4000);
+      }
+    };
 
     socket.on('room:level-update', onLevel);
     socket.on('room:wish-update', onWish);
     socket.on('room:top-gifters-update', onTopGifters);
     socket.on('room:viewers-update', onViewers);
+    socket.on('host:game:reward', onHostGameReward);
 
     return () => {
       socket.off('room:level-update', onLevel);
       socket.off('room:wish-update', onWish);
       socket.off('room:top-gifters-update', onTopGifters);
       socket.off('room:viewers-update', onViewers);
+      socket.off('host:game:reward', onHostGameReward);
     };
-  }, [socket]);
+  }, [socket, roomId, isHost]);
 
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-between pointer-events-none safe-top safe-bottom">
@@ -190,6 +220,14 @@ export const SharedRoomOverlay = ({
         </div>
 
         {middleSlot && <div className="pointer-events-auto">{middleSlot}</div>}
+
+        {hostRewardBanner && (
+          <div className="px-2.5 flex justify-center">
+            <div className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-amber-500/90 via-yellow-500/90 to-orange-500/90 text-slate-950 text-xs font-bold shadow-lg shadow-amber-500/25 border border-white/30 backdrop-blur-md">
+              💎 {hostRewardBanner.message}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Gift Pop-ups + Lucky WIN Pop-ups (3s auto-remove, max 3 stacked) */}
@@ -202,6 +240,7 @@ export const SharedRoomOverlay = ({
             socket={socket}
             roomType={roomType}
             roomId={roomId}
+            hostNickname={host?.nickname}
             messages={messages}
             initialGlobalFeed={initialGlobalFeed}
             initialRoomEvents={initialRoomEvents}

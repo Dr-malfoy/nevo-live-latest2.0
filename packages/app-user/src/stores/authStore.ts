@@ -80,6 +80,8 @@ interface AuthState {
           idToken?: string;
           code?: string;
           deviceId?: string;
+          faceVerificationToken?: string;
+          faceEmbedding?: number[];
         }
       | string,
     nickname?: string,

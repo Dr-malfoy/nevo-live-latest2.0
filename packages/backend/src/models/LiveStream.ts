@@ -21,6 +21,8 @@ export interface ILiveStreamDocument extends Document {
   /** Distinct viewers currently in the room — makes join/leave idempotent. */
   viewers: Schema.Types.ObjectId[];
   earningsCoins?: number;
+  giftCount?: number;
+  usersLeft?: number;
   startedAt: Date;
   endedAt?: Date;
   heartbeatAt: Date;
@@ -65,6 +67,8 @@ const liveStreamSchema = new Schema<ILiveStreamDocument>(
     totalViewers: { type: Number, default: 0, min: 0 },
     viewers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     earningsCoins: { type: Number, default: 0, min: 0 },
+    giftCount: { type: Number, default: 0, min: 0 },
+    usersLeft: { type: Number, default: 0, min: 0 },
     startedAt: { type: Date, default: Date.now },
     endedAt: Date,
     heartbeatAt: { type: Date, default: Date.now },

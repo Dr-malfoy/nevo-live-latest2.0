@@ -18,6 +18,7 @@ import {
 } from 'react-icons/pi';
 import { Button, Input, PhoneInputWithCountry, CountrySelect, formatFullPhoneNumber } from '../components/ui';
 import { TermsModal } from '../components/TermsModal';
+import { LiveFaceScanner, type LiveFaceVerifiedPayload } from '../components/verification';
 import { allCountries, flagEmoji } from '../lib/countries';
 import { useAuthStore, useUIStore } from '../stores';
 import { authApi } from '../api';
@@ -34,7 +35,7 @@ import {
 } from '../lib/firebase';
 import { ConfirmationResult } from 'firebase/auth';
 
-type Step = 'details' | 'otp';
+type Step = 'details' | 'face_liveness' | 'otp';
 
 export const Register = () => {
   const navigate = useNavigate();
@@ -85,6 +86,9 @@ export const Register = () => {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [verifiedFace, setVerifiedFace] = useState<LiveFaceVerifiedPayload | null>(null);
+  const [duplicateBlocked, setDuplicateBlocked] = useState(false);
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
   // Check if returning from social redirect (Google/Facebook)
   useEffect(() => {
@@ -208,15 +212,13 @@ export const Register = () => {
     return true;
   };
 
-  // STEP 1: Handle Direct Account Creation (OTP Verification Hidden)
-  const handleInitiateSignUp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Submit final registration once live face verification passes
+  const completeRegistrationWithFace = async (facePayload: LiveFaceVerifiedPayload) => {
     setLocalError(null);
+    setDuplicateBlocked(false);
     clearError();
+    setIsCreatingAccount(true);
 
-    if (!validateDetails()) return;
-
-    setIsSendingOtp(true);
     try {
       const fullPhone = contactMethod === 'phone' ? getFullPhone() : undefined;
       await register({
@@ -230,20 +232,49 @@ export const Register = () => {
         country: selectedCountry.trim().toUpperCase(),
         inviteCode: inviteCode.trim() || undefined,
         deviceId: getDeviceId(),
+        faceVerificationToken: facePayload.faceVerificationToken,
+        faceEmbedding: facePayload.faceEmbedding,
       });
       showToast('Account created successfully! Welcome to Navo Live.', 'success');
       navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
       console.error('Registration error:', err);
+      const status = err?.response?.status;
+      const code = err?.response?.data?.code;
       const msg =
         err?.response?.data?.error ||
         err?.response?.data?.message ||
         err?.message ||
         'Account creation failed. Please check your information and try again.';
-      setLocalError(msg);
+
+      if (status === 409 && (code === 'DUPLICATE_FACE' || msg.toLowerCase().includes('duplicate account'))) {
+        setDuplicateBlocked(true);
+        setVerifiedFace(null);
+        setLocalError('Duplicate account detected. Only one account is allowed per person.');
+      } else {
+        setLocalError(msg);
+        setStep('details');
+      }
     } finally {
-      setIsSendingOtp(false);
+      setIsCreatingAccount(false);
     }
+  };
+
+  // STEP 1: Validate Account Info & Proceed to Mandatory Live Face Liveness Verification
+  const handleInitiateSignUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    setDuplicateBlocked(false);
+    clearError();
+
+    if (!validateDetails()) return;
+
+    if (verifiedFace?.faceVerificationToken) {
+      await completeRegistrationWithFace(verifiedFace);
+      return;
+    }
+
+    setStep('face_liveness');
   };
 
   const handleResendOtp = async () => {
@@ -443,7 +474,7 @@ export const Register = () => {
   };
 
   const displayError = localError || storeError;
-  const isLoading = storeLoading || isSendingOtp || isVerifyingOtp;
+  const isLoading = storeLoading || isSendingOtp || isVerifyingOtp || isCreatingAccount;
 
   return (
     <div
@@ -459,9 +490,10 @@ export const Register = () => {
           <button
             type="button"
             onClick={() => {
-              if (step === 'otp') {
+              if (step === 'otp' || step === 'face_liveness') {
                 setStep('details');
                 setLocalError(null);
+                setDuplicateBlocked(false);
               } else {
                 navigate(isAddAccount ? '/login?addAccount=1' : '/login');
               }
@@ -472,20 +504,78 @@ export const Register = () => {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <span className="text-white/90 font-bold text-xs bg-black/40 px-3.5 py-1 rounded-full backdrop-blur-sm">
-            {step === 'otp' ? 'Step 2: Verify Phone' : 'Step 1: Account Info'}
+            {step === 'face_liveness'
+              ? 'Step 2: Live Face Verification'
+              : step === 'otp'
+              ? 'Step 3: Verify Phone'
+              : 'Step 1: Account Info'}
           </span>
         </div>
 
-        <div className="my-auto max-w-md mx-auto w-full bg-white/95 rounded-3xl p-6 shadow-2xl backdrop-blur-lg animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div
+          className={`my-auto max-w-md mx-auto w-full rounded-3xl p-6 shadow-2xl backdrop-blur-lg animate-in fade-in slide-in-from-bottom-4 duration-300 ${
+            step === 'face_liveness' ? 'bg-slate-950/95 text-white border border-white/10' : 'bg-white/95'
+          }`}
+        >
           
-          {displayError && (
+          {displayError && step !== 'face_liveness' && (
             <div className="bg-red-500/10 border border-red-500/30 text-red-600 text-xs font-semibold p-3 rounded-xl mb-4 animate-fade-in text-center">
               {displayError}
             </div>
           )}
 
           {/* STEP 1: Account Details Form */}
-          {step === 'details' ? (
+          {step === 'face_liveness' ? (
+            <div className="space-y-4">
+              <div className="text-center space-y-1">
+                <h2 className="text-xl font-black text-white tracking-tight">Live Face Liveness Check</h2>
+                <p className="text-xs text-white/65">
+                  Follow the on-screen head movements &amp; blink to verify you are a real person and prevent duplicate accounts.
+                </p>
+              </div>
+
+              {duplicateBlocked && (
+                <div className="p-3.5 rounded-2xl bg-red-950/90 border border-red-500/60 text-red-100 text-xs font-semibold text-center space-y-2">
+                  <p>Duplicate account detected. Only one account is allowed per person.</p>
+                  <Link
+                    to="/login"
+                    className="inline-block px-4 py-1.5 rounded-xl bg-white text-red-700 font-bold text-xs hover:bg-red-50 transition-colors"
+                  >
+                    Sign In to Existing Account
+                  </Link>
+                </div>
+              )}
+
+              {isCreatingAccount ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-center">
+                  <div className="w-12 h-12 rounded-full border-4 border-emerald-400/30 border-t-emerald-400 animate-spin" />
+                  <p className="text-sm font-bold text-white">Creating your account...</p>
+                  <p className="text-xs text-white/60">Saving encrypted face verification profile</p>
+                </div>
+              ) : (
+                <LiveFaceScanner
+                  mode="signup"
+                  identifierHint={contactMethod === 'phone' ? getFullPhone() : email.trim().toLowerCase()}
+                  onVerified={(facePayload) => {
+                    setVerifiedFace(facePayload);
+                    void completeRegistrationWithFace(facePayload);
+                  }}
+                  onError={(err) => {
+                    if (err.status === 409 || err.code === 'DUPLICATE_FACE') {
+                      setDuplicateBlocked(true);
+                      setVerifiedFace(null);
+                      setLocalError('Duplicate account detected. Only one account is allowed per person.');
+                    }
+                  }}
+                  onCancel={() => {
+                    setStep('details');
+                    setLocalError(null);
+                    setDuplicateBlocked(false);
+                  }}
+                />
+              )}
+            </div>
+          ) : step === 'details' ? (
             <>
               <h1 className="text-2xl font-black mb-1 text-ink tracking-tight">Create Account</h1>
               <p className="text-ink-muted text-xs mb-4">Fill in your details to create a new account</p>
@@ -733,15 +823,21 @@ export const Register = () => {
                   </label>
                 </div>
 
-                {/* Submit / Create Account Button */}
-                <div className="pt-2">
+                {/* Submit / Continue to Live Face Verification Button */}
+                <div className="pt-2 space-y-2">
+                  {verifiedFace && (
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 py-1.5 px-3 rounded-xl">
+                      <CheckCircle className="w-4 h-4 text-emerald-600" />
+                      <span>Live Face Verified — ready to create account</span>
+                    </div>
+                  )}
                   <Button
                     type="submit"
                     fullWidth
                     loading={isLoading}
                     className="bg-[#4C3BFF] hover:bg-[#3D2DE0] text-white py-3.5 rounded-xl font-bold text-sm shadow-md shadow-[#4C3BFF]/30"
                   >
-                    Create Account
+                    {verifiedFace ? 'Create Account' : 'Continue to Face Verification'}
                   </Button>
                 </div>
               </form>

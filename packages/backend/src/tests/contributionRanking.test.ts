@@ -70,7 +70,7 @@ test('userService.getContributionRanking aggregates gifts & calls, excludes self
   const threeDaysAgo = new Date(todayBounds.start.getTime() - 3 * 24 * 60 * 60 * 1000);
 
   await Transaction.create([
-    // Fan1: 500 gift + 300 call today = 800 today
+    // Fan1: 500 gift contributes 350 + 300 call = 650 today
     {
       userId: fan1._id,
       targetId: host._id,
@@ -91,24 +91,24 @@ test('userService.getContributionRanking aggregates gifts & calls, excludes self
       status: 'completed',
       createdAt: nowInsideToday,
     },
-    // Fan2: 1000 gift today = 1000 today (Rank 1 today)
+    // Fan2: 1001 gift contributes 700.7, rounded to 701 today (Rank 1 today)
     {
       userId: fan2._id,
       targetId: host._id,
       targetModel: 'User',
       type: 'gift_send',
-      amount: 1000,
+      amount: 1001,
       currency: 'diamond',
       status: 'completed',
       createdAt: nowInsideToday,
     },
-    // Fan3: 2500 gift 3 days ago (not in today, Rank 1 in 7days)
+    // Fan3: 2501 gift contributes 1750.7, rounded to 1751 three days ago (Rank 1 in 7days)
     {
       userId: fan3._id,
       targetId: host._id,
       targetModel: 'User',
       type: 'gift_send',
-      amount: 2500,
+      amount: 2501,
       currency: 'diamond',
       status: 'completed',
       createdAt: threeDaysAgo,
@@ -148,25 +148,25 @@ test('userService.getContributionRanking aggregates gifts & calls, excludes self
     },
   ]);
 
-  // Verify Today board
+  // Verify Today board: gift contribution uses 70%; call contribution stays 100%, with existing score rounding.
   const todayRes = await userService.getContributionRanking(String(host._id), 'today', String(fan1._id));
   assert.equal(todayRes.totalParticipants, 2);
   assert.equal(todayRes.hasTodayContributors, true);
   assert.equal(todayRes.rows.length, 2);
   assert.equal(todayRes.rows[0]?.rank, 1);
   assert.equal(String(todayRes.rows[0]?.user._id), String(fan2._id));
-  assert.equal(todayRes.rows[0]?.score, 1000);
+  assert.equal(todayRes.rows[0]?.score, 701);
   assert.equal(todayRes.rows[1]?.rank, 2);
   assert.equal(String(todayRes.rows[1]?.user._id), String(fan1._id));
-  assert.equal(todayRes.rows[1]?.score, 800);
-  assert.deepEqual(todayRes.me, { rank: 2, score: 800 });
+  assert.equal(todayRes.rows[1]?.score, 650);
+  assert.deepEqual(todayRes.me, { rank: 2, score: 650 });
 
-  // Verify Last 7 Days board (Fan3 becomes Rank 1 with 2500)
+  // Verify Last 7 Days board (Fan3 becomes Rank 1 with 1751)
   const sevenDaysRes = await userService.getContributionRanking(host.uid, '7days', String(fan3._id));
   assert.equal(sevenDaysRes.totalParticipants, 3);
   assert.equal(String(sevenDaysRes.rows[0]?.user._id), String(fan3._id));
-  assert.equal(sevenDaysRes.rows[0]?.score, 2500);
-  assert.deepEqual(sevenDaysRes.me, { rank: 1, score: 2500 });
+  assert.equal(sevenDaysRes.rows[0]?.score, 1751);
+  assert.deepEqual(sevenDaysRes.me, { rank: 1, score: 1751 });
 
   // Verify Monthly board also includes Fan3 when 3 days ago is in same month (or at least includes today's 2 fans)
   const monthlyRes = await userService.getContributionRanking(String(host._id), 'monthly', String(fan2._id));

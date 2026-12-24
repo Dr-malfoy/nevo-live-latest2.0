@@ -10,6 +10,8 @@ router.get('/daily-rank', optionalAuth, pkController.getDailyPkRank);
 router.get('/live-opponents', authenticate, pkController.getLiveOpponents);
 router.get('/search-host', authenticate, pkController.searchHostByUid);
 router.post('/live-invite', authenticate, pkController.inviteLivePk);
+router.post('/send-player-invite', authenticate, pkController.sendPlayerPkInvite);
+router.post('/:battleId/join-player', authenticate, pkController.joinPlayerPk);
 router.post('/live-respond', authenticate, pkController.respondLivePk);
 router.post('/live-score', authenticate, pkController.addLivePkScore);
 router.get('/:battleId/live-snapshot', authenticate, pkController.getLivePkSnapshot);

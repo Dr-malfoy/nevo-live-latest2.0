@@ -38,7 +38,7 @@ import {
   PiUsersThreeFill as UsersGroup,
   PiUserPlusFill as UserPlus,
 } from 'react-icons/pi';
-import { chatApi, callApi, giftsApi, uploadApi, reportApi, usersApi, streamsApi } from '../api';
+import { chatApi, callApi, giftsApi, uploadApi, reportApi, usersApi, streamsApi, pkApi } from '../api';
 import { securityApi } from '../api/economy.api';
 import { optional } from '../api/pending';
 import { useAuthStore, useSocketStore, useUIStore, useCallStore } from '../stores';
@@ -1785,6 +1785,8 @@ export const ChatThread = () => {
                   e.stopPropagation();
                   if (other?.isLive && (other.liveStreamId || other.liveStream?._id)) {
                     navigate(`/live/${other.liveStreamId || other.liveStream?._id}`);
+                  } else if (other?.isInParty && other.partyRoomId) {
+                    navigate(`/party/${other.partyRoomId}`);
                   } else if (other?._id) {
                     navigate(`/user/${other._id}`);
                   }
@@ -1848,9 +1850,7 @@ export const ChatThread = () => {
                 role="button"
                 tabIndex={0}
                 onClick={() => {
-                  if (other?.isLive && (other.liveStreamId || other.liveStream?._id)) {
-                    navigate(`/live/${other.liveStreamId || other.liveStream?._id}`);
-                  } else if (other?._id) {
+                  if (other?._id) {
                     navigate(`/user/${other._id}`);
                   }
                 }}
@@ -1871,7 +1871,7 @@ export const ChatThread = () => {
                 {other?.isLive ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 leading-tight">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                    <span>Active now · 🔴 Live • Tap to join</span>
+                    <span>Active now · 🔴 Live</span>
                   </span>
                 ) : (
                   <div className="flex items-center gap-1.5 flex-wrap leading-tight mt-0.5">
@@ -2196,6 +2196,165 @@ export const ChatThread = () => {
                           }`}>
                             Tap to call back
                           </p>
+                        </div>
+                      </div>
+                    ) : item.kind === 'pk_battle_invite' && (item.pkInvite || item.roomInvite) ? (
+                      <div
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          const pkInv = item.pkInvite;
+                          const pkId = pkInv?.pkId || item.roomInvite?.roomId;
+                          if (!pkId) return;
+                          try {
+                            const res = await pkApi.joinPlayerPk(pkId);
+                            const destStreamId = res?.streamId || pkInv?.roomId;
+                            if (destStreamId) {
+                              navigate(`/live/${destStreamId}?pkBattleId=${pkId}`);
+                            } else {
+                              showToast('Joined PK Battle!', 'success');
+                            }
+                          } catch (err: any) {
+                            showToast(
+                              err?.response?.data?.error ||
+                                err?.message ||
+                                'This PK battle is already full or has ended',
+                              'error'
+                            );
+                          }
+                        }}
+                        className="w-64 overflow-hidden rounded-2xl bg-gradient-to-b from-[#251346] to-[#140a29] text-white border border-fuchsia-400/35 shadow-lg cursor-pointer transition-transform active:scale-[0.98]"
+                      >
+                        <div className="relative h-28 w-full bg-gradient-to-br from-purple-700/50 via-fuchsia-600/40 to-indigo-950 overflow-hidden">
+                          {(item.pkInvite?.thumbnail || item.roomInvite?.coverImage) && (
+                            <img
+                              src={getMediaUrl(item.pkInvite?.thumbnail || item.roomInvite?.coverImage)}
+                              alt={item.pkInvite?.title || 'PK Battle'}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#1a0d33] via-black/25 to-transparent" />
+                          <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider shadow bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white">
+                            PK Battle Challenge
+                          </span>
+                          <span className="absolute bottom-2 right-2.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-black/65 border border-white/15 text-amber-300">
+                            {item.pkInvite?.pkMode === 'team_4'
+                              ? '4-Player Team PK'
+                              : item.pkInvite?.pkMode === 'team_3'
+                              ? '3-Player Team PK'
+                              : '1v1 Single PK'}
+                          </span>
+                        </div>
+                        <div className="p-3 space-y-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-extrabold truncate leading-tight">
+                              {item.pkInvite?.title || 'PK Battle Challenge'}
+                            </p>
+                            <p className="text-[11px] text-white/70 truncate mt-0.5">
+                              Challenged by {item.pkInvite?.hostName || 'Host'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            className="w-full py-2 rounded-xl bg-gradient-to-r from-rose-500 via-fuchsia-500 to-purple-600 text-xs font-black text-white shadow-md hover:opacity-95"
+                          >
+                            Accept & Join PK
+                          </button>
+                        </div>
+                      </div>
+                    ) : item.kind === 'pk_audience_invite' && (item.pkInvite || item.roomInvite) ? (
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const pkInv = item.pkInvite;
+                          const rType = pkInv?.roomType || item.roomInvite?.roomType || 'live';
+                          const rId = pkInv?.roomId || item.roomInvite?.roomId;
+                          if (!rId) return;
+                          navigate(rType === 'party' ? `/party/${rId}` : `/live/${rId}`);
+                        }}
+                        className="w-64 overflow-hidden rounded-2xl bg-[#161a36] text-white border border-sky-400/30 shadow-lg cursor-pointer transition-transform active:scale-[0.98]"
+                      >
+                        <div className="relative h-28 w-full bg-gradient-to-br from-sky-600/40 via-indigo-700/40 to-slate-900 overflow-hidden">
+                          {(item.pkInvite?.thumbnail || item.roomInvite?.coverImage) && (
+                            <img
+                              src={getMediaUrl(item.pkInvite?.thumbnail || item.roomInvite?.coverImage)}
+                              alt={item.pkInvite?.title || 'Watch PK Live'}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#161a36] via-black/20 to-transparent" />
+                          <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider shadow bg-sky-500 text-white">
+                            Watch PK Live
+                          </span>
+                        </div>
+                        <div className="p-3 space-y-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-extrabold truncate leading-tight">
+                              {item.pkInvite?.title || item.roomInvite?.title || 'Live PK Match'}
+                            </p>
+                            <p className="text-[11px] text-white/65 truncate mt-0.5">
+                              Hosted by {item.pkInvite?.hostName || item.roomInvite?.hostName || 'Host'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            className="w-full py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-xs font-black text-white shadow-sm hover:opacity-95"
+                          >
+                            Watch Now
+                          </button>
+                        </div>
+                      </div>
+                    ) : item.kind === 'room_invite' && item.roomInvite ? (
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const inv = item.roomInvite;
+                          const target =
+                            inv.joinUrl ||
+                            (inv.roomType === 'party' ? `/party/${inv.roomId}` : `/live/${inv.roomId}`);
+                          navigate(target);
+                        }}
+                        className="w-60 sm:w-64 overflow-hidden rounded-2xl bg-[#1a1533] text-white border border-white/10 shadow-md cursor-pointer transition-transform active:scale-[0.98]"
+                      >
+                        <div className="relative h-28 w-full bg-gradient-to-br from-fuchsia-600/40 via-indigo-600/40 to-slate-900 overflow-hidden">
+                          {item.roomInvite.coverImage && (
+                            <img
+                              src={getMediaUrl(item.roomInvite.coverImage)}
+                              alt={item.roomInvite.title}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#1a1533] via-black/20 to-transparent" />
+                          <span
+                            className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider shadow ${
+                              item.roomInvite.roomType === 'pk'
+                                ? 'bg-rose-500 text-white'
+                                : item.roomInvite.roomType === 'party'
+                                  ? 'bg-fuchsia-500 text-white'
+                                  : 'bg-emerald-500 text-white'
+                            }`}
+                          >
+                            {item.roomInvite.roomType === 'pk'
+                              ? 'PK Battle'
+                              : item.roomInvite.roomType === 'party'
+                                ? 'Party'
+                                : 'Live'}
+                          </span>
+                        </div>
+                        <div className="p-3 space-y-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-extrabold truncate leading-tight">
+                              {item.roomInvite.title || 'Join Room'}
+                            </p>
+                            <p className="text-[11px] text-white/65 truncate mt-0.5">
+                              Hosted by {item.roomInvite.hostName || 'Host'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            className="w-full py-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-indigo-500 text-xs font-extrabold text-white shadow-sm hover:opacity-95"
+                          >
+                            Join Now
+                          </button>
                         </div>
                       </div>
                     ) : isPureEmoji ? (

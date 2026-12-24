@@ -30,6 +30,15 @@ export interface ActiveChatUser {
   equipped?: any;
 }
 
+export interface RoomInviteMessage {
+  roomType: 'live' | 'party' | 'pk';
+  roomId: string;
+  title: string;
+  coverImage?: string;
+  hostName: string;
+  joinUrl?: string;
+}
+
 export interface ChatStreak {
   current: number;
   target: number;

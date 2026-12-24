@@ -15,14 +15,63 @@ const client = axios.create({
   baseURL: API_BASE,
 });
 
+function readCookie(name: string): string {
+  if (typeof document === 'undefined') return '';
+  const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+function writeCookie(name: string, value: string): void {
+  if (typeof document === 'undefined') return;
+  try {
+    document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=315360000; SameSite=Lax`;
+  } catch {}
+}
+
 export function getDeviceId(): string {
   if (typeof window === 'undefined') return '';
-  let id = localStorage.getItem('app_device_id');
+  let id = localStorage.getItem('app_device_id') || readCookie('app_device_id');
   if (!id) {
     id = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10);
-    localStorage.setItem('app_device_id', id);
   }
+  localStorage.setItem('app_device_id', id);
+  writeCookie('app_device_id', id);
   return id;
+}
+
+export function getDeviceName(): string {
+  if (typeof navigator === 'undefined') return 'Unknown Device';
+  const ua = String(navigator.userAgent || '').trim();
+  if (!ua) return 'Unknown Device';
+
+  const androidMatch = ua.match(/Android\s+([\d.]+)(?:;\s*([^;)]+))?/i);
+  if (androidMatch) {
+    const version = androidMatch[1] || '';
+    const model = (androidMatch[2] || '').replace(/\s*Build\/.*/i, '').trim();
+    return model ? `Android ${version} (${model})`.trim() : `Android ${version}`.trim();
+  }
+
+  if (/iPhone/i.test(ua)) {
+    const iosMatch = ua.match(/OS\s+([\d_]+)/i);
+    const ver = iosMatch ? iosMatch[1].replace(/_/g, '.') : '';
+    return ver ? `iPhone (iOS ${ver})` : 'iPhone';
+  }
+  if (/iPad/i.test(ua)) {
+    return 'iPad';
+  }
+
+  let os = 'Desktop';
+  if (/Windows NT/i.test(ua)) os = 'Windows';
+  else if (/Mac OS X/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = '';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/Chrome\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua)) browser = 'Safari';
+
+  return browser ? `${os} · ${browser}` : os;
 }
 
 /**
@@ -72,6 +121,10 @@ client.interceptors.request.use((config) => {
   const deviceId = getDeviceId();
   if (deviceId) {
     config.headers['X-Device-Id'] = deviceId;
+  }
+  const deviceName = getDeviceName();
+  if (deviceName) {
+    config.headers['X-Device-Name'] = deviceName;
   }
 
   // Respect an explicit Authorization header (e.g. during account-switch token verification)

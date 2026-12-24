@@ -1,4 +1,4 @@
-import client from './client';
+import client, { getDeviceId, getDeviceName } from './client';
 import type { ApiResponse } from '../types';
 
 export interface SendOtpResponseData {
@@ -43,6 +43,21 @@ export const authApi = {
       code,
       idToken,
       purpose,
+      deviceId: getDeviceId(),
+      deviceName: getDeviceName(),
+    }),
+
+  verifyFace: (formData: FormData) =>
+    client.post<
+      ApiResponse<{
+        status: 'unique';
+        verified: boolean;
+        faceVerificationToken: string;
+        faceEmbedding: number[];
+        facePhotoUrl: string;
+      }>
+    >('/auth/verify-face', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
     }),
 
   passwordLogin: (identifier: string, password: string) =>
@@ -50,12 +65,16 @@ export const authApi = {
       phone: identifier,
       identifier,
       password,
+      deviceId: getDeviceId(),
+      deviceName: getDeviceName(),
     }),
 
   googleLogin: (idToken: string, country?: string) =>
     client.post<ApiResponse<{ token: string; user: any }>>('/auth/google', {
       idToken,
       country,
+      deviceId: getDeviceId(),
+      deviceName: getDeviceName(),
     }),
 
   facebookLogin: (idToken?: string, accessToken?: string, country?: string) =>
@@ -63,6 +82,8 @@ export const authApi = {
       idToken,
       accessToken,
       country,
+      deviceId: getDeviceId(),
+      deviceName: getDeviceName(),
     }),
 
   register: (payload: {
@@ -83,13 +104,22 @@ export const authApi = {
     idToken?: string;
     code?: string;
     deviceId?: string;
+    deviceName?: string;
+    faceVerificationToken?: string;
+    faceEmbedding?: number[];
   }) =>
-    client.post<ApiResponse<{ token: string; user: any }>>('/auth/register', payload),
+    client.post<ApiResponse<{ token: string; user: any }>>('/auth/register', {
+      ...payload,
+      deviceId: payload.deviceId || getDeviceId(),
+      deviceName: payload.deviceName || getDeviceName(),
+    }),
 
   devLogin: (phone: string, nickname?: string) =>
     client.post<ApiResponse<{ token: string; user: any }>>('/auth/dev', {
       phone,
       nickname,
+      deviceId: getDeviceId(),
+      deviceName: getDeviceName(),
     }),
 
   resetPassword: (payload: {

@@ -522,12 +522,11 @@ export class GamesHubService {
         .then(([cfg, { roomFeedService }]) => {
           const threshold = cfg.globalFeed?.luckySpinWinThreshold ?? 500;
           if (slice.amount >= threshold) {
-            roomFeedService.emitGlobalFeedEvent({
+            roomFeedService.announceLargeGameWin({
               source: 'lucky_spin',
-              highlightName: updated?.nickname || 'Player',
+              username: updated?.nickname || 'Player',
               amount: slice.amount,
-              message: `${updated?.nickname || 'Player'} won ${slice.amount.toLocaleString()} 💎 in Lucky Spin`,
-              ctaLabel: 'Go and see >>',
+              gameName: 'Lucky Spin',
               ctaTarget: '/lucky-spin',
             });
           }

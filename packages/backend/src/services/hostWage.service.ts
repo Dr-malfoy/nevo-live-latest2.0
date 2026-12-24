@@ -198,6 +198,18 @@ export const hostWageService = {
       ? secondsPerHour
       : Math.max(0, Math.min(secondsPerHour, liveSeconds - claimedHours * secondsPerHour));
 
+    const currentHourlyRate = tier.hourlyRate;
+    const currentPoints = countedCoins;
+    const nextLevelTargetPoints = tier.nextTier ? tier.nextTier.threshold : tier.threshold;
+    const pointsLeftToLevelUp = tier.nextTier ? Math.max(0, tier.nextTier.threshold - countedCoins) : 0;
+    const tierSpan = tier.nextTier ? tier.nextTier.threshold - tier.threshold : 0;
+    const progressPercent = tier.nextTier
+      ? tierSpan > 0
+        ? Math.min(100, Math.max(0, Math.round(((countedCoins - tier.threshold) / tierSpan) * 100)))
+        : 100
+      : 100;
+    const upcomingTiers = HOST_WAGE_TIERS.filter((t) => t.threshold > countedCoins).map((t) => t.hourlyRate);
+
     return {
       eligible: true as const,
       dateKey: day.dateKey,
@@ -208,6 +220,12 @@ export const hostWageService = {
       baseRate: BASE_HOURLY_RATE,
       currentTier: tier,
       tiers: HOST_WAGE_TIERS,
+      currentHourlyRate,
+      currentPoints,
+      nextLevelTargetPoints,
+      pointsLeftToLevelUp,
+      progressPercent,
+      upcomingTiers,
       liveMinutes,
       liveSeconds,
       isLive,

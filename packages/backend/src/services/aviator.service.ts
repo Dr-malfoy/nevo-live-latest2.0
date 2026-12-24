@@ -1,6 +1,7 @@
 import { AviatorRound, AviatorBet, User, Transaction } from '../models';
 import { getIO } from '../socket';
 import { AppError } from '../middleware/errorHandler';
+import { hostGameRewardService } from './hostGameReward.service';
 
 // ─── Configuration ────────────────────────────────────────────────────
 const BET_PHASE_MS = 8000; // time to place bets
@@ -202,12 +203,11 @@ async function settleBet(bet: LiveBet, at: number) {
         .then(([cfg, { roomFeedService }]) => {
           const threshold = cfg.globalFeed?.gameWinThreshold ?? 1000;
           if (win >= threshold) {
-            roomFeedService.emitGlobalFeedEvent({
+            roomFeedService.announceLargeGameWin({
               source: 'aviator',
-              highlightName: updated.nickname || 'Player',
+              username: updated.nickname || 'Player',
               amount: win,
-              message: `${updated.nickname || 'Player'} won ${win.toLocaleString()} 💎 (${at}x) in Aviator`,
-              ctaLabel: 'Go and see >>',
+              gameName: 'Aviator',
               ctaTarget: '/game/aviator',
             });
           }
@@ -223,6 +223,15 @@ async function settleBet(bet: LiveBet, at: number) {
     cashOutAt: at,
     winAmount: win,
   });
+
+  hostGameRewardService
+    .rewardHostForCompletedRound({
+      playerId: bet.userId,
+      gameKey: 'aviator',
+      roundId: currentRound?.roundId || bet._id,
+    })
+    .catch((err) => console.error('[Aviator] host reward error:', err));
+
   return updated;
 }
 
@@ -260,6 +269,19 @@ async function crash() {
       { _id: { $in: losers.map((b) => b._id) }, status: 'active' },
       { $set: { status: 'lost' } }
     );
+    const roundId = currentRound?.roundId;
+    if (roundId) {
+      const uniqueLosers = Array.from(new Set(losers.map((b) => b.userId)));
+      for (const loserId of uniqueLosers) {
+        hostGameRewardService
+          .rewardHostForCompletedRound({
+            playerId: loserId,
+            gameKey: 'aviator',
+            roundId,
+          })
+          .catch((err) => console.error('[Aviator] host reward error:', err));
+      }
+    }
   }
   liveBets = [];
 

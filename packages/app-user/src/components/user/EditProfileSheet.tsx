@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { PiCameraFill as Camera, PiImageFill as ImageIcon, PiXBold as X } from 'react-icons/pi';
 import { usersApi, uploadApi } from '../../api';
 import { useAuthStore, useUIStore } from '../../stores';
-import { allCountries, flagEmoji } from '../../lib/countries';
+import { countryName } from '../../lib/countries';
 import { getMediaUrl } from '../../lib/media';
-import { CountrySelect } from '../ui/CountrySelect';
+import { CountryFlag } from '../ui/CountryFlag';
 import { Avatar } from './Avatar';
 import type { Gender } from '../../types';
 
@@ -32,7 +32,6 @@ export const EditProfileSheet = ({ isOpen, onClose }: EditProfileSheetProps) => 
   const showToast = useUIStore((s) => s.showToast);
 
   const [nickname, setNickname] = useState('');
-  const [country, setCountry] = useState('');
   const [gender, setGender] = useState<Gender>('unspecified');
   const [birthday, setBirthday] = useState('');
   const [bio, setBio] = useState('');
@@ -60,7 +59,6 @@ export const EditProfileSheet = ({ isOpen, onClose }: EditProfileSheetProps) => 
   useEffect(() => {
     if (!isOpen || !user) return;
     setNickname(user.nickname || '');
-    setCountry(user.country || '');
     setGender((user.gender as Gender) || 'unspecified');
     setBirthday(toDateInput(user.birthday));
     setBio(user.bio || '');
@@ -110,7 +108,6 @@ export const EditProfileSheet = ({ isOpen, onClose }: EditProfileSheetProps) => 
     try {
       const { data } = await usersApi.updateProfile({
         nickname: nickname.trim(),
-        country,
         gender,
         // '' clears the birthday server-side.
         birthday,
@@ -202,16 +199,28 @@ export const EditProfileSheet = ({ isOpen, onClose }: EditProfileSheetProps) => 
             />
           </Field>
 
-          <Field 
-            label="Country" 
-            hint={user?.country ? "Permanent: Account country cannot be changed." : undefined}
+          <Field
+            label="Country"
+            hint="🔒 Auto-detected at registration (cannot be changed)"
           >
-            <CountrySelect
-              value={country}
-              onChange={setCountry}
-              disabled={Boolean(user?.country)}
-              placeholder="Select Country"
-            />
+            <div
+              aria-readonly="true"
+              className={`${inputClass} flex items-center justify-between bg-surface-sunken text-ink-muted cursor-not-allowed select-none opacity-80`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {user.countryCode || user.country ? (
+                  <CountryFlag code={user.countryCode || user.country} size="sm" />
+                ) : (
+                  <span className="text-base leading-none">{user.countryFlag || '🌍'}</span>
+                )}
+                <span className="truncate font-medium">
+                  {user.countryCode || user.country
+                    ? `${user.countryName || countryName(user.countryCode || user.country)} (${(user.countryCode || user.country || '').toUpperCase()})`
+                    : 'Not set'}
+                </span>
+              </div>
+              <span className="text-xs text-ink-faint shrink-0">🔒</span>
+            </div>
           </Field>
 
           <Field label="Date of birth" hint="Your age is shown on your profile — your birth date is not.">

@@ -87,9 +87,12 @@ export const GiftPopupStack = ({ socket, roomId, acceptedRoomIds }: GiftPopupSta
     const onGiftPopup = (payload: any) => {
       if (!payload) return;
       if (validIds.size > 0 && payload.roomId && !validIds.has(String(payload.roomId))) return;
-      const senderName = payload.sender?.nickname || 'Guest';
+      const senderName = payload.sender?.nickname || 'User';
       const giftName = payload.gift?.name || 'Gift';
       const count = payload.comboCount || payload.quantity || 1;
+      const dedupeKey = payload.clientGiftId
+        ? `cid:${payload.clientGiftId}`
+        : `gift:${senderName}:${giftName}:${payload.quantity || count}`;
       pushPopup(
         {
           id: payload.id || `gp_${Date.now()}_${Math.random()}`,
@@ -101,16 +104,19 @@ export const GiftPopupStack = ({ socket, roomId, acceptedRoomIds }: GiftPopupSta
           count,
           createdAt: Date.now(),
         },
-        `gift:${senderName}:${giftName}:${payload.quantity || count}`
+        dedupeKey
       );
     };
 
     const onLegacyStreamGift = (payload: any) => {
       if (!payload?.gift) return;
       if (payload.isFromHost && payload.receiverId) return;
-      const senderName = payload.nickname || payload.senderNickname || 'Guest';
+      const senderName = payload.nickname || payload.senderNickname || 'User';
       const giftName = payload.gift?.name || 'Gift';
       const count = payload.count || 1;
+      const dedupeKey = payload.clientGiftId
+        ? `cid:${payload.clientGiftId}`
+        : `gift:${senderName}:${giftName}:${count}`;
       pushPopup(
         {
           id: `sg_${Date.now()}_${Math.random()}`,
@@ -122,15 +128,18 @@ export const GiftPopupStack = ({ socket, roomId, acceptedRoomIds }: GiftPopupSta
           count,
           createdAt: Date.now(),
         },
-        `gift:${senderName}:${giftName}:${count}`
+        dedupeKey
       );
     };
 
     const onLegacyRoomGift = (payload: any) => {
       if (!payload?.gift) return;
-      const senderName = payload.senderNickname || payload.nickname || 'Guest';
+      const senderName = payload.senderName || payload.senderNickname || payload.nickname || 'User';
       const giftName = payload.gift?.name || 'Gift';
       const count = payload.count || 1;
+      const dedupeKey = payload.clientGiftId
+        ? `cid:${payload.clientGiftId}`
+        : `gift:${senderName}:${giftName}:${count}`;
       pushPopup(
         {
           id: `rg_${Date.now()}_${Math.random()}`,
@@ -142,7 +151,7 @@ export const GiftPopupStack = ({ socket, roomId, acceptedRoomIds }: GiftPopupSta
           count,
           createdAt: Date.now(),
         },
-        `gift:${senderName}:${giftName}:${count}`
+        dedupeKey
       );
     };
 

@@ -350,11 +350,14 @@ export const chatService = {
           else if (isFollowing) category = 'following';
           else category = 'strangers';
 
-          // If this is a stranger/spam chat, check if the host (current user) has replied;
-          // if so, promote it to the main SMS list ('friends').
+          // If this is a stranger/spam chat, check if the host (current user) has replied
+          // or if a room_invite was sent; if so, promote it to the main Chats list ('friends').
           if (category === 'strangers') {
-            const hasReplied = await ChatMessage.exists({ chatId: chat._id, senderId: userId });
-            if (hasReplied) {
+            const [hasReplied, hasRoomInvite] = await Promise.all([
+              ChatMessage.exists({ chatId: chat._id, senderId: userId }),
+              ChatMessage.exists({ chatId: chat._id, kind: { $in: ['room_invite', 'pk_battle_invite', 'pk_audience_invite'] } }),
+            ]);
+            if (hasReplied || hasRoomInvite) {
               category = 'friends';
             }
           }
@@ -539,7 +542,7 @@ export const chatService = {
     senderId: string,
     message: string,
     extras: {
-      kind?: 'text' | 'gift' | 'voice' | 'image' | 'call';
+      kind?: 'text' | 'gift' | 'voice' | 'image' | 'call' | 'room_invite' | 'pk_battle_invite' | 'pk_audience_invite';
       callType?: 'audio' | 'video';
       callDuration?: number;
       callStatus?: 'completed' | 'missed' | 'rejected' | 'cancelled';
@@ -551,9 +554,30 @@ export const chatService = {
       voiceUrl?: string;
       voiceDuration?: number;
       imageUrl?: string;
+      roomInvite?: { roomType: 'live' | 'party' | 'pk'; roomId: string; title: string; coverImage?: string; hostName: string; joinUrl?: string };
+      pkInvite?: {
+        inviteType: 'player' | 'audience';
+        pkId: string;
+        roomId: string;
+        roomType?: 'live' | 'party' | 'pk';
+        pkMode?: 'single' | 'team_3' | 'team_4';
+        maxParticipants?: number;
+        hostName: string;
+        title: string;
+        thumbnail?: string;
+      };
     } = {}
   ) {
     if (!message || !message.trim()) throw new AppError('Message is required', 400);
+    if (extras.kind === 'room_invite' && (!extras.roomInvite?.roomId || !['live', 'party', 'pk'].includes(extras.roomInvite.roomType))) {
+      throw new AppError('Room invitation details are required', 400);
+    }
+    if (
+      (extras.kind === 'pk_battle_invite' || extras.kind === 'pk_audience_invite') &&
+      (!extras.pkInvite?.roomId || !extras.pkInvite?.inviteType)
+    ) {
+      throw new AppError('PK invitation details are required', 400);
+    }
     const text = message.trim().slice(0, 2000);
 
     const [chat, senderDoc] = await Promise.all([
@@ -621,16 +645,29 @@ export const chatService = {
       voiceUrl: extras.voiceUrl,
       voiceDuration: extras.voiceDuration,
       imageUrl: extras.imageUrl,
+      roomInvite: extras.roomInvite,
+      pkInvite: extras.pkInvite,
       read: false,
       delivered,
       deliveredAt,
       status,
     });
 
-    chat.lastMessage = extras.kind === 'gift' ? `Sent ${extras.giftCount || ''} ${extras.giftName || 'a gift'}` : extras.kind === 'voice' ? 'Voice message' : text;
+    chat.lastMessage =
+      extras.kind === 'gift'
+        ? `Sent ${extras.giftCount || ''} ${extras.giftName || 'a gift'}`
+        : extras.kind === 'voice'
+        ? 'Voice message'
+        : extras.kind === 'pk_battle_invite'
+        ? `PK Battle Challenge: ${extras.pkInvite?.title || 'Join PK'}`
+        : extras.kind === 'pk_audience_invite'
+        ? `Watch PK Live: ${extras.pkInvite?.title || 'Live PK'}`
+        : extras.kind === 'room_invite'
+        ? `Invited you to ${extras.roomInvite?.title || 'a room'}`
+        : text;
     chat.lastMessageAt = now;
     chat.lastMessageBy = senderId as any;
-    chat.save().catch(() => {});
+    await chat.save().catch(() => {});
 
     // Real-time delivery to other participants (1:1 or group)
     const otherParticipants = (chat.participants as any[])
@@ -703,12 +740,57 @@ export const chatService = {
   // ── §4.10 Chat Extras ──────────────────────────────────────────────────────
 
   /** Official inbox channel list */
-  getOfficialChats() {
-    return Promise.resolve([
-      { key: 'system',              label: 'Official Notification',    icon: 'system'   },
-      { key: 'wallet_transactions', label: 'Deposit & Withdraw',       icon: 'wallet'   },
-      { key: 'security_alerts',     label: 'Login & Security Alerts',  icon: 'security' },
-    ]);
+  async getOfficialChats(userId?: string) {
+    const channels = [
+      {
+        key: 'system',
+        title: 'Official Notice',
+        label: 'Official Notice',
+        icon: 'system',
+        subtitle: 'Platform announcements, event notices & policy updates.',
+      },
+      {
+        key: 'wallet_transactions',
+        title: 'Deposit & Withdraw',
+        label: 'Deposit & Withdraw',
+        icon: 'wallet',
+        subtitle: 'Deposit, withdrawal & point-to-coin exchange receipts.',
+      },
+      {
+        key: 'security_alerts',
+        title: 'Security & Account',
+        label: 'Security & Account',
+        icon: 'security',
+        subtitle: 'Login alerts with date, time, device info & location.',
+      },
+    ];
+
+    if (!userId) {
+      return channels.map((c) => ({ ...c, unread: 0, time: new Date().toISOString() }));
+    }
+
+    const { Notification } = await import('../models');
+    const typeMap: Record<string, string[]> = {
+      system: ['system', 'official', 'announcement'],
+      wallet_transactions: ['recharge', 'withdrawal', 'wallet_transactions'],
+      security_alerts: ['security_alerts', 'login'],
+    };
+
+    return Promise.all(
+      channels.map(async (c) => {
+        const types = typeMap[c.key] || [c.key];
+        const [unread, latest] = await Promise.all([
+          (Notification as any).countDocuments({ userId, type: { $in: types }, read: false }),
+          (Notification as any).findOne({ userId, type: { $in: types } }).sort({ createdAt: -1 }).lean(),
+        ]);
+        return {
+          ...c,
+          unread,
+          subtitle: latest?.title ? `${latest.title}${latest.message ? ` — ${latest.message.split('\n')[0]}` : ''}` : c.subtitle,
+          time: latest?.createdAt ? new Date(latest.createdAt).toISOString() : new Date().toISOString(),
+        };
+      })
+    );
   },
 
   /** Messages for an official channel (uses Notification model, filtered by type) */
@@ -719,7 +801,7 @@ export const chatService = {
         ? { $in: ['recharge', 'withdrawal', 'wallet_transactions'] }
         : key === 'security_alerts'
           ? { $in: ['security_alerts', 'login'] }
-          : key;
+          : { $in: ['system', 'official', 'announcement'] };
     const filter = { userId, type: typeFilter };
     const total = await (Notification as any).countDocuments(filter);
     const messages = await (Notification as any).find(filter)
@@ -738,7 +820,7 @@ export const chatService = {
         ? { $in: ['recharge', 'withdrawal', 'wallet_transactions'] }
         : key === 'security_alerts'
           ? { $in: ['security_alerts', 'login'] }
-          : key;
+          : { $in: ['system', 'official', 'announcement'] };
     await (Notification as any).updateMany({ userId, type: typeFilter, read: false }, { $set: { read: true } });
     return { success: true };
   },

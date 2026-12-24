@@ -144,6 +144,8 @@ export const giftService = {
         senderId,
         giftId: gift._id.toString(),
         totalCost,
+        unitPrice: gift.priceDiamonds,
+        quantity,
       });
     }
 
@@ -158,6 +160,7 @@ export const giftService = {
     if (!updatedSender) {
       throw new AppError('Insufficient diamonds to send gift', 400);
     }
+    const oldSenderLevel = sender.level || Math.max(sender.wealthLevel || 1, sender.liveLevel || 1, 1);
     const senderNewWealthLevel = calculateWealthLevel(updatedSender.wealthExp || 0).level;
     const senderNewLevel = Math.max(senderNewWealthLevel, updatedSender.liveLevel || 1, 1);
     if (senderNewWealthLevel !== updatedSender.wealthLevel || senderNewLevel !== updatedSender.level) {
@@ -165,6 +168,12 @@ export const giftService = {
         { _id: senderId },
         { $set: { wealthLevel: senderNewWealthLevel, level: senderNewLevel } }
       );
+      if (senderNewLevel > oldSenderLevel) {
+        const lvlRoomType = options.roomType === 'live' || options.roomType === 'party' || options.roomType === 'pk'
+          ? options.roomType
+          : sourceType === 'live' || sourceType === 'party' ? sourceType : undefined;
+        roomFeedService.announceLevelUp(sender.nickname, senderNewLevel, lvlRoomType, options.roomId).catch(() => {});
+      }
     }
     sender.coins = updatedSender.coins;
     sender.diamonds = updatedSender.diamonds;
@@ -254,6 +263,10 @@ export const giftService = {
           { $set: { liveLevel: receiverNewLiveLevel, level: receiverNewLevel } }
         );
         if (receiverNewLiveLevel > oldReceiverLiveLevel) {
+          const lvlRoomType = options.roomType === 'live' || options.roomType === 'party' || options.roomType === 'pk'
+            ? options.roomType
+            : sourceType === 'live' || sourceType === 'party' ? sourceType : undefined;
+          roomFeedService.announceLevelUp(receiver.nickname, receiverNewLevel, lvlRoomType, options.roomId).catch(() => {});
           try {
             getIO().emit('global_level_up', {
               id: `lvlup-host-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -273,11 +286,11 @@ export const giftService = {
       receiver.level = receiverNewLevel;
     }
 
-    // 1b. If gift is sent in a live stream, increment live stream earnings
+    // 1b. If gift is sent in a live stream, increment live stream earnings (70%) and giftCount
     if (sourceType === 'live') {
       LiveStream.findOneAndUpdate(
         { hostId: { $in: [receiverObjId, receiverId] }, status: 'live' },
-        { $inc: { earningsCoins: hostCoins } },
+        { $inc: { earningsCoins: hostCoins, giftCount: quantity } },
         { new: true, sort: { startedAt: -1 } }
       ).then(async (updated) => {
         if (!updated) {
@@ -286,10 +299,11 @@ export const giftService = {
           }).sort({ startedAt: -1 });
           if (recentStream && Date.now() - new Date(recentStream.startedAt).getTime() < 86400000) {
             recentStream.earningsCoins = (recentStream.earningsCoins || 0) + hostCoins;
+            recentStream.giftCount = (recentStream.giftCount || 0) + quantity;
             await recentStream.save();
           }
         }
-      }).catch((err) => console.warn('Failed to update live stream earningsCoins:', err));
+      }).catch((err) => console.warn('Failed to update live stream earningsCoins/giftCount:', err));
     }
 
     // 2. Agency's coin share flows directly into the Agent's account
@@ -484,12 +498,82 @@ export const giftService = {
       `Stream gift: ${quantity}x ${gift.name}`
     ).catch((err) => console.error('[Referral] Lifetime commission distribution error:', err));
 
-    // If party gift to a seated user, increment seat giftValue
+    // If party gift to a seated user, increment seat giftValue (70% host share) and broadcast
     if (roomType === 'party' && roomId && mongoose.Types.ObjectId.isValid(roomId)) {
-      Room.updateOne(
-        { _id: roomId, 'seats.userId': receiverObjId },
-        { $inc: { 'seats.$.giftValue': totalCost } }
-      ).catch(() => {});
+      try {
+        const updatedRoom = await Room.findOneAndUpdate(
+          { _id: roomId, 'seats.userId': receiverObjId },
+          { $inc: { 'seats.$.giftValue': hostCoins } },
+          { new: true }
+        )
+          .select('seats')
+          .lean();
+
+        const updatedSeat = updatedRoom?.seats?.find(
+          (s: any) => s.userId && s.userId.toString() === receiverObjId.toString()
+        );
+        if (updatedSeat) {
+          getIO().to(`room:${roomId}`).emit('party:seat_updated', {
+            roomId,
+            recipientId: String(receiverObjId),
+            seatIndex: updatedSeat.index,
+            giftIncrement: hostCoins,
+            seatGiftTotal: updatedSeat.giftValue ?? hostCoins,
+          });
+        }
+      } catch (err) {
+        console.warn('[GiftService] Failed to increment party seat giftValue:', err);
+      }
+
+      // Accumulate 70% gift valuation into active Party PK battle score
+      try {
+        const activePk = options.pkBattleId && mongoose.Types.ObjectId.isValid(options.pkBattleId)
+          ? await PkBattle.findById(options.pkBattleId)
+          : await PkBattle.findOne({
+              status: 'active',
+              $or: [
+                { partyRoomId: roomId },
+                { 'participants.roomId': String(roomId) },
+              ],
+            });
+
+        if (activePk && activePk.status === 'active') {
+          const recStr = receiverObjId.toString();
+          let targetSide: 'A' | 'B' = 'A';
+          const inTeamB = (activePk.teamB || []).some((t: any) => t.toString() === recStr);
+          const partMatch = (activePk.participants || []).find(
+            (p: any) => p.userId && p.userId.toString() === recStr
+          );
+          if (inTeamB || partMatch?.side === 'B') {
+            targetSide = 'B';
+          } else {
+            const sideBPart = (activePk.participants || []).find((p: any) => p.side === 'B' && p.roomId);
+            if (sideBPart?.roomId && mongoose.Types.ObjectId.isValid(sideBPart.roomId)) {
+              const roomBDoc: any = await Room.findById(sideBPart.roomId).select('ownerId seats.userId').lean();
+              if (
+                roomBDoc &&
+                (roomBDoc.ownerId?.toString() === recStr ||
+                  (roomBDoc.seats || []).some((s: any) => s.userId && s.userId.toString() === recStr))
+              ) {
+                targetSide = 'B';
+              }
+            }
+          }
+
+          const { pkService } = await import('./pk.service');
+          await pkService.addLivePkScore({
+            battleId: activePk._id.toString(),
+            targetSide,
+            amount: hostCoins,
+            senderName: sender.nickname,
+            senderAvatar: sender.avatar,
+            giftName: gift.name,
+            giftIcon: gift.icon,
+          });
+        }
+      } catch (pkErr) {
+        console.warn('[GiftService] Failed to add Party PK score:', pkErr);
+      }
     }
 
     // Push real-time balance updates & room gift pop-ups
@@ -513,6 +597,7 @@ export const giftService = {
         const nowTs = Date.now();
         const popupPayload = {
           id: `gp_${sendTx?._id || crypto.randomUUID()}`,
+          clientGiftId: options.idempotencyKey,
           roomType,
           roomId,
           sender: {
@@ -569,7 +654,7 @@ export const giftService = {
             avatar: sender.avatar,
             level: sender.level,
           },
-          diamonds: totalCost,
+          diamonds: hostCoins,
         });
 
         if (gift.isLucky && luckyEval && luckyEval.totalPayout > 0) {
@@ -603,7 +688,12 @@ export const giftService = {
             userId: String(sender._id),
             nickname: sender.nickname,
             avatar: sender.avatar,
+            level: calculateLiveLevel(sender.liveExp || 0).level,
             amount: luckyEval.totalPayout,
+            giftName: gift.name,
+            giftIcon: gift.icon,
+            count: quantity,
+            recipientName: receiver.nickname,
             message: `${sender.nickname} sent ${receiver.nickname} ${gift.name}, won ${luckyEval.totalPayout} coins!`,
           });
 
@@ -629,10 +719,21 @@ export const giftService = {
             userId: String(sender._id),
             nickname: sender.nickname,
             avatar: sender.avatar,
+            level: calculateLiveLevel(sender.liveExp || 0).level,
             amount: totalCost,
+            giftName: gift.name,
+            giftIcon: gift.icon,
+            count: quantity,
+            recipientName: receiver.nickname,
             message: `${sender.nickname} sent ${quantity}x ${gift.name} to ${receiver.nickname}`,
           });
         }
+      }
+
+      // Mega Gift Milestone (> 100,000 Diamonds) global announcement
+      if (totalCost > 100_000) {
+        const megaRoomType = roomType === 'live' || roomType === 'party' || roomType === 'pk' ? roomType : undefined;
+        roomFeedService.announceMegaGift(sender.nickname, totalCost, receiver.nickname, megaRoomType, roomId).catch(() => {});
       }
 
       // Receiver (Host) balance update

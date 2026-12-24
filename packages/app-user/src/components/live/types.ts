@@ -10,8 +10,9 @@ export interface RoomMessage {
   gift?: Gift;
   count?: number;
   isGift?: boolean;
-  kind?: 'chat' | 'join';
+  kind?: 'chat' | 'join' | 'system';
   level?: number;
+  mentions?: string[];
   /** True for diamond-paid highlighted (SMS) messages. */
   isHighlight?: boolean;
 }
@@ -57,7 +58,7 @@ export interface LiveRoomProps {
   onToggleMic: () => void;
   onSwitchCamera: () => void;
   onFollowToggle: () => void;
-  onChatSend: (message: string) => void;
+  onChatSend: (message: string, mentions?: string[]) => void;
   onOpenGift: () => void;
   onOpenGiftWithPreselect?: (tabSlug?: string, preselectGiftId?: string) => void;
   socket?: any;

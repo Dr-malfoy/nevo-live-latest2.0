@@ -91,6 +91,7 @@ export const Withdraw = () => {
 
   // Asset Password Flow State
   const [assetPasswordState, setAssetPasswordState] = useState<{ isSet: boolean; lockedUntil?: string | null; failCount?: number } | null>(null);
+  const [isCurrentDeviceTrusted, setIsCurrentDeviceTrusted] = useState<boolean | null>(null);
   const [showSetPinModal, setShowSetPinModal] = useState(false);
   const [showEnterPinModal, setShowEnterPinModal] = useState(false);
   const [newPin, setNewPin] = useState('');
@@ -110,6 +111,15 @@ export const Withdraw = () => {
     } catch {}
   };
 
+  const loadDeviceTrustState = async () => {
+    try {
+      const { data } = await securityApi.getDevices();
+      if (data?.success && data?.data) {
+        setIsCurrentDeviceTrusted(Boolean(data.data.isCurrentDeviceTrusted));
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     paymentApi.getMethods().then(({ data }: any) => {
       if (data?.success) setRates(data.data);
@@ -121,6 +131,7 @@ export const Withdraw = () => {
     }
     loadRequests();
     loadAssetPasswordState();
+    loadDeviceTrustState();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, linked]);
 
@@ -147,6 +158,10 @@ export const Withdraw = () => {
   };
 
   const handleInitiateWithdrawal = () => {
+    if (isCurrentDeviceTrusted === false) {
+      setError('Withdrawal is blocked on untrusted devices. Please approve this device from your original trusted phone first.');
+      return;
+    }
     if (!amount || parsedAmount <= 0) {
       setError('Please enter a valid withdrawal amount');
       return;
@@ -352,6 +367,24 @@ export const Withdraw = () => {
 
       {/* ── Linked Agent Card ───────────────────────────────────────── */}
       <div className="max-w-lg mx-auto p-4 space-y-5">
+        {isCurrentDeviceTrusted === false && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 shadow-sm flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="text-xs font-extrabold text-amber-900">Untrusted Device — Withdrawals Locked</p>
+              <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
+                This device is not trusted yet. Please log in from your original trusted phone and approve this device in Settings → Trusted Devices to unlock withdrawals.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/settings')}
+                className="mt-2 text-[11px] font-bold text-amber-900 underline hover:text-amber-700"
+              >
+                View Trusted Devices in Settings
+              </button>
+            </div>
+          </div>
+        )}
         {myAgency && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -569,7 +602,7 @@ export const Withdraw = () => {
             <button
               type="button"
               onClick={handleInitiateWithdrawal}
-              disabled={submitting || !amount || parsedAmount <= 0 || !accountNumber}
+              disabled={submitting || !amount || parsedAmount <= 0 || !accountNumber || isCurrentDeviceTrusted === false}
               className="w-full py-4 bg-gradient-to-r from-slate-900 via-slate-800 to-black hover:bg-black text-white rounded-2xl font-black text-sm tracking-wide shadow-lg shadow-slate-900/10 disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.99] flex items-center justify-center gap-2"
             >
               {submitting ? (

@@ -1,7 +1,11 @@
+import type { Request } from 'express';
+import fs from 'fs';
+import path from 'path';
 import { VerificationRequest, User, Notification } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
 import { auditService } from './audit.service';
+import { faceVerificationService } from './faceVerification.service';
 import { getIO } from '../socket';
 
 export const VERIFICATION_REQUIRED_CODE = 'VERIFICATION_REQUIRED';
@@ -85,7 +89,7 @@ export const isVerified = (user: any): boolean => {
 export const isFaceVerified = (user: any): boolean => {
   if (!user) return false;
   if (user.role === 'admin') return true;
-  return !!user.verification?.faceVerified || !!user.verification?.verified;
+  return !!user.isFaceVerified || !!user.verification?.faceVerified || !!user.verification?.verified;
 };
 
 /** Is this user NID verified for Coin Trading, Buying/Selling Diamonds? */
@@ -125,16 +129,69 @@ export const assertVerified = (user: any) => {
 };
 
 export const verificationService = {
-  /** User completes Live Face Verification — automatically verifies live profile! */
-  async verifyFace(userId: string, body: { selfieUrl?: string; base64Image?: string }) {
+  /** User completes Live Face Verification — validates AI embedding + 1:N duplicate check & verifies profile. */
+  async verifyFace(
+    userId: string,
+    body: {
+      selfieUrl?: string;
+      base64Image?: string;
+      fileBuffer?: Buffer;
+      originalname?: string;
+      mimetype?: string;
+    },
+    req?: Request
+  ) {
     const user = await User.findById(userId);
     if (!user) throw new AppError('User not found', 404);
 
     const now = new Date();
-    const photoUrl = body.selfieUrl || body.base64Image;
-    if (!photoUrl || !photoUrl.trim() || photoUrl.length < 10) {
-      throw new AppError('A live captured face photo is required for face verification. Please position your face in the camera frame.', 400);
+    let imageBuffer: Buffer | undefined = body.fileBuffer;
+    let mimetype = body.mimetype || 'image/jpeg';
+    const originalname = body.originalname || `live-face-${user.uid}.jpg`;
+
+    if (!imageBuffer && body.base64Image && body.base64Image.trim()) {
+      const match = body.base64Image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (match) {
+        mimetype = match[1];
+        imageBuffer = Buffer.from(match[2], 'base64');
+      } else {
+        imageBuffer = Buffer.from(body.base64Image, 'base64');
+      }
     }
+
+    if (!imageBuffer && body.selfieUrl && body.selfieUrl.startsWith('data:image')) {
+      const match = body.selfieUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (match) {
+        mimetype = match[1];
+        imageBuffer = Buffer.from(match[2], 'base64');
+      }
+    }
+
+    if (!imageBuffer && body.selfieUrl && body.selfieUrl.startsWith('/uploads/')) {
+      const localPath = path.resolve(__dirname, '../..', body.selfieUrl.replace(/^\/+/, ''));
+      if (fs.existsSync(localPath)) {
+        imageBuffer = fs.readFileSync(localPath);
+      }
+    }
+
+    if (!imageBuffer || imageBuffer.length < 100) {
+      throw new AppError(
+        'A live captured selfie image is required for face verification. Please complete the live face scan.',
+        400
+      );
+    }
+
+    const aiResult = await faceVerificationService.verifyLiveSelfie({
+      imageBuffer,
+      originalname,
+      mimetype,
+      excludeUserId: userId,
+      identifierHint: user.phone || user.email || user.uid,
+      req,
+      source: 'profile_verification',
+    });
+
+    const photoUrl = aiResult.facePhotoUrl || body.selfieUrl || '';
 
     // Automatically mark user as face verified!
     let existing = await VerificationRequest.findOne({ userId, verificationType: 'face' })
@@ -196,11 +253,13 @@ export const verificationService = {
       }
     }
 
-    // Direct User update
+    // Direct User update including 512D faceEmbedding and isFaceVerified
     await User.updateOne(
       { _id: userId },
       {
         $set: {
+          faceEmbedding: aiResult.faceEmbedding,
+          isFaceVerified: true,
           'verification.faceVerified': true,
           'verification.faceVerifiedAt': now,
           'verification.facePhotoUrl': photoUrl,
@@ -210,6 +269,8 @@ export const verificationService = {
         },
       }
     );
+
+    faceVerificationService.upsertCache(userId, user.uid, aiResult.faceEmbedding);
 
     await auditService.logAudit(userId, 'verification_face_auto_approve', 'VerificationRequest', request?._id?.toString() || '');
 

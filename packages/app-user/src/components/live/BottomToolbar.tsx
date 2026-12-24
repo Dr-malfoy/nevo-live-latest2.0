@@ -11,7 +11,7 @@ import {
   PiChatCircleDotsFill as ChatIcon,
 } from 'react-icons/pi';
 import { MouthIcon, MouthOffIcon } from './MouthIcons';
-import { MessageInput } from './MessageInput';
+import { MessageInput, type MentionUser } from './MessageInput';
 
 interface BottomToolbarProps {
   isHost: boolean;
@@ -36,7 +36,11 @@ interface BottomToolbarProps {
   onToggleFilters: () => void;
   onLeave: () => void;
   onEnd: () => void;
-  onChatSend: (message: string) => void;
+  onChatSend: (message: string, mentions?: string[]) => void;
+  mentionUsers?: MentionUser[];
+  socket?: any;
+  roomType?: 'live' | 'party' | 'pk';
+  roomId?: string;
   onOpenMenu?: () => void;
   onOpenPK?: () => void;
   onOpenGames?: () => void;
@@ -149,6 +153,10 @@ export const BottomToolbar = ({
   onLeave,
   onEnd,
   onChatSend,
+  mentionUsers,
+  socket,
+  roomType = 'live',
+  roomId,
   onOpenMenu,
   onOpenPK,
   onOpenGames,
@@ -174,6 +182,10 @@ export const BottomToolbar = ({
               onSend={onChatSend}
               autoFocus
               onClose={() => setChatOpen(false)}
+              mentionUsers={mentionUsers}
+              socket={socket}
+              roomType={roomType}
+              roomId={roomId}
             />
           </div>
         </>

@@ -1,6 +1,7 @@
 import { RouletteRound, RouletteBet, User, Transaction, IRouletteRoundDocument } from '../models';
 import { getIO } from '../socket';
 import { AppError } from '../middleware/errorHandler';
+import { hostGameRewardService } from './hostGameReward.service';
 import {
   BET_PAYOUTS,
   BET_LABELS,
@@ -161,12 +162,11 @@ async function settleRound() {
           .then(([cfg, { roomFeedService }]) => {
             const threshold = cfg.globalFeed?.gameWinThreshold ?? 1000;
             if (payout >= threshold) {
-              roomFeedService.emitGlobalFeedEvent({
+              roomFeedService.announceLargeGameWin({
                 source: 'roulette',
-                highlightName: updated?.nickname || 'Player',
+                username: updated?.nickname || 'Player',
                 amount: payout,
-                message: `${updated?.nickname || 'Player'} won ${payout.toLocaleString()} in Roulette`,
-                ctaLabel: 'Go and see >>',
+                gameName: 'Roulette',
                 ctaTarget: '/game/roulette',
               });
             }
@@ -193,6 +193,17 @@ async function settleRound() {
     { _id: roundId },
     { $set: { status: 'ended', winningNumber: winningNumber, endedAt: new Date() } }
   );
+
+  const uniquePlayers = Array.from(new Set(liveBets.map((b) => b.userId)));
+  for (const playerId of uniquePlayers) {
+    hostGameRewardService
+      .rewardHostForCompletedRound({
+        playerId,
+        gameKey: 'roulette',
+        roundId,
+      })
+      .catch((err) => console.error('[Roulette] host reward error:', err));
+  }
 
   broadcast('roulette:result', {
     roundNumber: currentRound.roundNumber,

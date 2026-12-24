@@ -18,6 +18,8 @@ export interface LiveOpponentHost {
   userId?: string;
   hostId: string;
   streamId: string;
+  partyRoomId?: string;
+  roomType?: 'live' | 'party';
   nickname: string;
   avatar: string;
   level: number;
@@ -28,14 +30,37 @@ export interface LiveOpponentHost {
   viewerCount?: number;
 }
 
+export type PkModeType = 'single' | 'team_3' | 'team_4';
+
+export interface PkParticipantInfo {
+  userId: string;
+  streamId?: string;
+  roomId?: string;
+  roomType?: 'live' | 'party';
+  side: 'A' | 'B';
+  slotIndex: number;
+  nickname: string;
+  avatar?: string;
+  level?: number;
+  agoraChannel?: string;
+  agoraToken?: string;
+  score?: number;
+  type?: 'video' | 'voice';
+}
+
 export interface LivePkBattleState {
   battleId: string;
+  pkMode?: PkModeType;
+  maxParticipants?: number;
+  roomType?: 'live' | 'party';
+  partyRoomId?: string;
   streamIdA: string;
   streamIdB: string;
   durationSeconds: number;
   endsAt: string | Date;
   scoreA: number;
   scoreB: number;
+  participants?: PkParticipantInfo[];
   hostA: {
     _id: string;
     nickname: string;
@@ -63,13 +88,14 @@ export const pkApi = {
   },
 
   getLiveOpponents: async (
-    streamId?: string
+    streamId?: string,
+    roomType?: 'live' | 'party'
   ): Promise<{
     friends: LiveOpponentHost[];
     random: LiveOpponentHost[];
     totalAvailable: number;
   }> => {
-    const res = await client.get('/pk/live-opponents', { params: { streamId } });
+    const res = await client.get('/pk/live-opponents', { params: { streamId, roomType } });
     return res.data?.data ?? res.data ?? { friends: [], random: [], totalAvailable: 0 };
   },
 
@@ -100,14 +126,42 @@ export const pkApi = {
     toStreamId?: string;
     durationMinutes?: number;
     durationSeconds?: number;
+    pkMode?: PkModeType;
+    maxParticipants?: number;
+    roomType?: 'live' | 'party';
+    partyRoomId?: string;
+    battleId?: string;
   }) => {
     const payload = {
       inviterStreamId: data.inviterStreamId || data.fromStreamId,
       targetHostId: data.targetHostId || data.toHostId,
       targetStreamId: data.targetStreamId || data.toStreamId,
       durationMinutes: data.durationMinutes || (data.durationSeconds ? Math.round(data.durationSeconds / 60) : 3),
+      pkMode: data.pkMode || 'single',
+      maxParticipants: data.maxParticipants,
+      roomType: data.roomType || 'live',
+      partyRoomId: data.partyRoomId,
+      battleId: data.battleId,
     };
     const res = await client.post('/pk/live-invite', payload);
+    return res.data?.data ?? res.data;
+  },
+
+  sendPlayerPkInvite: async (data: {
+    targetUserId: string;
+    roomId: string;
+    roomType?: 'live' | 'party';
+    pkMode?: PkModeType;
+    maxParticipants?: number;
+    durationMinutes?: number;
+    battleId?: string;
+  }) => {
+    const res = await client.post('/pk/send-player-invite', data);
+    return res.data?.data ?? res.data;
+  },
+
+  joinPlayerPk: async (battleId: string, streamId?: string) => {
+    const res = await client.post(`/pk/${battleId}/join-player`, { streamId });
     return res.data?.data ?? res.data;
   },
 

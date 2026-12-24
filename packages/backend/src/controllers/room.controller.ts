@@ -189,6 +189,7 @@ export const roomController = {
         mode: parsedMode,
         seats,
         seatCount: parsedSeatCount,
+        kickedFromBoard: [],
         isPrivate: roomIsPrivate,
         password: roomPassword,
         status: 'active',
@@ -284,15 +285,32 @@ export const roomController = {
         return;
       }
 
+      const totalGifts = Number((room as any).totalGifts || 0);
+      const giftEarnings70 = Math.floor(totalGifts * 0.7);
+      const viewerCount = Math.max(0, Number(room.viewerCount || 0));
+      const createdAtMs = (room as any).createdAt ? new Date((room as any).createdAt).getTime() : Date.now();
+      const durationSeconds = Math.max(0, Math.floor((Date.now() - createdAtMs) / 1000));
+      const summaryStats = {
+        totalGifts,
+        giftEarnings70,
+        viewerCount,
+        durationSeconds,
+        roomTitle: (room as any).title || room.name || 'Party Room',
+      };
+
       await Room.deleteOne({ _id: room._id });
 
       const io = req.app.get('io');
       if (io) {
-        io.to(`room:${room._id}`).emit('room:closed', { roomId: String(room._id), message: 'Host closed the party room permanently' });
+        io.to(`room:${room._id}`).emit('room:closed', {
+          roomId: String(room._id),
+          message: 'Host closed the party room permanently',
+          stats: summaryStats,
+        });
         io.emit('room:deleted', { roomId: String(room._id) });
       }
 
-      sendSuccess(res, null, 'Party room permanently closed');
+      sendSuccess(res, { stats: summaryStats }, 'Party room permanently closed');
     } catch (error) {
       next(error);
     }
@@ -376,6 +394,9 @@ export const roomController = {
 
       const data = room.toObject() as any;
       delete data.password;
+      data.kickedFromBoard = Array.isArray(data.kickedFromBoard)
+        ? data.kickedFromBoard.map((k: any) => k.toString())
+        : [];
       if (Array.isArray(data.seats)) {
         data.seats = data.seats.map((s: any) => {
           if (s.userId) {
@@ -461,6 +482,11 @@ export const roomController = {
       const userId = req.user!.userId;
       const isHost = room.ownerId.toString() === userId;
 
+      if (!isHost && room.kickedFromBoard?.some((k) => k.toString() === userId)) {
+        sendError(res, 'You were removed from the board. Only the Host can invite you back.', 403);
+        return;
+      }
+
       if (room.isPrivate && room.password && !isHost) {
         const providedPassword = (req.body.password as string) || (req.headers['x-room-password'] as string);
         if (!providedPassword || providedPassword.trim() !== room.password.trim()) {
@@ -490,6 +516,13 @@ export const roomController = {
       // Do NOT auto-seat viewers when joining/viewing a room.
       // Only seat if a specific valid seatIndex was explicitly requested.
       const requestedSeatIndex = typeof req.body.seatIndex === 'number' ? req.body.seatIndex : null;
+      if (requestedSeatIndex !== null) {
+        const isKicked = room.kickedFromBoard?.some((k) => k.toString() === userId);
+        if (isKicked) {
+          sendError(res, 'You were removed from the board. Only the Host can invite you back.', 403);
+          return;
+        }
+      }
       let seat = requestedSeatIndex !== null ? room.seats.find((s) => s.index === requestedSeatIndex) : undefined;
 
       if (seat && !seat.userId && !seat.isLocked) {
@@ -524,6 +557,11 @@ export const roomController = {
       const userId = req.user!.userId;
       const isHost = room.ownerId.toString() === userId;
 
+      if (!isHost && room.kickedFromBoard?.some((k) => k.toString() === userId)) {
+        sendError(res, 'You were removed from the board. Only the Host can invite you back.', 403);
+        return;
+      }
+
       if (isHost) {
         // Host navigating away does NOT destroy the party room.
         // Explicit room closure is done via closeRoom (DELETE /rooms/:id).
@@ -537,6 +575,7 @@ export const roomController = {
 
       if (seat) {
         seat.userId = undefined;
+        (seat as any).giftValue = 0;
         (seat as any).videoEnabled = false;
         (seat as any).agoraUid = null;
         await room.save();
@@ -561,8 +600,10 @@ export const roomController = {
         return;
       }
 
-      if (room.ownerId.toString() !== req.user!.userId) {
-        sendError(res, 'Only the host can kick members', 403);
+      const isHost = room.ownerId.toString() === req.user!.userId;
+      const isAdmin = room.admins?.some((a) => a.toString() === req.user!.userId);
+      if (!isHost && !isAdmin) {
+        sendError(res, 'Only host or room admins can kick members', 403);
         return;
       }
 
@@ -575,10 +616,20 @@ export const roomController = {
       }
 
       const kickedUserId = seat.userId.toString();
+      if (kickedUserId === room.ownerId.toString()) {
+        sendError(res, 'Cannot kick the room host', 400);
+        return;
+      }
+
       seat.userId = undefined;
       (seat as any).isMuted = false;
+      (seat as any).giftValue = 0;
       (seat as any).videoEnabled = false;
       (seat as any).agoraUid = null;
+      if (!room.kickedFromBoard) room.kickedFromBoard = [];
+      if (!room.kickedFromBoard.some((k) => k.toString() === kickedUserId)) {
+        room.kickedFromBoard.push(kickedUserId as any);
+      }
       await room.save();
 
       const populated = await room.populate('seats.userId', 'uid nickname avatar');
@@ -613,6 +664,11 @@ export const roomController = {
       const userId = req.user!.userId;
       const isHost = room.ownerId.toString() === userId;
 
+      if (!isHost && room.kickedFromBoard?.some((k) => k.toString() === userId)) {
+        sendError(res, 'You were removed from the board. Only the Host can invite you back.', 403);
+        return;
+      }
+
       if (room.isPrivate && room.password && !isHost) {
         const providedPassword = (req.body.password as string) || (req.headers['x-room-password'] as string);
         if (!providedPassword || providedPassword.trim() !== room.password.trim()) {
@@ -638,11 +694,13 @@ export const roomController = {
       room.seats.forEach(s => {
         if (s.userId?.toString() === req.user!.userId) {
           s.userId = undefined;
+          (s as any).giftValue = 0;
           (s as any).videoEnabled = false;
           (s as any).agoraUid = null;
         }
       });
       seat.userId = req.user!.userId as any;
+      (seat as any).giftValue = 0;
       (seat as any).videoEnabled = false;
       (seat as any).agoraUid = userIdToAgoraUid(req.user!.userId);
       await room.save();
@@ -681,6 +739,7 @@ export const roomController = {
       const standingUserId = seat.userId?.toString();
       seat.userId = undefined;
       (seat as any).isMuted = false;
+      (seat as any).giftValue = 0;
       (seat as any).videoEnabled = false;
       (seat as any).agoraUid = null;
       await room.save();

@@ -1,6 +1,7 @@
 import { TeenPattiRound, TeenPattiBet, User, Transaction } from '../models';
 import { getIO } from '../socket';
 import { AppError } from '../middleware/errorHandler';
+import { hostGameRewardService } from './hostGameReward.service';
 import {
   createDeck,
   shuffleDeck,
@@ -551,12 +552,11 @@ async function executeShowdown(table: Table, humanSeat: Seat, betAmount: number)
             .then(([cfg, { roomFeedService }]) => {
               const threshold = cfg.globalFeed?.gameWinThreshold ?? 1000;
               if (winPayout >= threshold) {
-                roomFeedService.emitGlobalFeedEvent({
+                roomFeedService.announceLargeGameWin({
                   source: 'teenpatti',
-                  highlightName: updatedUser.nickname || 'Player',
+                  username: updatedUser.nickname || 'Player',
                   amount: winPayout,
-                  message: `${updatedUser.nickname || 'Player'} won ${winPayout.toLocaleString()} 💎 in Teen Patti`,
-                  ctaLabel: 'Go and see >>',
+                  gameName: 'Teen Patti',
                   ctaTarget: '/game/teenpatti',
                 });
               }
@@ -598,6 +598,14 @@ async function executeShowdown(table: Table, humanSeat: Seat, betAmount: number)
       { _id: table.roundId },
       { $set: { status: 'ended', winnerId: best.seat.userId, endedAt: new Date() } }
     ).catch(() => {});
+
+    hostGameRewardService
+      .rewardHostForCompletedRound({
+        playerId: humanSeat.userId,
+        gameKey: 'teenpatti',
+        roundId: table.roundId,
+      })
+      .catch((err) => console.error('[TeenPatti] host reward error:', err));
   }
 
   // Construct Result Payload for client

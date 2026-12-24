@@ -15,8 +15,6 @@ export interface UpdateProfileInput {
   nickname?: string;
   avatar?: string;
   cover?: string;
-  /** ISO 3166-1 alpha-2 (BD, IN…). Send '' to clear. */
-  country?: string;
   gender?: Gender;
   /** ISO date string. Send '' to clear. */
   birthday?: string;

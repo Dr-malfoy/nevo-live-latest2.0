@@ -14,9 +14,11 @@ import { agencyService } from './services/agency.service';
 import { startHostBonusWorker } from './services/hostBonus.service';
 import { ensureGiftEconomySeeded } from './services/giftMigration.service';
 import { roomFeedService } from './services/roomFeed.service';
+import { faceVerificationService } from './services/faceVerification.service';
 
 const start = async (): Promise<void> => {
   await connectDB();
+  faceVerificationService.ensureCacheLoaded().catch((e) => console.error('Face cache preload warning:', e));
   ensureGiftEconomySeeded().catch((e) => console.error('Gift economy seed warning:', e));
   await verifyCloudinary();
 

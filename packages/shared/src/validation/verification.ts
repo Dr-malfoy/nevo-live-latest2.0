@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const verifyFaceSchema = z.object({
   selfieUrl: z.string().optional(),
   base64Image: z.string().optional(),
+  faceVerificationToken: z.string().optional(),
 });
 
 export const submitNidSchema = z.object({

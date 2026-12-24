@@ -120,15 +120,15 @@ export const ChatListRow = ({
     let gradient = 'bg-gradient-to-tr from-blue-500 to-indigo-600';
     let IconComponent = SystemNoticeIcon;
 
-    if (chat.officialKey === 'arrival_notice') {
-      gradient = 'bg-gradient-to-tr from-purple-500 to-indigo-600';
+    if (chat.officialKey === 'wallet_transactions' || chat.officialKey === 'income_reminder') {
+      gradient = 'bg-gradient-to-tr from-emerald-500 to-green-600';
+      IconComponent = WalletIcon;
+    } else if (chat.officialKey === 'security_alerts') {
+      gradient = 'bg-gradient-to-tr from-amber-500 to-orange-600';
       IconComponent = ArrivalIcon;
     } else if (chat.officialKey === 'new_followers') {
       gradient = 'bg-gradient-to-tr from-teal-400 to-emerald-600';
       IconComponent = FollowersIcon;
-    } else if (chat.officialKey === 'income_reminder') {
-      gradient = 'bg-gradient-to-tr from-emerald-500 to-green-600';
-      IconComponent = WalletIcon;
     }
 
     return (

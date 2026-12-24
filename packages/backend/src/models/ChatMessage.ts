@@ -4,7 +4,26 @@ export interface IChatMessageDocument extends Document {
   chatId: Schema.Types.ObjectId;
   senderId: Schema.Types.ObjectId;
   message: string;
-  kind: 'text' | 'gift' | 'voice' | 'image' | 'call';
+  kind: 'text' | 'gift' | 'voice' | 'image' | 'call' | 'room_invite' | 'pk_battle_invite' | 'pk_audience_invite';
+  roomInvite?: {
+    roomType: 'live' | 'party' | 'pk';
+    roomId: string;
+    title: string;
+    coverImage?: string;
+    hostName: string;
+    joinUrl?: string;
+  };
+  pkInvite?: {
+    inviteType: 'player' | 'audience';
+    pkId: string;
+    roomId: string;
+    roomType?: 'live' | 'party' | 'pk';
+    pkMode?: 'single' | 'team_3' | 'team_4';
+    maxParticipants?: number;
+    hostName: string;
+    title: string;
+    thumbnail?: string;
+  };
   callType?: 'audio' | 'video';
   callDuration?: number;
   callStatus?: 'completed' | 'missed' | 'rejected' | 'cancelled';
@@ -33,7 +52,23 @@ const chatMessageSchema = new Schema<IChatMessageDocument>(
     chatId: { type: Schema.Types.ObjectId, ref: 'Chat', required: true, index: true },
     senderId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     message: { type: String, default: '', trim: true, maxlength: 2000 },
-    kind: { type: String, enum: ['text', 'gift', 'voice', 'image', 'call'], default: 'text' },
+    kind: {
+      type: String,
+      enum: ['text', 'gift', 'voice', 'image', 'call', 'room_invite', 'pk_battle_invite', 'pk_audience_invite'],
+      default: 'text',
+    },
+    roomInvite: { roomType: { type: String, enum: ['live', 'party', 'pk'] }, roomId: String, title: String, coverImage: String, hostName: String, joinUrl: String },
+    pkInvite: {
+      inviteType: { type: String, enum: ['player', 'audience'] },
+      pkId: String,
+      roomId: String,
+      roomType: { type: String, enum: ['live', 'party', 'pk'] },
+      pkMode: { type: String, enum: ['single', 'team_3', 'team_4'] },
+      maxParticipants: Number,
+      hostName: String,
+      title: String,
+      thumbnail: String,
+    },
     callType: { type: String, enum: ['audio', 'video'] },
     callDuration: { type: Number, default: 0 },
     callStatus: { type: String, enum: ['completed', 'missed', 'rejected', 'cancelled'] },

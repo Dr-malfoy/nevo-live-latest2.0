@@ -6,13 +6,35 @@ import { Schema, model, Document } from 'mongoose';
  * Score = gift value received during the battle window, settled server-side on
  * `endsAt` so a losing client can never decide the result.
  */
+export type PkMode = 'single' | 'team_3' | 'team_4';
+
+export interface IPkParticipant {
+  userId: Schema.Types.ObjectId;
+  streamId?: string;
+  roomId?: string;
+  roomType?: 'live' | 'party';
+  side: 'A' | 'B';
+  slotIndex: number;
+  nickname: string;
+  avatar?: string;
+  level?: number;
+  agoraChannel?: string;
+  score?: number;
+  type?: 'video' | 'voice';
+}
+
 export interface IPkBattleDocument extends Document {
   type: 'friend' | 'random' | 'team';
+  pkMode?: PkMode;
+  maxParticipants?: number;
+  roomType?: 'live' | 'party';
+  partyRoomId?: Schema.Types.ObjectId;
   roomId?: Schema.Types.ObjectId;
   streamIdA?: Schema.Types.ObjectId;
   streamIdB?: Schema.Types.ObjectId;
   teamA: Schema.Types.ObjectId[];
   teamB: Schema.Types.ObjectId[];
+  participants?: IPkParticipant[];
   scoreA: number;
   scoreB: number;
   durationSeconds?: number;
@@ -35,11 +57,31 @@ export interface IPkBattleDocument extends Document {
 const pkBattleSchema = new Schema<IPkBattleDocument>(
   {
     type: { type: String, enum: ['friend', 'random', 'team'], required: true },
+    pkMode: { type: String, enum: ['single', 'team_3', 'team_4'], default: 'single' },
+    maxParticipants: { type: Number, default: 2, min: 2, max: 4 },
+    roomType: { type: String, enum: ['live', 'party'], default: 'live' },
+    partyRoomId: { type: Schema.Types.ObjectId, ref: 'Room', index: true },
     roomId: { type: Schema.Types.ObjectId, ref: 'Room', index: true },
     streamIdA: { type: Schema.Types.ObjectId, ref: 'LiveStream', index: true },
     streamIdB: { type: Schema.Types.ObjectId, ref: 'LiveStream', index: true },
     teamA: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     teamB: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    participants: [
+      {
+        userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        streamId: String,
+        roomId: String,
+        roomType: { type: String, enum: ['live', 'party'], default: 'live' },
+        side: { type: String, enum: ['A', 'B'], default: 'A' },
+        slotIndex: { type: Number, default: 0 },
+        nickname: { type: String, default: 'Host' },
+        avatar: { type: String, default: '' },
+        level: { type: Number, default: 1 },
+        agoraChannel: String,
+        score: { type: Number, default: 0 },
+        type: { type: String, enum: ['video', 'voice'], default: 'video' },
+      },
+    ],
     scoreA: { type: Number, default: 0 },
     scoreB: { type: Number, default: 0 },
     durationSeconds: { type: Number, default: 180 },

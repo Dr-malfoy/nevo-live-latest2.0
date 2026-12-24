@@ -441,6 +441,15 @@ export const taskService = {
       // non-fatal
     }
 
+    // Global congrats announcement for task completion & points earned
+    if (reward.amount > 0 && reward.currency !== 'pk_flag') {
+      const taskUser = updatedUser || (await User.findById(userId).select('nickname').lean());
+      const username = taskUser?.nickname || 'User';
+      import('./roomFeed.service')
+        .then(({ roomFeedService }) => roomFeedService.announceTaskCompleted(username, reward.amount))
+        .catch(() => {});
+    }
+
     return {
       currency: reward.currency === 'coins' ? 'coin' : reward.currency,
       amount: reward.amount,

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   PiGiftFill as Gift,
   PiLockFill as Lock,
@@ -75,6 +75,7 @@ const SeatTile: React.FC<TileProps> = ({
     ? roomCover || occupant?.avatar || ''
     : occupant?.avatar || '';
   const photoSrc = rawPhoto ? getMediaUrl(rawPhoto) : '';
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <button
@@ -89,27 +90,42 @@ const SeatTile: React.FC<TileProps> = ({
           : `Seat ${seat.index}`
       }
     >
-      {/* ── Base Cover / Avatar / Empty State ──────────────────────────── */}
+      {/* ── Base Cover / Centered Circular Profile Picture Fallback ──────── */}
       {occupant ? (
         <>
-          {photoSrc ? (
-            <img
-              src={photoSrc}
-              alt={occupant.nickname || ''}
-              className="absolute inset-0 w-full h-full object-cover"
-              crossOrigin="anonymous"
-            />
-          ) : (
-            <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#2E1E59] via-[#1C1238] to-[#120B26] flex items-center justify-center">
-              <span
-                className={`font-black text-white/85 ${
-                  isMini ? 'text-sm' : isCompact ? 'text-lg' : 'text-2xl'
-                }`}
-              >
-                {initial(occupant.nickname)}
-              </span>
+          <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#231546] via-[#170f2e] to-[#0e081f] flex flex-col items-center justify-center overflow-hidden">
+            {photoSrc && (
+              <img
+                src={photoSrc}
+                alt=""
+                className="absolute inset-0 w-full h-full object-cover blur-xl opacity-35 scale-125"
+                crossOrigin="anonymous"
+              />
+            )}
+            <div
+              className={`relative z-[1] rounded-full overflow-hidden border-2 border-purple-300/60 shadow-lg bg-[#2A1C52] flex items-center justify-center ${
+                isMini ? 'w-8 h-8' : isCompact ? 'w-11 h-11' : 'w-14 h-14 sm:w-16 sm:h-16'
+              }`}
+            >
+              {photoSrc && !imgFailed ? (
+                <img
+                  src={photoSrc}
+                  alt={occupant.nickname || ''}
+                  className="w-full h-full object-cover"
+                  crossOrigin="anonymous"
+                  onError={() => setImgFailed(true)}
+                />
+              ) : (
+                <span
+                  className={`font-black text-white/90 ${
+                    isMini ? 'text-xs' : isCompact ? 'text-sm' : 'text-xl'
+                  }`}
+                >
+                  {initial(occupant.nickname)}
+                </span>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Local Live Camera Video Layer */}
           {isLocalVideoActive && currentUserId && (

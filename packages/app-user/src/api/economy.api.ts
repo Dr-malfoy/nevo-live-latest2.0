@@ -255,8 +255,38 @@ export interface AssetPasswordState {
   failCount?: number;
 }
 
+export interface TrustedDeviceItem {
+  deviceId: string;
+  deviceName: string;
+  isTrusted: boolean;
+  isPrimary: boolean;
+  ip?: string;
+  location?: string;
+  firstSeenAt: string;
+  lastLoginAt: string;
+  isCurrent: boolean;
+}
+
+export interface TrustedDevicesResponse {
+  currentDeviceId: string;
+  isCurrentDeviceTrusted: boolean;
+  devices: TrustedDeviceItem[];
+}
+
 export const securityApi = {
   getAssetPasswordState: () => client.get<ApiResponse<AssetPasswordState>>('/security/asset-password'),
+
+  getDevices: () => client.get<ApiResponse<TrustedDevicesResponse>>('/security/devices'),
+
+  trustDevice: (deviceId: string) =>
+    client.post<ApiResponse<TrustedDevicesResponse>>(
+      `/security/devices/${encodeURIComponent(deviceId)}/trust`
+    ),
+
+  removeDevice: (deviceId: string) =>
+    client.delete<ApiResponse<TrustedDevicesResponse>>(
+      `/security/devices/${encodeURIComponent(deviceId)}`
+    ),
 
   setAssetPassword: (password: string) =>
     client.post<ApiResponse>('/security/asset-password', { password }),

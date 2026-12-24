@@ -49,8 +49,12 @@ export const verificationApi = {
   getMyRequest: () =>
     client.get<ApiResponse<VerificationMyResponse>>('/verification/my'),
 
-  verifyFace: (data: VerifyFacePayload) =>
-    client.post<ApiResponse<VerificationResultResponse>>('/verification/face', data),
+  verifyFace: (data: VerifyFacePayload | FormData) =>
+    data instanceof FormData
+      ? client.post<ApiResponse<VerificationResultResponse>>('/verification/face', data, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+      : client.post<ApiResponse<VerificationResultResponse>>('/verification/face', data),
 
   submitNid: (data: SubmitNidPayload) =>
     client.post<ApiResponse<VerificationResultResponse>>('/verification/nid', data),

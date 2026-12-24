@@ -1,5 +1,6 @@
 import { User, Transaction } from '../models';
 import { AppError } from '../middleware/errorHandler';
+import { hostGameRewardService } from './hostGameReward.service';
 
 const GAME_CONFIG: Record<string, { name: string; minBet: number; maxBet: number; maxWin: number }> = {
   'fortune-royal': { name: 'Fortune Royal', minBet: 1, maxBet: 100000, maxWin: 5000000 },
@@ -80,6 +81,9 @@ export const gameWalletService = {
     }
 
     if (payout === 0) {
+      await hostGameRewardService
+        .rewardHostForCompletedRound({ playerId: userId, gameKey, roundId })
+        .catch((err) => console.error('[GameWallet] host reward error:', err));
       const user = await User.findById(userId).select('diamonds').lean();
       return { balance: Math.floor(user?.diamonds ?? 0), winAmount: 0, duplicate: false };
     }
@@ -104,6 +108,10 @@ export const gameWalletService = {
       description: `${cfg.name} win (round ${roundId})`,
       idempotencyKey: winKey,
     });
+
+    await hostGameRewardService
+      .rewardHostForCompletedRound({ playerId: userId, gameKey, roundId })
+      .catch((err) => console.error('[GameWallet] host reward error:', err));
 
     return { balance: Math.floor(updatedUser.diamonds ?? 0), winAmount: payout, duplicate: false };
   },

@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
-import { PkBattle, User, LiveStream } from '../models';
+import { PkBattle, User, LiveStream, Room, Chat } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { getIO } from '../socket';
 import { generateAgoraToken } from '../config/agora';
+import { chatService } from './chat.service';
 
 export const pkService = {
   /** Available PK type configs Ã¢â‚¬â€ aligned with PkTypeCard */
@@ -121,57 +122,109 @@ export const pkService = {
   },
 
   /**
-   * Find available live hosts for PK Battle.
-   * Separates into `friends` (followed hosts currently live/online) and `random` (other live/online hosts).
+   * Find available live hosts AND active party room hosts for PK Battle.
+   * Separates into `friends` (followed hosts currently live/in party) and `random` (other live/party hosts).
    */
-  async getLiveOpponents(userId: string) {
+  async getLiveOpponents(userId: string, preferredRoomType?: string) {
     const me = await User.findById(userId).select('following').lean();
     const followingIds = (me?.following || []).map((id: any) => id.toString());
-
-    // 1. Find all active live streams except self
-    const activeStreams = await LiveStream.find({
-      status: 'live',
-      hostId: { $ne: userId as any },
-    })
-      .populate('hostId', 'nickname avatar level uid gender isVip')
-      .sort({ viewerCount: -1 })
-      .limit(30)
-      .lean();
 
     const friends: any[] = [];
     const random: any[] = [];
     const addedHostIds = new Set<string>();
     addedHostIds.add(userId.toString());
 
-    for (const stream of activeStreams) {
-      if (!stream.hostId) continue;
-      const host: any = stream.hostId;
-      const hId = host._id.toString();
-      addedHostIds.add(hId);
+    const loadPartyOpponents = async () => {
+      const activeRooms = await Room.find({
+        status: 'active',
+        ownerId: { $ne: userId as any },
+      })
+        .populate('ownerId', 'nickname avatar level uid gender isVip')
+        .sort({ viewerCount: -1 })
+        .limit(30)
+        .lean();
 
-      const item = {
-        userId: hId,
-        hostId: hId,
-        streamId: stream._id ? stream._id.toString() : '',
-        nickname: host.nickname || 'Host',
-        avatar: host.avatar || '',
-        level: host.level || 1,
-        uid: host.uid || '',
-        streamTitle: stream.title || 'Live Stream',
-        title: stream.title || 'Live Stream',
-        cover: stream.cover || host.avatar || '',
-        viewerCount: stream.viewerCount || 0,
-        isLive: true,
-      };
+      for (const pRoom of activeRooms) {
+        if (!pRoom.ownerId) continue;
+        const host: any = pRoom.ownerId;
+        const hId = host._id.toString();
+        if (addedHostIds.has(hId)) continue;
+        addedHostIds.add(hId);
 
-      if (followingIds.includes(hId)) {
-        friends.push(item);
+        const item = {
+          userId: hId,
+          hostId: hId,
+          streamId: pRoom._id.toString(),
+          partyRoomId: pRoom._id.toString(),
+          roomType: 'party' as const,
+          nickname: host.nickname || 'Host',
+          avatar: host.avatar || '',
+          level: host.level || 1,
+          uid: host.uid || '',
+          streamTitle: pRoom.name || 'Party Room',
+          title: pRoom.name || 'Party Room',
+          cover: (pRoom as any).cover || host.avatar || '',
+          viewerCount: pRoom.viewerCount || 0,
+          isLive: true,
+        };
+
+        if (followingIds.includes(hId)) {
+          friends.push(item);
+        }
+        random.push(item);
       }
-      // In random pool, all active live hosts (except self) can be matched!
-      random.push(item);
+    };
+
+    const loadLiveOpponents = async () => {
+      const activeStreams = await LiveStream.find({
+        status: 'live',
+        hostId: { $ne: userId as any },
+      })
+        .populate('hostId', 'nickname avatar level uid gender isVip')
+        .sort({ viewerCount: -1 })
+        .limit(30)
+        .lean();
+
+      for (const stream of activeStreams) {
+        if (!stream.hostId) continue;
+        const host: any = stream.hostId;
+        const hId = host._id.toString();
+        if (addedHostIds.has(hId)) continue;
+        addedHostIds.add(hId);
+
+        const item = {
+          userId: hId,
+          hostId: hId,
+          streamId: stream._id ? stream._id.toString() : '',
+          roomType: 'live' as const,
+          nickname: host.nickname || 'Host',
+          avatar: host.avatar || '',
+          level: host.level || 1,
+          uid: host.uid || '',
+          streamTitle: stream.title || 'Live Stream',
+          title: stream.title || 'Live Stream',
+          cover: stream.cover || host.avatar || '',
+          viewerCount: stream.viewerCount || 0,
+          isLive: true,
+        };
+
+        if (followingIds.includes(hId)) {
+          friends.push(item);
+        }
+        random.push(item);
+      }
+    };
+
+    // Prioritize matching room type (party hosts match party hosts first, live hosts match live first)
+    if (preferredRoomType === 'party') {
+      await loadPartyOpponents();
+      await loadLiveOpponents();
+    } else {
+      await loadLiveOpponents();
+      await loadPartyOpponents();
     }
 
-    return { friends, random, totalAvailable: friends.length + random.length };
+    return { friends, random, totalAvailable: random.length };
   },
 
   /** Look up a host by their UID to invite for Custom PK */
@@ -213,17 +266,44 @@ export const pkService = {
     targetHostId,
     targetStreamId,
     durationMinutes = 3,
+    pkMode = 'single',
+    maxParticipants,
+    roomType = 'live',
+    partyRoomId,
+    battleId: existingBattleId,
   }: {
     inviterId: string;
     inviterStreamId: string;
     targetHostId: string;
     targetStreamId?: string;
     durationMinutes?: number;
+    pkMode?: 'single' | 'team_3' | 'team_4';
+    maxParticipants?: number;
+    roomType?: 'live' | 'party';
+    partyRoomId?: string;
+    battleId?: string;
   }) {
-    // 1. Ensure Inviter Stream ID is a valid ObjectId
+    const resolvedMode: 'single' | 'team_3' | 'team_4' =
+      pkMode === 'team_3' || pkMode === 'team_4' ? pkMode : 'single';
+    const resolvedMax =
+      maxParticipants === 3 || resolvedMode === 'team_3'
+        ? 3
+        : maxParticipants === 4 || resolvedMode === 'team_4'
+        ? 4
+        : 2;
+
+    // 1. Ensure Inviter Stream / Room ID
     let streamAId = inviterStreamId;
-    if (!streamAId || !mongoose.Types.ObjectId.isValid(streamAId)) {
-      let activeA: any = await LiveStream.findOne({ hostId: inviterId, status: 'live' }).select('_id').lean();
+    let channelA = '';
+    if (roomType === 'party' && (partyRoomId || inviterStreamId)) {
+      const pId = partyRoomId || inviterStreamId;
+      const partyDoc: any = mongoose.Types.ObjectId.isValid(pId)
+        ? await Room.findById(pId).select('_id agoraChannel name coverImage').lean()
+        : null;
+      channelA = partyDoc?.agoraChannel || `party_${pId}`;
+      streamAId = pId;
+    } else if (!streamAId || !mongoose.Types.ObjectId.isValid(streamAId)) {
+      let activeA: any = await LiveStream.findOne({ hostId: inviterId, status: 'live' }).select('_id agoraChannel').lean();
       if (!activeA) {
         activeA = await LiveStream.create({
           hostId: inviterId,
@@ -234,14 +314,35 @@ export const pkService = {
         });
       }
       streamAId = activeA._id.toString();
+      channelA = activeA.agoraChannel || `stream_${streamAId}`;
+    } else {
+      const docA: any = await LiveStream.findById(streamAId).select('agoraChannel').lean();
+      channelA = docA?.agoraChannel || `stream_${streamAId}`;
     }
 
-    // 2. Ensure Target Stream ID is a valid ObjectId
+    // 2. Ensure Target Stream / Party Room ID is resolved cleanly
     let streamBId = targetStreamId;
-    if (!streamBId || !mongoose.Types.ObjectId.isValid(streamBId)) {
+    let targetRoomType: 'live' | 'party' = 'live';
+    let targetPartyDoc: any = null;
+
+    if (roomType === 'party' || (streamBId && mongoose.Types.ObjectId.isValid(streamBId))) {
+      if (streamBId && mongoose.Types.ObjectId.isValid(streamBId)) {
+        targetPartyDoc = await Room.findById(streamBId).select('_id name cover mode viewerCount').lean();
+      }
+      if (!targetPartyDoc && targetHostId && mongoose.Types.ObjectId.isValid(targetHostId)) {
+        targetPartyDoc = await Room.findOne({ ownerId: targetHostId, status: 'active' })
+          .select('_id name cover mode viewerCount')
+          .lean();
+      }
+      if (targetPartyDoc) {
+        targetRoomType = 'party';
+        streamBId = targetPartyDoc._id.toString();
+      }
+    }
+
+    if (targetRoomType !== 'party' && (!streamBId || !mongoose.Types.ObjectId.isValid(streamBId))) {
       let activeB: any = await LiveStream.findOne({ hostId: targetHostId, status: 'live' }).select('_id').lean();
       if (!activeB) {
-        // Link or create live stream session for target host so they can battle
         const latest = await LiveStream.findOne({ hostId: targetHostId }).sort({ createdAt: -1 });
         if (latest) {
           latest.status = 'live';
@@ -265,22 +366,79 @@ export const pkService = {
     const endsAt = new Date(Date.now() + durationSeconds * 1000);
 
     const inviter = await User.findById(inviterId).select('nickname avatar level uid').lean();
+    const targetDoc = await User.findById(targetHostId).select('nickname avatar level uid').lean();
+    const docB: any =
+      targetRoomType !== 'party' && streamBId && mongoose.Types.ObjectId.isValid(streamBId)
+        ? await LiveStream.findById(streamBId).select('agoraChannel type').lean()
+        : null;
 
-    const sIdA = streamAId && mongoose.Types.ObjectId.isValid(streamAId) ? new mongoose.Types.ObjectId(streamAId) : undefined;
-    const sIdB = streamBId && mongoose.Types.ObjectId.isValid(streamBId) ? new mongoose.Types.ObjectId(streamBId) : undefined;
+    const channelB =
+      targetRoomType === 'party'
+        ? `room_${streamBId}`
+        : docB?.agoraChannel || (streamBId ? `stream_${streamBId}` : '');
 
-    const battle = await PkBattle.create({
-      type: 'friend',
-      streamIdA: sIdA,
-      streamIdB: sIdB,
-      teamA: [inviterId as any],
-      teamB: [targetHostId as any],
-      scoreA: 0,
-      scoreB: 0,
-      durationSeconds,
-      status: 'pending',
-      endsAt,
-    });
+    const sIdA = roomType !== 'party' && streamAId && mongoose.Types.ObjectId.isValid(streamAId)
+      ? new mongoose.Types.ObjectId(streamAId)
+      : undefined;
+    const sIdB = targetRoomType !== 'party' && streamBId && mongoose.Types.ObjectId.isValid(streamBId)
+      ? new mongoose.Types.ObjectId(streamBId)
+      : undefined;
+
+    let battle: any = null;
+    if (existingBattleId && mongoose.Types.ObjectId.isValid(existingBattleId)) {
+      battle = await PkBattle.findById(existingBattleId);
+    }
+
+    if (!battle || battle.status === 'ended') {
+      battle = await PkBattle.create({
+        type: resolvedMax > 2 ? 'team' : 'friend',
+        pkMode: resolvedMode,
+        maxParticipants: resolvedMax,
+        roomType,
+        partyRoomId: roomType === 'party' && mongoose.Types.ObjectId.isValid(streamAId)
+          ? new mongoose.Types.ObjectId(streamAId)
+          : undefined,
+        streamIdA: sIdA,
+        streamIdB: sIdB,
+        teamA: [inviterId as any],
+        teamB: [targetHostId as any],
+        participants: [
+          {
+            userId: inviterId as any,
+            streamId: streamAId,
+            roomId: streamAId,
+            roomType,
+            side: 'A',
+            slotIndex: 0,
+            nickname: inviter?.nickname || 'Host',
+            avatar: inviter?.avatar || '',
+            level: inviter?.level || 1,
+            agoraChannel: channelA,
+            score: 0,
+            type: 'video',
+          },
+          {
+            userId: targetHostId as any,
+            streamId: streamBId,
+            roomId: streamBId,
+            roomType: targetRoomType,
+            side: 'B',
+            slotIndex: 1,
+            nickname: targetDoc?.nickname || 'Opponent',
+            avatar: targetDoc?.avatar || '',
+            level: targetDoc?.level || 1,
+            agoraChannel: channelB,
+            score: 0,
+            type: targetRoomType === 'party' ? ((targetPartyDoc?.mode as 'video' | 'voice') || 'voice') : ((docB?.type as 'video' | 'voice') || 'video'),
+          },
+        ],
+        scoreA: 0,
+        scoreB: 0,
+        durationSeconds,
+        status: 'pending',
+        endsAt,
+      });
+    }
 
     const invitePayload = {
       battleId: battle._id,
@@ -289,15 +447,21 @@ export const pkService = {
       inviterAvatar: inviter?.avatar || '',
       inviterLevel: inviter?.level || 1,
       inviterStreamId: streamAId,
+      pkMode: resolvedMode,
+      maxParticipants: resolvedMax,
+      roomType,
       durationSeconds,
       durationMinutes,
     };
 
-    // Emit to target host's personal socket room and target live stream room
+    // Emit to target host's personal socket room, stream room, and party room
     const io = getIO();
     io.to(targetHostId.toString()).emit('pk:live:invite', invitePayload);
     io.to(`user:${targetHostId}`).emit('pk:live:invite', invitePayload);
-    if (streamBId) io.to(`stream:${streamBId}`).emit('pk:live:invite', invitePayload);
+    if (streamBId) {
+      io.to(`stream:${streamBId}`).emit('pk:live:invite', invitePayload);
+      io.to(`room:${streamBId}`).emit('pk:live:invite', invitePayload);
+    }
 
     // Auto-accept for test/automated seed hosts so random 1v1 matchmaking works seamlessly
     const targetUser = await User.findById(targetHostId).select('nickname role').lean();
@@ -396,10 +560,96 @@ export const pkService = {
     const channelB = streamBDoc?.agoraChannel || (streamB ? `stream_${streamB}` : `stream_${battle.teamB[0] || 'hostB'}_${Date.now()}`);
     const tokenB = channelB ? generateAgoraToken(channelB, 0, 'subscriber') : '';
 
+    const participantsWithTokens = (battle.participants && battle.participants.length > 0
+      ? battle.participants.map((p: any) => {
+          const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : channelA);
+          return {
+            userId: p.userId?.toString(),
+            streamId: p.streamId || '',
+            roomId: p.roomId || p.streamId || '',
+            roomType: p.roomType || 'live',
+            side: p.side || 'A',
+            slotIndex: p.slotIndex ?? 0,
+            nickname: p.nickname || 'Host',
+            avatar: p.avatar || '',
+            level: p.level || 1,
+            agoraChannel: ch,
+            agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+            score: p.score || 0,
+            type: p.type || 'video',
+          };
+        })
+      : [
+          {
+            userId: hostA?._id?.toString() || '',
+            streamId: streamA || '',
+            roomId: streamA || '',
+            roomType: battle.roomType || 'live',
+            side: 'A',
+            slotIndex: 0,
+            nickname: hostA?.nickname || 'Host A',
+            avatar: hostA?.avatar || '',
+            level: hostA?.level || 1,
+            agoraChannel: channelA,
+            agoraToken: tokenA,
+            score: battle.scoreA || 0,
+            type: streamADoc?.type || 'video',
+          },
+          {
+            userId: hostB?._id?.toString() || '',
+            streamId: streamB || '',
+            roomId: streamB || '',
+            roomType: 'live',
+            side: 'B',
+            slotIndex: 1,
+            nickname: hostB?.nickname || 'Host B',
+            avatar: hostB?.avatar || '',
+            level: hostB?.level || 1,
+            agoraChannel: channelB,
+            agoraToken: tokenB,
+            score: battle.scoreB || 0,
+            type: streamBDoc?.type || 'video',
+          },
+        ]);
+
+    const sideAPart: any = (battle.participants || []).find((p: any) => p.side === 'A');
+    const sideBPart: any = (battle.participants || []).find((p: any) => p.side === 'B');
+    const roomAId = battle.partyRoomId?.toString() || (sideAPart?.roomType === 'party' ? sideAPart?.roomId : undefined);
+    const roomBId = sideBPart?.roomType === 'party' ? sideBPart?.roomId : undefined;
+
+    const mapSeats = (roomDoc: any) =>
+      (roomDoc?.seats || [])
+        .filter((s: any) => s.userId)
+        .map((s: any) => {
+          const u = typeof s.userId === 'object' ? s.userId : null;
+          return {
+            userId: u?._id?.toString() || String(s.userId),
+            seatIndex: s.index,
+            nickname: u?.nickname || 'Member',
+            avatar: u?.avatar || '',
+            muted: Boolean(s.isMuted),
+            giftCount: Number(s.giftValue || 0),
+          };
+        });
+
+    const roomADoc: any = roomAId && mongoose.Types.ObjectId.isValid(roomAId)
+      ? await Room.findById(roomAId).populate('seats.userId', 'nickname avatar').select('seats viewerCount').lean()
+      : null;
+    const roomBDoc: any = roomBId && mongoose.Types.ObjectId.isValid(roomBId)
+      ? await Room.findById(roomBId).populate('seats.userId', 'nickname avatar').select('seats viewerCount').lean()
+      : null;
+
+    const teamASeats = mapSeats(roomADoc);
+    const teamBSeats = mapSeats(roomBDoc);
+
     const startPayload = {
       battleId: battle._id,
-      streamIdA: streamA,
-      streamIdB: streamB,
+      pkMode: battle.pkMode || 'single',
+      maxParticipants: battle.maxParticipants || 2,
+      roomType: battle.roomType || 'live',
+      partyRoomId: battle.partyRoomId?.toString(),
+      streamIdA: streamA || roomAId,
+      streamIdB: streamB || roomBId,
       agoraChannelA: channelA,
       agoraTokenA: tokenA,
       agoraChannelB: channelB,
@@ -408,6 +658,9 @@ export const pkService = {
       endsAt: battle.endsAt,
       scoreA: battle.scoreA,
       scoreB: battle.scoreB,
+      participants: participantsWithTokens,
+      teamASeats,
+      teamBSeats,
       hostA: {
         _id: hostA?._id?.toString(),
         userId: hostA?._id?.toString(),
@@ -436,6 +689,18 @@ export const pkService = {
 
     if (streamA) io.to(`stream:${streamA}`).emit('pk:live:start', startPayload);
     if (streamB) io.to(`stream:${streamB}`).emit('pk:live:start', startPayload);
+    if (battle.partyRoomId) io.to(`room:${battle.partyRoomId}`).emit('pk:live:start', startPayload);
+    for (const p of participantsWithTokens) {
+      if (p.roomId) io.to(`room:${p.roomId}`).emit('pk:live:start', startPayload);
+      if (p.streamId) {
+        io.to(`stream:${p.streamId}`).emit('pk:live:start', startPayload);
+        io.to(`room:${p.streamId}`).emit('pk:live:start', startPayload);
+      }
+      if (p.userId) {
+        io.to(p.userId).emit('pk:live:start', startPayload);
+        io.to(`user:${p.userId}`).emit('pk:live:start', startPayload);
+      }
+    }
 
     // Also broadcast directly to each host's personal socket room so neither host is ever stuck waiting
     const userA = battle.teamA[0]?.toString();
@@ -502,6 +767,349 @@ export const pkService = {
     io.to(`stream:${battle.streamIdB}`).emit('pk:reward:claimed', payload);
     return payload;
   },
+  /** Type A: Send a PK Battle Player Challenge Invite via Messenger (joins as active PK player) */
+  async sendPlayerPkInvite({
+    inviterId,
+    targetUserId,
+    roomId,
+    roomType = 'live',
+    pkMode = 'single',
+    maxParticipants,
+    durationMinutes = 3,
+    battleId: existingBattleId,
+  }: {
+    inviterId: string;
+    targetUserId: string;
+    roomId: string;
+    roomType?: 'live' | 'party';
+    pkMode?: 'single' | 'team_3' | 'team_4';
+    maxParticipants?: number;
+    durationMinutes?: number;
+    battleId?: string;
+  }) {
+    if (!targetUserId || targetUserId === inviterId) {
+      throw new AppError('Valid target friend is required', 400);
+    }
+
+    const resolvedMode: 'single' | 'team_3' | 'team_4' =
+      pkMode === 'team_3' || pkMode === 'team_4' ? pkMode : 'single';
+    const resolvedMax =
+      maxParticipants === 3 || resolvedMode === 'team_3'
+        ? 3
+        : maxParticipants === 4 || resolvedMode === 'team_4'
+        ? 4
+        : 2;
+
+    const inviter = await User.findById(inviterId).select('nickname avatar level uid').lean();
+    if (!inviter) throw new AppError('Inviter not found', 404);
+
+    let roomTitle = 'PK Battle';
+    let coverImage = inviter.avatar || '';
+    let agoraChannel = '';
+
+    if (roomType === 'party' && mongoose.Types.ObjectId.isValid(roomId)) {
+      const partyDoc: any = await Room.findById(roomId).select('name title coverImage agoraChannel').lean();
+      if (partyDoc) {
+        roomTitle = partyDoc.title || partyDoc.name || 'Party PK';
+        coverImage = partyDoc.coverImage || coverImage;
+        agoraChannel = partyDoc.agoraChannel || `party_${roomId}`;
+      }
+    } else if (mongoose.Types.ObjectId.isValid(roomId)) {
+      const streamDoc: any = await LiveStream.findById(roomId).select('title cover agoraChannel').lean();
+      if (streamDoc) {
+        roomTitle = streamDoc.title || 'Live PK';
+        coverImage = streamDoc.cover || coverImage;
+        agoraChannel = streamDoc.agoraChannel || `stream_${roomId}`;
+      }
+    }
+
+    let battle: any = null;
+    if (existingBattleId && mongoose.Types.ObjectId.isValid(existingBattleId)) {
+      battle = await PkBattle.findById(existingBattleId);
+    }
+    if (!battle) {
+      battle = await PkBattle.findOne({
+        status: { $in: ['pending', 'active'] },
+        $or: [
+          { streamIdA: mongoose.Types.ObjectId.isValid(roomId) ? roomId : undefined },
+          { partyRoomId: mongoose.Types.ObjectId.isValid(roomId) ? roomId : undefined },
+        ].filter((q) => Object.values(q)[0] !== undefined),
+      });
+    }
+
+    if (battle && battle.status === 'ended') {
+      battle = null;
+    }
+
+    if (!battle) {
+      const durationSeconds = Math.max(60, Math.min(600, durationMinutes * 60));
+      battle = await PkBattle.create({
+        type: resolvedMax > 2 ? 'team' : 'friend',
+        pkMode: resolvedMode,
+        maxParticipants: resolvedMax,
+        roomType,
+        partyRoomId: roomType === 'party' && mongoose.Types.ObjectId.isValid(roomId) ? new mongoose.Types.ObjectId(roomId) : undefined,
+        streamIdA: roomType === 'live' && mongoose.Types.ObjectId.isValid(roomId) ? new mongoose.Types.ObjectId(roomId) : undefined,
+        teamA: [inviterId as any],
+        teamB: [],
+        participants: [
+          {
+            userId: inviterId as any,
+            streamId: roomId,
+            roomId,
+            roomType,
+            side: 'A',
+            slotIndex: 0,
+            nickname: inviter.nickname || 'Host',
+            avatar: inviter.avatar || '',
+            level: inviter.level || 1,
+            agoraChannel,
+            score: 0,
+            type: 'video',
+          },
+        ],
+        scoreA: 0,
+        scoreB: 0,
+        durationSeconds,
+        status: 'pending',
+        endsAt: new Date(Date.now() + durationSeconds * 1000),
+      });
+    } else if ((battle.participants?.length || 1) >= (battle.maxParticipants || 2)) {
+      throw new AppError('This PK battle is already full or has ended', 400);
+    }
+
+    // Upsert 1:1 Messenger chat & send structured pk_battle_invite card
+    const chat = await chatService.getOrCreateChat(inviterId, targetUserId);
+    const modeLabel =
+      resolvedMode === 'team_4' ? '4-Player Team PK' : resolvedMode === 'team_3' ? '3-Player Team PK' : '1v1 Single PK';
+
+    const sentMsg = await chatService.sendMessage(
+      chat._id.toString(),
+      inviterId,
+      `${inviter.nickname} challenged you to a ${modeLabel}!`,
+      {
+        kind: 'pk_battle_invite',
+        pkInvite: {
+          inviteType: 'player',
+          pkId: battle._id.toString(),
+          roomId,
+          roomType,
+          pkMode: resolvedMode,
+          maxParticipants: resolvedMax,
+          hostName: inviter.nickname || 'Host',
+          title: roomTitle,
+          thumbnail: coverImage,
+        },
+      }
+    );
+
+    // Also emit real-time pk:live:invite if recipient is online
+    try {
+      const io = getIO();
+      const invitePayload = {
+        battleId: battle._id,
+        inviterId,
+        inviterNickname: inviter.nickname || 'Host',
+        inviterAvatar: inviter.avatar || '',
+        inviterLevel: inviter.level || 1,
+        inviterStreamId: roomId,
+        pkMode: resolvedMode,
+        maxParticipants: resolvedMax,
+        roomType,
+        durationSeconds: battle.durationSeconds || 180,
+        durationMinutes,
+      };
+      io.to(targetUserId.toString()).emit('pk:live:invite', invitePayload);
+      io.to(`user:${targetUserId}`).emit('pk:live:invite', invitePayload);
+    } catch {}
+
+    return {
+      battleId: battle._id.toString(),
+      chatId: chat._id.toString(),
+      message: sentMsg,
+    };
+  },
+
+  /** Accept & Join an active/pending PK Battle directly as an active PK player (2, 3, or 4-player grid) */
+  async joinPlayerPk({
+    battleId,
+    userId,
+    streamId: providedStreamId,
+  }: {
+    battleId: string;
+    userId: string;
+    streamId?: string;
+  }) {
+    const battle = await PkBattle.findById(battleId);
+    if (!battle || battle.status === 'ended') {
+      throw new AppError('This PK battle is already full or has ended', 400);
+    }
+
+    const maxP = battle.maxParticipants || (battle.pkMode === 'team_4' ? 4 : battle.pkMode === 'team_3' ? 3 : 2);
+    const existingList = Array.isArray(battle.participants) ? [...battle.participants] : [];
+    const alreadyIn = existingList.find((p: any) => p.userId?.toString() === String(userId));
+
+    if (!alreadyIn && existingList.length >= maxP) {
+      throw new AppError('This PK battle is already full or has ended', 400);
+    }
+
+    const userDoc = await User.findById(userId).select('nickname avatar level uid').lean();
+    if (!userDoc) throw new AppError('User not found', 404);
+
+    // Ensure the joining player has an active live stream
+    let playerStream: any = null;
+    if (providedStreamId && mongoose.Types.ObjectId.isValid(providedStreamId)) {
+      playerStream = await LiveStream.findById(providedStreamId).lean();
+    }
+    if (!playerStream) {
+      playerStream = await LiveStream.findOne({ hostId: userId, status: 'live' }).lean();
+    }
+    if (!playerStream) {
+      const channelName = `stream_${userId}_${Date.now()}`;
+      const created = await LiveStream.create({
+        hostId: userId,
+        title: `${userDoc.nickname || 'Host'}'s PK Live`,
+        cover: userDoc.avatar || '',
+        type: 'video',
+        status: 'live',
+        agoraChannel: channelName,
+        agoraToken: generateAgoraToken(channelName, 0, 'publisher'),
+        heartbeatAt: new Date(),
+      });
+      playerStream = created.toObject();
+    }
+
+    const playerStreamId = playerStream._id.toString();
+    const playerChannel = playerStream.agoraChannel || `stream_${playerStreamId}`;
+
+    if (!alreadyIn) {
+      const slotIndex = existingList.length;
+      // Team balance: slot 0 -> A, slot 1 -> B, slot 2 -> A (for 3/4p) or B, slot 3 -> B
+      const side: 'A' | 'B' = maxP === 3 ? (slotIndex === 0 ? 'A' : 'B') : slotIndex % 2 === 0 ? 'A' : 'B';
+
+      existingList.push({
+        userId: userId as any,
+        streamId: playerStreamId,
+        roomId: playerStreamId,
+        roomType: 'live',
+        side,
+        slotIndex,
+        nickname: userDoc.nickname || 'Host',
+        avatar: userDoc.avatar || '',
+        level: userDoc.level || 1,
+        agoraChannel: playerChannel,
+        score: 0,
+        type: (playerStream.type as 'video' | 'voice') || 'video',
+      });
+
+      battle.participants = existingList as any;
+      if (side === 'A') {
+        if (!battle.teamA.some((id: any) => id.toString() === String(userId))) {
+          battle.teamA.push(userId as any);
+        }
+      } else {
+        if (!battle.teamB.some((id: any) => id.toString() === String(userId))) {
+          battle.teamB.push(userId as any);
+        }
+        if (!battle.streamIdB) {
+          battle.streamIdB = new mongoose.Types.ObjectId(playerStreamId) as any;
+        }
+      }
+    }
+
+    const durationSeconds = battle.durationSeconds || 180;
+    if (battle.status === 'pending') {
+      battle.status = 'active';
+      battle.startedAt = new Date();
+      battle.endsAt = new Date(Date.now() + durationSeconds * 1000);
+    }
+    await battle.save();
+
+    const participantsWithTokens = (battle.participants || []).map((p: any) => {
+      const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
+      return {
+        userId: p.userId?.toString(),
+        streamId: p.streamId || '',
+        roomId: p.roomId || p.streamId || '',
+        roomType: p.roomType || 'live',
+        side: p.side || 'A',
+        slotIndex: p.slotIndex ?? 0,
+        nickname: p.nickname || 'Host',
+        avatar: p.avatar || '',
+        level: p.level || 1,
+        agoraChannel: ch,
+        agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+        score: p.score || 0,
+        type: p.type || 'video',
+      };
+    });
+
+    const p0 = participantsWithTokens[0];
+    const p1 = participantsWithTokens[1] || p0;
+
+    const startPayload = {
+      battleId: battle._id,
+      pkMode: battle.pkMode || 'single',
+      maxParticipants: maxP,
+      roomType: battle.roomType || 'live',
+      partyRoomId: battle.partyRoomId?.toString(),
+      streamIdA: battle.streamIdA?.toString() || p0?.streamId || '',
+      streamIdB: battle.streamIdB?.toString() || p1?.streamId || '',
+      agoraChannelA: p0?.agoraChannel || '',
+      agoraTokenA: p0?.agoraToken || '',
+      agoraChannelB: p1?.agoraChannel || '',
+      agoraTokenB: p1?.agoraToken || '',
+      durationSeconds,
+      endsAt: battle.endsAt,
+      scoreA: battle.scoreA,
+      scoreB: battle.scoreB,
+      participants: participantsWithTokens,
+      hostA: {
+        _id: p0?.userId,
+        userId: p0?.userId,
+        nickname: p0?.nickname || 'Host A',
+        avatar: p0?.avatar || '',
+        level: p0?.level || 1,
+        type: p0?.type || 'video',
+        agoraChannel: p0?.agoraChannel || '',
+        agoraToken: p0?.agoraToken || '',
+      },
+      hostB: {
+        _id: p1?.userId,
+        userId: p1?.userId,
+        nickname: p1?.nickname || 'Host B',
+        avatar: p1?.avatar || '',
+        level: p1?.level || 1,
+        type: p1?.type || 'video',
+        agoraChannel: p1?.agoraChannel || '',
+        agoraToken: p1?.agoraToken || '',
+      },
+    };
+
+    const io = getIO();
+    for (const p of participantsWithTokens) {
+      if (p.streamId) {
+        io.to(`stream:${p.streamId}`).emit('pk:live:start', startPayload);
+        io.to(`room:${p.streamId}`).emit('pk:live:start', startPayload);
+      }
+      if (p.userId) {
+        io.to(p.userId).emit('pk:live:start', startPayload);
+        io.to(`user:${p.userId}`).emit('pk:live:start', startPayload);
+      }
+    }
+    if (battle.partyRoomId) {
+      io.to(`room:${battle.partyRoomId}`).emit('pk:live:start', startPayload);
+    }
+
+    return {
+      battleId: battle._id.toString(),
+      streamId: playerStreamId,
+      roomId: battle.roomType === 'party' && battle.partyRoomId ? battle.partyRoomId.toString() : playerStreamId,
+      roomType: 'live' as const,
+      pkBattle: startPayload,
+    };
+  },
+
   /** Return the authoritative live battle snapshot for reconnects and late joins. */
   async getLivePkSnapshot(battleId: string) {
     const battle = await PkBattle.findById(battleId).lean();
@@ -576,8 +1184,24 @@ export const pkService = {
     const io = getIO();
     const streamA = battle.streamIdA?.toString();
     const streamB = battle.streamIdB?.toString();
-    if (streamA) io.to(`stream:${streamA}`).emit('pk:live:score', scorePayload);
-    if (streamB) io.to(`stream:${streamB}`).emit('pk:live:score', scorePayload);
+    const emittedRooms = new Set<string>();
+    const emitScoreTo = (roomKey: string) => {
+      if (emittedRooms.has(roomKey)) return;
+      emittedRooms.add(roomKey);
+      io.to(roomKey).emit('pk:live:score', scorePayload);
+    };
+    if (streamA) emitScoreTo(`stream:${streamA}`);
+    if (streamB) emitScoreTo(`stream:${streamB}`);
+    if (battle.partyRoomId) emitScoreTo(`room:${battle.partyRoomId}`);
+    for (const p of battle.participants || []) {
+      const pRoom = (p as any).roomId;
+      const pStream = (p as any).streamId;
+      if (pRoom) emitScoreTo(`room:${pRoom}`);
+      if (pStream) {
+        emitScoreTo(`stream:${pStream}`);
+        emitScoreTo(`room:${pStream}`);
+      }
+    }
 
     return scorePayload;
   },
@@ -648,6 +1272,23 @@ export const pkService = {
     const streamB = battle.streamIdB?.toString();
     if (streamA) io.to(`stream:${streamA}`).emit('pk:live:end', endPayload);
     if (streamB) io.to(`stream:${streamB}`).emit('pk:live:end', endPayload);
+    if (battle.partyRoomId) io.to(`room:${battle.partyRoomId}`).emit('pk:live:end', endPayload);
+    for (const p of battle.participants || []) {
+      const pRoom = (p as any).roomId;
+      const pStream = (p as any).streamId;
+      const pUid = (p as any).userId?.toString();
+      if (pRoom) {
+        io.to(`room:${pRoom}`).emit('pk:live:end', endPayload);
+      }
+      if (pStream) {
+        io.to(`stream:${pStream}`).emit('pk:live:end', endPayload);
+        io.to(`room:${pStream}`).emit('pk:live:end', endPayload);
+      }
+      if (pUid) {
+        io.to(pUid).emit('pk:live:end', endPayload);
+        io.to(`user:${pUid}`).emit('pk:live:end', endPayload);
+      }
+    }
     if (userA) {
       io.to(userA).emit('pk:live:end', endPayload);
       io.to(`user:${userA}`).emit('pk:live:end', endPayload);

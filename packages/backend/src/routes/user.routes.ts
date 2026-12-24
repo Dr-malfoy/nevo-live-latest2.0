@@ -17,6 +17,7 @@ router.get('/host-application/bonus-cycle', authenticate, hostApplicationControl
 
 router.get('/me', authenticate, userController.getProfile);
 router.put('/me', authenticate, validate(updateProfileSchema), userController.updateProfile);
+router.patch('/me', authenticate, validate(updateProfileSchema), userController.updateProfile);
 router.put('/me/password', authenticate, validate(changePasswordSchema), userController.changePassword);
 router.delete('/me', authenticate, userController.deleteAccount);
 router.get('/me/following', authenticate, userController.getFollowing);

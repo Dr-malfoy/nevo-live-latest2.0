@@ -66,6 +66,8 @@ export function pickWeightedTier(tiers: ILuckyPrizeTier[]): ILuckyPrizeTier {
 
 export function evaluateLuckyOutcome(params: {
   totalCost: number;
+  unitPrice?: number;
+  quantity?: number;
   rtpPercent: number;
   minMultiplier: number;
   maxMultiplier: number;
@@ -76,112 +78,52 @@ export function evaluateLuckyOutcome(params: {
   streakBoostEnabled?: boolean;
   senderStreakFactor?: number;
 }): LuckyEvaluationResult {
-  const totalCost = Math.max(1, Math.floor(params.totalCost));
+  const quantity = Math.max(1, Math.floor(params.quantity || 1));
+  const unitPrice = Math.max(
+    1,
+    Math.floor(params.unitPrice || Math.floor(params.totalCost / quantity) || 1)
+  );
   const targetRtp = Math.min(99, Math.max(1, Number(params.rtpPercent) || 96));
-  const targetRate = targetRtp / 100;
-  const maxMult = Math.min(1, Math.max(0, Number(params.maxMultiplier ?? 1)));
-  const minMult = Math.min(maxMult, Math.max(0, Number(params.minMultiplier ?? 0)));
-
-  const dMin = Math.max(1, Math.min(5, Math.floor(params.dropCountMin || 1)));
-  const dMax = Math.max(dMin, Math.min(5, Math.floor(params.dropCountMax || dMin)));
-  const dropCount = dMin === dMax ? dMin : crypto.randomInt(dMin, dMax + 1);
-
-  const rawTiers =
-    Array.isArray(params.prizeTiers) && params.prizeTiers.length > 0
-      ? params.prizeTiers
-      : DEFAULT_LUCKY_PRIZE_TIERS;
-
-  const streak = params.streakBoostEnabled ? Math.max(0, Math.min(1, params.senderStreakFactor || 0)) : 0;
-
-  // Apply mild streak boost to non-zero tiers if enabled, and ensure zero-tier weight
-  // never prevents reaching targetRate when maxMult >= targetRate.
-  const maxAchievableIfZeroFixed = (() => {
-    const zeroW = rawTiers.filter((t) => t.multiplier === 0).reduce((s, t) => s + Math.max(0, Number(t.weight) || 0), 0);
-    const totalW = rawTiers.reduce((s, t) => s + Math.max(0, Number(t.weight) || 0), 0);
-    const pZero = totalW > 0 ? zeroW / totalW : 0;
-    return (1 - pZero) * maxMult;
-  })();
-
-  const nonZeroSum = rawTiers
-    .filter((t) => t.multiplier > 0)
-    .reduce((s, t) => s + Math.max(0, Number(t.weight) || 0), 0);
-
-  const tiers = rawTiers.map((t) => {
-    const clampedMult = t.multiplier === 0 ? 0 : Math.min(maxMult, Math.max(minMult, t.multiplier));
-    let weight = Math.max(0, Number(t.weight) || 0);
-    if (clampedMult === 0 && targetRate > maxAchievableIfZeroFixed && maxMult > 0 && nonZeroSum > 0) {
-      // Scale zero weight down so P(zero) <= (1 - targetRate / maxMult) * 0.5
-      const targetZeroProb = Math.max(0, (1 - targetRate / maxMult) * 0.5);
-      weight = (targetZeroProb / Math.max(0.01, 1 - targetZeroProb)) * nonZeroSum;
-    } else if (streak > 0 && clampedMult > 0) {
-      weight = weight * (1 + streak * 0.25);
-    }
-    return { multiplier: clampedMult, weight };
-  });
-
-  const totalWeight = tiers.reduce((sum, t) => sum + t.weight, 0);
-  const nonZeroCount = tiers.filter((t) => t.multiplier > 0 && t.weight > 0).length;
-
-  // Binary-search scale so the POST-CAP expected payout equals targetRate
-  // while strictly preserving 0 <= drop <= totalCost.
-  let scale = 1;
-  if (totalWeight > 0 && nonZeroCount > 0 && maxMult > 0) {
-    let lo = 0;
-    let hi = 50;
-    for (let iter = 0; iter < 16; iter++) {
-      const mid = (lo + hi) / 2;
-      const expected =
-        tiers.reduce((sum, t) => {
-          if (t.multiplier <= 0) return sum;
-          const eff = Math.min(maxMult, t.multiplier * mid);
-          return sum + eff * t.weight;
-        }, 0) / totalWeight;
-      if (expected < targetRate) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    scale = (lo + hi) / 2;
-  } else {
-    scale = 0;
-  }
+  const bigWinThreshold = Math.max(1, Number(params.bigWinThreshold) || 1);
 
   const drops: number[] = [];
-  let runningTotal = 0;
+  let totalPayout = 0;
 
-  for (let i = 0; i < dropCount; i++) {
-    const tier = pickWeightedTier(tiers);
-    if (tier.multiplier <= 0 || scale <= 0) {
-      continue;
+  // Evaluate each single gift unit independently so bulk sends cannot exploit the 1,000 threshold
+  for (let i = 0; i < quantity; i++) {
+    // 35% random win chance per tap/unit (within 30%–40% range)
+    const won = crypto.randomInt(0, 100) < 35;
+    if (!won) continue;
+
+    let maxCashback: number;
+    let minCashback: number;
+    if (unitPrice < 1000) {
+      // Tier A: Gift < 1,000 Diamonds -> max 50%
+      maxCashback = Math.floor(unitPrice * 0.5);
+      minCashback = Math.min(maxCashback, Math.max(10, Math.floor(unitPrice * 0.05)));
+    } else {
+      // Tier B: Gift >= 1,000 Diamonds -> max 20%
+      maxCashback = Math.floor(unitPrice * 0.2);
+      minCashback = Math.min(maxCashback, Math.max(20, Math.floor(unitPrice * 0.02)));
     }
 
-    // Randomize +/- 10% around tier value so payouts look organic, never fixed
-    const jitter = crypto.randomInt(90, 111) / 100;
-    const rawAmount = (totalCost / dropCount) * tier.multiplier * scale * jitter;
-    let amount = Math.max(1, Math.round(rawAmount));
+    if (maxCashback <= 0) continue;
+    minCashback = Math.max(1, minCashback);
+    const unitWin =
+      minCashback >= maxCashback
+        ? maxCashback
+        : crypto.randomInt(minCashback, maxCashback + 1);
 
-    // Strictly enforce totalPayout <= totalCost
-    const remainingBudget = totalCost - runningTotal;
-    if (remainingBudget <= 0) break;
-    if (amount > remainingBudget) {
-      amount = remainingBudget;
-    }
-
-    drops.push(amount);
-    runningTotal += amount;
+    drops.push(unitWin);
+    totalPayout += unitWin;
   }
-
-  const totalPayout = Math.min(totalCost, Math.max(0, runningTotal));
-  const bigWinThreshold = Math.max(0, Number(params.bigWinThreshold ?? 1));
-  const isBigWin = totalPayout > 0 && totalPayout >= bigWinThreshold;
 
   return {
     drops,
     totalPayout,
     targetRtpPercent: targetRtp,
     bigWinThreshold,
-    isBigWin,
+    isBigWin: totalPayout >= bigWinThreshold && totalPayout > 0,
   };
 }
 
@@ -212,6 +154,8 @@ export const luckyGiftService = {
     senderId: string;
     giftId: string;
     totalCost: number;
+    unitPrice?: number;
+    quantity?: number;
   }): Promise<LuckyEvaluationResult> {
     const { global, effective } = await this.getEffectiveConfig(params.giftId);
 
@@ -225,6 +169,8 @@ export const luckyGiftService = {
     const streakFactor = getSenderStreakFactor(params.senderId);
     const result = evaluateLuckyOutcome({
       totalCost: params.totalCost,
+      unitPrice: params.unitPrice,
+      quantity: params.quantity,
       rtpPercent: effective.rtpPercent,
       minMultiplier: effective.minMultiplier,
       maxMultiplier: effective.maxMultiplier,

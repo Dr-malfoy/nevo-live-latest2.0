@@ -30,6 +30,8 @@ export interface IRoomDocument extends Document {
   seatCount: number;
   /** §4.9 — members with host powers (seat lock / mute / kick). */
   admins: Schema.Types.ObjectId[];
+  /** Users kicked from the board during this Party session; can only rejoin via Host invite. */
+  kickedFromBoard: Schema.Types.ObjectId[];
   seats: ISeat[];
   isPrivate: boolean;
   password?: string;
@@ -52,6 +54,7 @@ const roomSchema = new Schema<IRoomDocument>(
     announcement: { type: String, default: '' },
     seatCount: { type: Number, default: 16, min: 1, max: 16 },
     admins: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    kickedFromBoard: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     seats: [
       {
         index: { type: Number, required: true },
