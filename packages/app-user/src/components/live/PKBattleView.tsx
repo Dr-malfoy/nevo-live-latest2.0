@@ -552,6 +552,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const [leftVideoReady, setLeftVideoReady] = useState(false);
   const [rightVideoReady, setRightVideoReady] = useState(false);
   const [extraVideoReady, setExtraVideoReady] = useState<Record<number, boolean>>({});
+  const [liveLobbyState, setLiveLobbyState] = useState<{
+    participants?: any[];
+    pendingInvitees?: any[];
+    filledSlots?: number;
+    totalSlots?: number;
+  } | null>(null);
 
   const pkMode: 'single' | 'team_3' | 'team_4' =
     pkBattle?.pkMode === 'team_4' || pkBattle?.maxParticipants === 4
@@ -560,14 +566,41 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       ? 'team_3'
       : 'single';
   const maxParticipants = pkMode === 'team_4' ? 4 : pkMode === 'team_3' ? 3 : 2;
-  const rawParticipants: any[] = Array.isArray(pkBattle?.participants) ? pkBattle.participants : [];
-  const slot2Participant = rawParticipants.find((p) => Number(p.slotIndex) === 2) || rawParticipants[2] || null;
-  const slot3Participant = rawParticipants.find((p) => Number(p.slotIndex) === 3) || rawParticipants[3] || null;
+  const rawParticipants: any[] = useMemo(() => {
+    const src =
+      Array.isArray(liveLobbyState?.participants) && liveLobbyState!.participants.length > 0
+        ? liveLobbyState!.participants
+        : Array.isArray(pkBattle?.participants)
+        ? pkBattle.participants
+        : [];
+    return [...src].sort((a, b) => Number(a?.slotIndex ?? 0) - Number(b?.slotIndex ?? 0));
+  }, [liveLobbyState, pkBattle?.participants]);
+
+  const slot0Participant = rawParticipants.find((p) => Number(p?.slotIndex) === 0) || rawParticipants[0] || null;
+  const slot1Participant = rawParticipants.find((p) => Number(p?.slotIndex) === 1) || rawParticipants[1] || null;
+  const slot2Participant = rawParticipants.find((p) => Number(p?.slotIndex) === 2) || rawParticipants[2] || null;
+  const slot3Participant = rawParticipants.find((p) => Number(p?.slotIndex) === 3) || rawParticipants[3] || null;
+
+  const filledSlotCount = liveLobbyState?.filledSlots ?? (rawParticipants.length || (rightHost.userId ? 2 : 1));
+  const pendingInviteesList: any[] = liveLobbyState?.pendingInvitees ?? pkBattle?.pendingInvitees ?? [];
+
+  const mySlotIdx = useMemo(() => {
+    if (!currentUidStr || rawParticipants.length === 0) return -1;
+    return rawParticipants.findIndex((p) => String(p?.userId) === currentUidStr);
+  }, [currentUidStr, rawParticipants]);
+
+  const isExtraTeamHost = Boolean(maxParticipants >= 3 && mySlotIdx >= 2);
+  const mySlotIdxRef = useRef(mySlotIdx);
+  mySlotIdxRef.current = mySlotIdx;
+  const isExtraTeamHostRef = useRef(isExtraTeamHost);
+  isExtraTeamHostRef.current = isExtraTeamHost;
 
   // Immediately re-attach localMediaStream ONLY when the actual live video track ID changes (e.g. beauty swap / camera switch)
   useEffect(() => {
     if (!localMediaStream || isMySideVoiceOnly || (isCurrentHost && !cameraOn)) return;
-    const myContainer = document.getElementById(mySide === 'left' ? 'pk-video-left' : 'pk-video-right');
+    const myContainer = isExtraTeamHost
+      ? document.getElementById(`pk-video-slot-${mySlotIdx}`)
+      : document.getElementById(mySide === 'left' ? 'pk-video-left' : 'pk-video-right');
     if (!myContainer) return;
     const vTrack = localMediaStream.getVideoTracks().find((t) => t.readyState === 'live') || localMediaStream.getVideoTracks()[0];
     if (!vTrack || vTrack.readyState !== 'live') return;
@@ -595,10 +628,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const [selectedSide, setSelectedSide] = useState<'left' | 'right'>(
     isSideA ? 'left' : 'right'
   );
+  const [selectedSlotIdx, setSelectedSlotIdx] = useState<number>(isSideA ? 0 : 1);
+  const [selectedTargetHostId, setSelectedTargetHostId] = useState<string>(
+    isSideA ? hostAId : hostBId
+  );
 
   useEffect(() => {
     setSelectedSide(isSideA ? 'left' : 'right');
-  }, [battleId, isSideA]);
+    setSelectedSlotIdx(mySlotIdx >= 0 ? mySlotIdx : isSideA ? 0 : 1);
+    setSelectedTargetHostId(isSideA ? hostAId : hostBId);
+  }, [battleId, isSideA, hostAId, hostBId, mySlotIdx]);
 
   // Keep callback refs stable across frequent re-renders
   const onEndPKRef = useRef(onEndPK);
@@ -619,14 +658,35 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         if (snapshot.endsAt) targetEndTimeRef.current = new Date(snapshot.endsAt).getTime();
         if (snapshot.status === 'ended') setIsFinished(true);
         if (snapshot.winnerSide) setServerWinnerSide(snapshot.winnerSide);
+        if (Array.isArray(snapshot.participants) && snapshot.participants.length > 0) {
+          setLiveLobbyState({
+            participants: snapshot.participants,
+            pendingInvitees: snapshot.pendingInvitees,
+            filledSlots: snapshot.filledSlots,
+            totalSlots: snapshot.totalSlots,
+          });
+        }
       } catch (error) {
         console.warn('[PK] snapshot hydration failed:', error);
       }
     };
     hydrate();
     const onReconnect = () => hydrate();
+    const onLobbyUpdated = (data: any) => {
+      if (data?.battleId && String(data.battleId) !== String(battleId)) return;
+      setLiveLobbyState({
+        participants: Array.isArray(data?.participants) ? data.participants : undefined,
+        pendingInvitees: Array.isArray(data?.pendingInvitees) ? data.pendingInvitees : undefined,
+        filledSlots: typeof data?.filledSlots === 'number' ? data.filledSlots : undefined,
+        totalSlots: typeof data?.totalSlots === 'number' ? data.totalSlots : undefined,
+      });
+    };
     socket.on('connect', onReconnect);
-    return () => socket.off('connect', onReconnect);
+    socket.on('pk:lobby_updated', onLobbyUpdated);
+    return () => {
+      socket.off('connect', onReconnect);
+      socket.off('pk:lobby_updated', onLobbyUpdated);
+    };
   }, [socket, battleId]);
   // Score computation: monotonically accumulating scores that ONLY INCREASE, never decrease!
   const [liveScoreA, setLiveScoreA] = useState<number>(() => Math.max(0, Number(leftHost.score) || 0));
@@ -933,11 +993,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   // Immediately toggle host PK video box visibility when host manually toggles Camera On/Off
   useEffect(() => {
     if (!isCurrentHost) return;
-    const myContainer = document.getElementById(mySide === 'left' ? 'pk-video-left' : 'pk-video-right');
+    const myContainer = isExtraTeamHost
+      ? document.getElementById(`pk-video-slot-${mySlotIdx}`)
+      : document.getElementById(mySide === 'left' ? 'pk-video-left' : 'pk-video-right');
     if (!myContainer) return;
     if (!cameraOn) {
       myContainer.classList.remove('bg-black');
-      if (mySide === 'left') setLeftVideoReady(false);
+      if (isExtraTeamHost) setExtraVideoReady((prev) => ({ ...prev, [mySlotIdx]: false }));
+      else if (mySide === 'left') setLeftVideoReady(false);
       else setRightVideoReady(false);
       myContainer.querySelectorAll('video').forEach((v) => {
         v.style.display = 'none';
@@ -947,7 +1010,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         v.style.display = 'block';
         if (v.readyState >= 2 && v.videoWidth > 0) {
           myContainer.classList.add('bg-black');
-          if (mySide === 'left') setLeftVideoReady(true);
+          if (isExtraTeamHost) setExtraVideoReady((prev) => ({ ...prev, [mySlotIdx]: true }));
+          else if (mySide === 'left') setLeftVideoReady(true);
           else setRightVideoReady(true);
         }
         if (v.paused) {
@@ -1148,6 +1212,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           container.classList.add('bg-black');
           if (container.id === 'pk-video-left') setLeftVideoReady(true);
           else if (container.id === 'pk-video-right') setRightVideoReady(true);
+          else if (container.id === 'pk-video-slot-2') setExtraVideoReady((prev) => ({ ...prev, 2: true }));
+          else if (container.id === 'pk-video-slot-3') setExtraVideoReady((prev) => ({ ...prev, 3: true }));
         }
       };
 
@@ -1303,7 +1369,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const renderMyStream = () => {
       if (isCancelled) return;
       const mySide = mySideRef.current;
-      const myContainer = mySide === 'left' ? leftContainer : rightContainer;
+      const extraSlotEl = isExtraTeamHostRef.current
+        ? document.getElementById(`pk-video-slot-${mySlotIdxRef.current}`)
+        : null;
+      const myContainer = extraSlotEl || (mySide === 'left' ? leftContainer : rightContainer);
       // Audio-only live stays cleanly in Audio Mode in PK (show host avatar, never create fake canvas video)
       if (isMySideVoiceOnlyRef.current) {
         myContainer.classList.remove('bg-black');
@@ -2031,27 +2100,44 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     };
   }, [isMinimized, isInPip, isAudioOnlyHidden]);
 
-  // Subscribe to extra Team PK participants (slots 2 & 3 for 3-player and 4-player Team PK)
+  // Subscribe to extra Team PK participants (slots 2 & 3, plus slots 0 & 1 if current host IS slot 2/3)
+  const slot0Channel = slot0Participant?.agoraChannel || agoraChannelA || '';
+  const slot0Token = slot0Participant?.agoraToken || agoraTokenA || '';
+  const slot1Channel = slot1Participant?.agoraChannel || agoraChannelB || '';
+  const slot1Token = slot1Participant?.agoraToken || agoraTokenB || '';
   const slot2Channel = slot2Participant?.agoraChannel || '';
   const slot2Token = slot2Participant?.agoraToken || '';
   const slot3Channel = slot3Participant?.agoraChannel || '';
   const slot3Token = slot3Participant?.agoraToken || '';
 
   useEffect(() => {
-    const extraSlots = [
-      { idx: 2, channel: slot2Channel, token: slot2Token },
-      { idx: 3, channel: slot3Channel, token: slot3Token },
-    ].filter((s) => Boolean(s.channel) && s.channel !== opponentChannel);
+    const candidateSlots = isExtraTeamHost
+      ? [
+          { idx: 0, containerId: 'pk-video-left', channel: slot0Channel, token: slot0Token },
+          { idx: 1, containerId: 'pk-video-right', channel: slot1Channel, token: slot1Token },
+          { idx: 2, containerId: 'pk-video-slot-2', channel: slot2Channel, token: slot2Token },
+          { idx: 3, containerId: 'pk-video-slot-3', channel: slot3Channel, token: slot3Token },
+        ].filter((s) => s.idx !== mySlotIdx && Boolean(s.channel) && s.channel !== opponentChannel)
+      : [
+          { idx: 2, containerId: 'pk-video-slot-2', channel: slot2Channel, token: slot2Token },
+          { idx: 3, containerId: 'pk-video-slot-3', channel: slot3Channel, token: slot3Token },
+        ].filter((s) => Boolean(s.channel) && s.channel !== opponentChannel);
 
-    if (extraSlots.length === 0 || !AGORA_APP_ID) return;
+    if (candidateSlots.length === 0 || !AGORA_APP_ID) return;
     let cancelled = false;
     const clients: any[] = [];
 
-    extraSlots.forEach(async ({ idx, channel, token }) => {
+    candidateSlots.forEach(async ({ idx, containerId, channel, token }) => {
       try {
         const client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
         clients.push(client);
         await client.setClientRole('audience');
+
+        const setSlotReady = (ready: boolean) => {
+          if (containerId === 'pk-video-left') setLeftVideoReady(ready);
+          else if (containerId === 'pk-video-right') setRightVideoReady(ready);
+          else setExtraVideoReady((prev) => ({ ...prev, [idx]: ready }));
+        };
 
         const handleSub = async (user: any, mediaType: 'video' | 'audio') => {
           if (cancelled) return;
@@ -2061,11 +2147,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             await client.subscribe(user, mediaType);
             if (cancelled) return;
             if (mediaType === 'video' && user.videoTrack) {
-              const container = document.getElementById(`pk-video-slot-${idx}`);
+              const container = document.getElementById(containerId);
               if (container) {
                 container.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
                 user.videoTrack.play(container, { fit: 'cover' });
-                setExtraVideoReady((prev) => ({ ...prev, [idx]: true }));
+                setSlotReady(true);
               }
             }
             if (mediaType === 'audio' && user.audioTrack) {
@@ -2080,13 +2166,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         client.on('user-published', handleSub);
         client.on('user-unpublished', (_user: any, mediaType: string) => {
           if (mediaType === 'video') {
-            setExtraVideoReady((prev) => ({ ...prev, [idx]: false }));
-            const container = document.getElementById(`pk-video-slot-${idx}`);
+            setSlotReady(false);
+            const container = document.getElementById(containerId);
             container?.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
           }
         });
         client.on('user-left', () => {
-          setExtraVideoReady((prev) => ({ ...prev, [idx]: false }));
+          setSlotReady(false);
         });
 
         const subUid = Math.floor(Math.random() * 2000000000) + 10000000;
@@ -2109,7 +2195,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         } catch {}
       });
     };
-  }, [slot2Channel, slot2Token, slot3Channel, slot3Token, opponentChannel]);
+  }, [
+    isExtraTeamHost,
+    mySlotIdx,
+    slot0Channel,
+    slot0Token,
+    slot1Channel,
+    slot1Token,
+    slot2Channel,
+    slot2Token,
+    slot3Channel,
+    slot3Token,
+    opponentChannel,
+  ]);
 
   // Process and separate received gifts for Host A (Left) and Host B (Right)
   const { leftGifts, rightGifts, leftGiftTotal, rightGiftTotal } = useMemo(() => {
@@ -2383,12 +2481,18 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             
           </div>
         )}
+        {!isMiniOrPip && maxParticipants >= 3 && filledSlotCount < maxParticipants && (
+          <div className="pointer-events-none absolute top-7 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-indigo-950/85 border border-fuchsia-400/50 px-2.5 py-0.5 text-[10px] font-bold text-fuchsia-200 shadow-lg backdrop-blur-md">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+            <span>Team Lobby {filledSlotCount}/{maxParticipants} • Searching Host…</span>
+          </div>
+        )}
         <div
           className={
             isMiniOrPip
               ? 'relative flex gap-[2px] h-full w-full bg-black overflow-hidden'
-              : maxParticipants === 4
-              ? 'relative grid grid-cols-2 grid-rows-2 gap-[1px] h-full w-full bg-white/20 overflow-hidden'
+              : maxParticipants === 3 || maxParticipants === 4
+              ? 'relative grid grid-cols-2 grid-rows-2 gap-1 h-full w-full bg-white/20 overflow-hidden'
               : 'relative flex gap-[1px] h-full w-full bg-white/20 overflow-hidden'
           }
         >
@@ -2432,21 +2536,31 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             </div>
           )}
 
-          {/* Left Host Feed (Player 1 / Host A) */}
+          {/* Window 1: Host 1 / Me (2P: Left 50%, 3P: Left Full-Height row-span-2, 4P: Top-Left col-1 row-1) */}
           <div
             onClick={() => {
-              if (!isMiniOrPip) setSelectedSide('left');
+              if (!isMiniOrPip) {
+                setSelectedSide('left');
+                setSelectedSlotIdx(0);
+                setSelectedTargetHostId(String(ownHost.userId || slot0Participant?.userId || ''));
+              }
             }}
             className={
               isMiniOrPip
                 ? 'relative flex-1 h-full overflow-hidden bg-[#120d22]'
                 : maxParticipants === 4
-                ? `relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#120d22] transition-colors cursor-pointer ${
-                    selectedSide === 'left'
-                      ? 'border border-fuchsia-300 shadow-[0_0_16px_rgba(244,114,182,0.55)]'
+                ? `col-start-1 row-start-1 relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#120d22] transition-colors cursor-pointer ${
+                    selectedSlotIdx === 0
+                      ? 'border-2 border-fuchsia-300 shadow-[0_0_16px_rgba(244,114,182,0.55)]'
                       : 'border border-white/15'
                   }`
-                : `relative ${maxParticipants === 3 ? 'w-1/2' : 'flex-1'} h-full min-w-0 overflow-hidden bg-[#120d22] transition-colors cursor-pointer ${
+                : maxParticipants === 3
+                ? `col-start-1 row-start-1 row-span-2 relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#120d22] transition-colors cursor-pointer ${
+                    selectedSlotIdx === 0
+                      ? 'border-2 border-fuchsia-300 shadow-[0_0_18px_rgba(244,114,182,0.6)]'
+                      : 'border border-white/15'
+                  }`
+                : `relative flex-1 h-full min-w-0 overflow-hidden bg-[#120d22] transition-colors cursor-pointer ${
                     selectedSide === 'left'
                       ? 'border-fuchsia-300 shadow-[0_0_22px_rgba(244,114,182,0.7)]'
                       : 'border-white/20 hover:border-fuchsia-300/60'
@@ -2504,7 +2618,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 <button type="button" onClick={isCurrentHost && onToggleMic ? onToggleMic : undefined} aria-label={micOn ? "Microphone active" : "Microphone muted"} className={`absolute bottom-2 right-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md ${micOn ? "border-white/20 bg-black/45 text-white" : "border-red-400/60 bg-red-600/70 text-white"} ${isCurrentHost && onToggleMic ? "pointer-events-auto" : "pointer-events-none"}`}>
                   {micOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
                 </button>
-                {!isFinished && (
+                {!isFinished && maxParticipants !== 4 && (
                   <div className="absolute bottom-2 left-2 z-20 pointer-events-auto">
                     <AnimatePresence>
                       {tapParticles
@@ -2536,32 +2650,37 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             )}
           </div>
 
-          {/* Right Side Wrapper (for 3-player Team PK, stacks Player 2 + Player 3 vertically on right 50%; otherwise renders directly) */}
-          <div
-            className={
-              !isMiniOrPip && maxParticipants === 3
-                ? 'w-1/2 h-full min-w-0 flex flex-col gap-[1px]'
-                : 'contents'
-            }
-          >
-          {/* Right Host Feed (Player 2 / Host B) */}
+          {/* Window 2: Host 2 (2P: Right 50%, 3P: Top-Right col-2 row-1, 4P: Bottom-Left col-1 row-2) */}
+          {(() => {
+            const win2Host =
+              maxParticipants >= 3
+                ? slot1Participant || (!rawParticipants.length ? opponentHost : null)
+                : opponentHost;
+            const win2Side: 'left' | 'right' = maxParticipants === 4 ? 'left' : 'right';
+            const isWin2Selected =
+              maxParticipants >= 3 ? selectedSlotIdx === 1 : selectedSide === 'right';
+            return (
           <div
             onClick={() => {
-              if (!isMiniOrPip) setSelectedSide('right');
+              if (!isMiniOrPip) {
+                setSelectedSide(win2Side);
+                setSelectedSlotIdx(1);
+                if (win2Host?.userId) setSelectedTargetHostId(String(win2Host.userId));
+              }
             }}
             className={
               isMiniOrPip
                 ? 'relative flex-1 h-full overflow-hidden bg-[#1a0d1e]'
                 : maxParticipants === 4
-                ? `relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#1a0d1e] transition-colors cursor-pointer ${
-                    selectedSide === 'right'
-                      ? 'border border-pink-500 shadow-[0_0_16px_rgba(236,72,153,0.45)]'
+                ? `col-start-1 row-start-2 relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#1a0d1e] transition-colors cursor-pointer ${
+                    isWin2Selected
+                      ? 'border-2 border-fuchsia-300 shadow-[0_0_16px_rgba(244,114,182,0.5)]'
                       : 'border border-white/15'
                   }`
                 : maxParticipants === 3
-                ? `relative w-full flex-1 min-h-0 overflow-hidden bg-[#1a0d1e] transition-colors cursor-pointer ${
-                    selectedSide === 'right'
-                      ? 'border border-pink-500'
+                ? `col-start-2 row-start-1 relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#1a0d1e] transition-colors cursor-pointer ${
+                    isWin2Selected
+                      ? 'border-2 border-pink-500 shadow-[0_0_16px_rgba(236,72,153,0.45)]'
                       : 'border border-white/15'
                   }`
                 : `relative flex-1 h-full overflow-hidden bg-[#1a0d1e] transition-colors cursor-pointer ${
@@ -2572,62 +2691,111 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }
           >
             {/* Live Video Mount Point */}
-            <div className={rightVideoReady && !isRightVoiceOnly ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+            <div className={win2Host && rightVideoReady && !isRightVoiceOnly ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
               <PKVideoMount id="pk-video-right" />
             </div>
 
-            {/* Camera-Off / Audio Mode Centered Circular Profile Picture Fallback */}
+            {/* Camera-Off / Audio Mode / Waiting Placeholder */}
             <div
               className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#161b3a] via-[#101229] to-[#080917] ${
-                rightVideoReady && !isRightVoiceOnly ? 'opacity-0' : 'opacity-100'
+                win2Host && rightVideoReady && !isRightVoiceOnly ? 'opacity-0' : 'opacity-100'
               }`}
             >
-              {opponentHost.avatar && (
-                <img
-                  src={getMediaUrl(opponentHost.avatar)}
-                  alt=""
-                  className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-125"
-                />
-              )}
-              <div className="relative z-10 flex flex-col items-center gap-1.5 px-2 text-center">
-                <div className={`${isMiniOrPip ? 'w-10 h-10' : maxParticipants >= 3 ? 'w-14 h-14' : 'w-20 h-20'} rounded-full overflow-hidden border-2 border-sky-400/70 shadow-xl bg-blue-950 flex items-center justify-center`}>
-                  {opponentHost.avatar ? (
-                    <img src={getMediaUrl(opponentHost.avatar)} alt={opponentHost.nickname} className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="font-black text-xl text-sky-200">{opponentHost.nickname.charAt(0)}</span>
+              {win2Host ? (
+                <>
+                  {win2Host.avatar && (
+                    <img
+                      src={getMediaUrl(win2Host.avatar)}
+                      alt=""
+                      className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-125"
+                    />
                   )}
-                </div>
-                {!isMiniOrPip && (
-                  <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 border border-white/10">
-                    <span className="text-[10px] font-bold text-white truncate max-w-[90px]">{opponentHost.nickname}</span>
-                    <Mic className="w-2.5 h-2.5 text-emerald-400" />
+                  <div className="relative z-10 flex flex-col items-center gap-1.5 px-2 text-center">
+                    <div className={`${isMiniOrPip ? 'w-10 h-10' : maxParticipants >= 3 ? 'w-12 h-12' : 'w-20 h-20'} rounded-full overflow-hidden border-2 border-sky-400/70 shadow-xl bg-blue-950 flex items-center justify-center`}>
+                      {win2Host.avatar ? (
+                        <img src={getMediaUrl(win2Host.avatar)} alt={win2Host.nickname} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="font-black text-xl text-sky-200">{(win2Host.nickname || 'H').charAt(0)}</span>
+                      )}
+                    </div>
+                    {!isMiniOrPip && (
+                      <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 border border-white/10">
+                        <span className="text-[10px] font-bold text-white truncate max-w-[90px]">{win2Host.nickname}</span>
+                        <Mic className="w-2.5 h-2.5 text-emerald-400" />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              ) : (
+                <div className="relative z-10 flex flex-col items-center gap-2 px-2 text-center">
+                  <div className="w-11 h-11 rounded-full border-2 border-dashed border-fuchsia-400/60 bg-fuchsia-500/10 flex items-center justify-center animate-pulse">
+                    <UsersIcon className="w-5 h-5 text-fuchsia-300" />
+                  </div>
+                  <span className="text-[11px] font-bold text-white/75 animate-pulse">Waiting for Host…</span>
+                </div>
+              )}
             </div>
+
             {isMiniOrPip ? (
               <div className="absolute bottom-1 inset-x-1 z-10 pointer-events-none flex items-center justify-between gap-1 bg-black/60 rounded px-1 py-0.5">
                 <span className="text-[9px] font-black text-sky-300 tabular-nums shrink-0">{opponentScore}</span>
-                <span className="text-[9px] font-bold text-white truncate text-right">{opponentHost.nickname}</span>
+                <span className="text-[9px] font-bold text-white truncate text-right">{win2Host?.nickname || opponentHost.nickname}</span>
               </div>
             ) : (
               <>
-                <div className="absolute top-2 right-2 z-20 flex flex-col items-end gap-1.5">
-                  <div className="flex items-center gap-1.5 pointer-events-none">
-                    <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#FFC83D] to-[#FF9F1C] px-1.5 text-[10px] font-black text-[#2a1200] shadow">{opponentHost.level || 1}</span>
-                    <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
-                      <Trophy className="h-3 w-3 text-amber-300" />
-                      <span>Win x{opponentScore.toLocaleString()}</span>
+                {maxParticipants !== 4 && (
+                  <div className="absolute top-2 right-2 z-20 flex flex-col items-end gap-1.5">
+                    <div className="flex items-center gap-1.5 pointer-events-none">
+                      <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#FFC83D] to-[#FF9F1C] px-1.5 text-[10px] font-black text-[#2a1200] shadow">{win2Host?.level || 1}</span>
+                      <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
+                        <Trophy className="h-3 w-3 text-amber-300" />
+                        <span>Win x{opponentScore.toLocaleString()}</span>
+                      </div>
                     </div>
+                    <button type="button" onClick={isCurrentHost ? handleToggleOpponentMute : undefined} aria-label={isOpponentMuted ? "Unmute opponent speaker" : "Mute opponent speaker"} className={`flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition ${isOpponentMuted ? "border-red-400/60 bg-red-600/75 text-white" : "border-white/15 bg-black/45 text-white/85"} ${isCurrentHost ? "pointer-events-auto active:scale-95" : "pointer-events-none"}`}>
+                      {isOpponentMuted ? <SpeakerOff className="h-3.5 w-3.5" /> : <SpeakerOn className="h-3.5 w-3.5" />}
+                    </button>
                   </div>
-                  <button type="button" onClick={isCurrentHost ? handleToggleOpponentMute : undefined} aria-label={isOpponentMuted ? "Unmute opponent speaker" : "Mute opponent speaker"} className={`flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition ${isOpponentMuted ? "border-red-400/60 bg-red-600/75 text-white" : "border-white/15 bg-black/45 text-white/85"} ${isCurrentHost ? "pointer-events-auto active:scale-95" : "pointer-events-none"}`}>
-                    {isOpponentMuted ? <SpeakerOff className="h-3.5 w-3.5" /> : <SpeakerOn className="h-3.5 w-3.5" />}
-                  </button>
-                </div>
-                <div className="absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none">
-                  <Mic className="h-3.5 w-3.5" />
-                </div>
-                {!isFinished && (
+                )}
+
+                {win2Host && (
+                  <div className={`absolute bottom-2 ${maxParticipants === 4 ? 'right-2' : 'left-2'} z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none`}>
+                    <Mic className="h-3.5 w-3.5" />
+                  </div>
+                )}
+
+                {/* In 4P Team PK, Bottom-Left of Window 2 carries the Flower boost button cleanly */}
+                {!isFinished && maxParticipants === 4 && (
+                  <div className="absolute bottom-2 left-2 z-20 pointer-events-auto">
+                    <AnimatePresence>
+                      {tapParticles
+                        .filter((p) => p.side === 'left')
+                        .map((p) => (
+                          <motion.span
+                            key={p.id}
+                            initial={{ opacity: 1, y: 0, x: p.offsetX, scale: 0.8 }}
+                            animate={{ opacity: 0, y: -44, x: p.offsetX, scale: 1.15 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.65, ease: 'easeOut' }}
+                            className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs font-black text-pink-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+                          >
+                            +1 🌸
+                          </motion.span>
+                        ))}
+                    </AnimatePresence>
+                    <button
+                      type="button"
+                      onClick={(e) => handleQuickTapBoost(e, 'left')}
+                      aria-label="Send free Flower boost (+1 PK point)"
+                      className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                    >
+                      🌸
+                    </button>
+                  </div>
+                )}
+
+                {/* In 2P Single PK, Bottom-Right of Window 2 carries the Egg boost button cleanly */}
+                {!isFinished && maxParticipants === 2 && (
                   <div className="absolute bottom-2 right-2 z-20 pointer-events-auto">
                     <AnimatePresence>
                       {tapParticles
@@ -2658,75 +2826,206 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               </>
             )}
           </div>
+            );
+          })()}
 
-          {/* Team PK Slot 3 (Player 3 — shown for 3-player and 4-player Team PK) */}
+          {/* Window 3: Host 3 (3P: Bottom-Right col-2 row-2, 4P: Top-Right col-2 row-1) */}
           {!isMiniOrPip && maxParticipants >= 3 && (
             <div
+              onClick={() => {
+                setSelectedSide('right');
+                setSelectedSlotIdx(2);
+                if (slot2Participant?.userId) setSelectedTargetHostId(String(slot2Participant.userId));
+              }}
               className={
                 maxParticipants === 4
-                  ? 'relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#150d26] border border-white/15'
-                  : 'relative w-full flex-1 min-h-0 overflow-hidden bg-[#150d26] border border-white/15'
+                  ? `col-start-2 row-start-1 relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#150d26] transition-colors cursor-pointer ${
+                      selectedSlotIdx === 2
+                        ? 'border-2 border-pink-500 shadow-[0_0_16px_rgba(236,72,153,0.5)]'
+                        : 'border border-white/15'
+                    }`
+                  : `col-start-2 row-start-2 relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#150d26] transition-colors cursor-pointer ${
+                      selectedSlotIdx === 2
+                        ? 'border-2 border-pink-500 shadow-[0_0_16px_rgba(236,72,153,0.5)]'
+                        : 'border border-white/15'
+                    }`
               }
             >
-              <div className={extraVideoReady[2] ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+              <div className={slot2Participant && extraVideoReady[2] ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
                 <PKVideoMount id="pk-video-slot-2" />
               </div>
-              {!extraVideoReady[2] && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-[#1f1238] via-[#130a26] to-[#0a0616] px-2 text-center">
-                  {slot2Participant ? (
-                    <>
-                      {slot2Participant.avatar && (
-                        <img src={getMediaUrl(slot2Participant.avatar)} alt="" className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-125" />
+              <div
+                className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#1f1238] via-[#130a26] to-[#0a0616] px-2 text-center ${
+                  slot2Participant && extraVideoReady[2] ? 'opacity-0' : 'opacity-100'
+                }`}
+              >
+                {slot2Participant ? (
+                  <>
+                    {slot2Participant.avatar && (
+                      <img src={getMediaUrl(slot2Participant.avatar)} alt="" className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-125" />
+                    )}
+                    <div className="relative z-10 w-12 h-12 rounded-full overflow-hidden border-2 border-fuchsia-400/70 shadow-lg bg-purple-950 flex items-center justify-center mb-1">
+                      {slot2Participant.avatar ? (
+                        <img src={getMediaUrl(slot2Participant.avatar)} alt={slot2Participant.nickname} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="font-black text-base text-purple-200">{(slot2Participant.nickname || 'P').charAt(0)}</span>
                       )}
-                      <div className="relative z-10 w-12 h-12 rounded-full overflow-hidden border-2 border-fuchsia-400/70 shadow-lg bg-purple-950 flex items-center justify-center mb-1">
-                        {slot2Participant.avatar ? (
-                          <img src={getMediaUrl(slot2Participant.avatar)} alt={slot2Participant.nickname} className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="font-black text-base text-purple-200">{(slot2Participant.nickname || 'P').charAt(0)}</span>
-                        )}
-                      </div>
-                      <span className="relative z-10 text-[10px] font-bold text-white truncate max-w-[100px] px-2 py-0.5 rounded-full bg-black/55">
-                        {slot2Participant.nickname || 'Player 3'}
+                    </div>
+                    <div className="relative z-10 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 border border-white/10">
+                      <span className="text-[10px] font-bold text-white truncate max-w-[88px]">
+                        {slot2Participant.nickname || 'Host 3'}
                       </span>
-                    </>
-                  ) : (
-                    <span className="text-[11px] font-bold text-white/45">Waiting Player 3…</span>
-                  )}
+                      <Mic className="w-2.5 h-2.5 text-emerald-400" />
+                    </div>
+                  </>
+                ) : (
+                  <div className="relative z-10 flex flex-col items-center gap-2">
+                    <div className="w-11 h-11 rounded-full border-2 border-dashed border-sky-400/60 bg-sky-500/10 flex items-center justify-center animate-pulse">
+                      <UsersIcon className="w-5 h-5 text-sky-300" />
+                    </div>
+                    <span className="text-[11px] font-bold text-white/75 animate-pulse">Waiting for Host…</span>
+                  </div>
+                )}
+              </div>
+
+              {/* In 4P mode Window 3 is Top-Right, so it shows Team B's Win x{score} + speaker toggle */}
+              {maxParticipants === 4 && (
+                <div className="absolute top-2 right-2 z-20 flex flex-col items-end gap-1.5">
+                  <div className="flex items-center gap-1.5 pointer-events-none">
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#FFC83D] to-[#FF9F1C] px-1.5 text-[10px] font-black text-[#2a1200] shadow">{slot2Participant?.level || 1}</span>
+                    <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
+                      <Trophy className="h-3 w-3 text-amber-300" />
+                      <span>Win x{opponentScore.toLocaleString()}</span>
+                    </div>
+                  </div>
+                  <button type="button" onClick={isCurrentHost ? handleToggleOpponentMute : undefined} aria-label={isOpponentMuted ? "Unmute opponent speaker" : "Mute opponent speaker"} className={`flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition ${isOpponentMuted ? "border-red-400/60 bg-red-600/75 text-white" : "border-white/15 bg-black/45 text-white/85"} ${isCurrentHost ? "pointer-events-auto active:scale-95" : "pointer-events-none"}`}>
+                    {isOpponentMuted ? <SpeakerOff className="h-3.5 w-3.5" /> : <SpeakerOn className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              )}
+
+              {slot2Participant && (
+                <div className="absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none">
+                  <Mic className="h-3.5 w-3.5" />
+                </div>
+              )}
+
+              {/* In 3P Team PK, Window 3 is Bottom-Right -> renders the Egg quick-tap button cleanly */}
+              {!isFinished && maxParticipants === 3 && (
+                <div className="absolute bottom-2 right-2 z-20 pointer-events-auto">
+                  <AnimatePresence>
+                    {tapParticles
+                      .filter((p) => p.side === 'right')
+                      .map((p) => (
+                        <motion.span
+                          key={p.id}
+                          initial={{ opacity: 1, y: 0, x: p.offsetX, scale: 0.8 }}
+                          animate={{ opacity: 0, y: -44, x: p.offsetX, scale: 1.15 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.65, ease: 'easeOut' }}
+                          className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs font-black text-amber-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+                        >
+                          +1 🍳
+                        </motion.span>
+                      ))}
+                  </AnimatePresence>
+                  <button
+                    type="button"
+                    onClick={(e) => handleQuickTapBoost(e, 'right')}
+                    aria-label="Send free Egg boost (+1 PK point)"
+                    className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                  >
+                    🍳
+                  </button>
                 </div>
               )}
             </div>
           )}
 
-          {/* Close 3-player right stack wrapper (if maxParticipants === 3) */}
-          </div>
-
-          {/* Team PK Slot 4 (Player 4 — shown for 4-player Team PK 2x2 grid) */}
+          {/* Window 4: Host 4 (4P: Bottom-Right col-2 row-2) */}
           {!isMiniOrPip && maxParticipants >= 4 && (
-            <div className="relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#1a0f2e] border border-white/15">
-              <div className={extraVideoReady[3] ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+            <div
+              onClick={() => {
+                setSelectedSide('right');
+                setSelectedSlotIdx(3);
+                if (slot3Participant?.userId) setSelectedTargetHostId(String(slot3Participant.userId));
+              }}
+              className={`col-start-2 row-start-2 relative w-full h-full min-w-0 min-h-0 overflow-hidden bg-[#1a0f2e] transition-colors cursor-pointer ${
+                selectedSlotIdx === 3
+                  ? 'border-2 border-pink-500 shadow-[0_0_16px_rgba(236,72,153,0.5)]'
+                  : 'border border-white/15'
+              }`}
+            >
+              <div className={slot3Participant && extraVideoReady[3] ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
                 <PKVideoMount id="pk-video-slot-3" />
               </div>
-              {!extraVideoReady[3] && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-[#24133e] via-[#140b29] to-[#0a0616] px-2 text-center">
-                  {slot3Participant ? (
-                    <>
-                      {slot3Participant.avatar && (
-                        <img src={getMediaUrl(slot3Participant.avatar)} alt="" className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-125" />
+              <div
+                className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#24133e] via-[#140b29] to-[#0a0616] px-2 text-center ${
+                  slot3Participant && extraVideoReady[3] ? 'opacity-0' : 'opacity-100'
+                }`}
+              >
+                {slot3Participant ? (
+                  <>
+                    {slot3Participant.avatar && (
+                      <img src={getMediaUrl(slot3Participant.avatar)} alt="" className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-30 scale-125" />
+                    )}
+                    <div className="relative z-10 w-12 h-12 rounded-full overflow-hidden border-2 border-pink-400/70 shadow-lg bg-pink-950 flex items-center justify-center mb-1">
+                      {slot3Participant.avatar ? (
+                        <img src={getMediaUrl(slot3Participant.avatar)} alt={slot3Participant.nickname} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="font-black text-base text-pink-200">{(slot3Participant.nickname || 'P').charAt(0)}</span>
                       )}
-                      <div className="relative z-10 w-12 h-12 rounded-full overflow-hidden border-2 border-pink-400/70 shadow-lg bg-pink-950 flex items-center justify-center mb-1">
-                        {slot3Participant.avatar ? (
-                          <img src={getMediaUrl(slot3Participant.avatar)} alt={slot3Participant.nickname} className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="font-black text-base text-pink-200">{(slot3Participant.nickname || 'P').charAt(0)}</span>
-                        )}
-                      </div>
-                      <span className="relative z-10 text-[10px] font-bold text-white truncate max-w-[100px] px-2 py-0.5 rounded-full bg-black/55">
-                        {slot3Participant.nickname || 'Player 4'}
+                    </div>
+                    <div className="relative z-10 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 border border-white/10">
+                      <span className="text-[10px] font-bold text-white truncate max-w-[88px]">
+                        {slot3Participant.nickname || 'Host 4'}
                       </span>
-                    </>
-                  ) : (
-                    <span className="text-[11px] font-bold text-white/45">Waiting Player 4…</span>
-                  )}
+                      <Mic className="w-2.5 h-2.5 text-emerald-400" />
+                    </div>
+                  </>
+                ) : (
+                  <div className="relative z-10 flex flex-col items-center gap-2">
+                    <div className="w-11 h-11 rounded-full border-2 border-dashed border-pink-400/60 bg-pink-500/10 flex items-center justify-center animate-pulse">
+                      <UsersIcon className="w-5 h-5 text-pink-300" />
+                    </div>
+                    <span className="text-[11px] font-bold text-white/75 animate-pulse">Waiting for Host…</span>
+                  </div>
+                )}
+              </div>
+
+              {slot3Participant && (
+                <div className="absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none">
+                  <Mic className="h-3.5 w-3.5" />
+                </div>
+              )}
+
+              {/* In 4P Team PK, Bottom-Right of Window 4 carries the Egg boost button cleanly */}
+              {!isFinished && (
+                <div className="absolute bottom-2 right-2 z-20 pointer-events-auto">
+                  <AnimatePresence>
+                    {tapParticles
+                      .filter((p) => p.side === 'right')
+                      .map((p) => (
+                        <motion.span
+                          key={p.id}
+                          initial={{ opacity: 1, y: 0, x: p.offsetX, scale: 0.8 }}
+                          animate={{ opacity: 0, y: -44, x: p.offsetX, scale: 1.15 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.65, ease: 'easeOut' }}
+                          className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs font-black text-amber-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+                        >
+                          +1 🍳
+                        </motion.span>
+                      ))}
+                  </AnimatePresence>
+                  <button
+                    type="button"
+                    onClick={(e) => handleQuickTapBoost(e, 'right')}
+                    aria-label="Send free Egg boost (+1 PK point)"
+                    className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                  >
+                    🍳
+                  </button>
                 </div>
               )}
             </div>
@@ -2755,7 +3054,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             messages={messages}
             initialGlobalFeed={overlayGlobalFeed}
             initialRoomEvents={overlayRoomEvents}
-            onOpenGiftTab={() => onSendGift(ownHost.userId, 'left')}
+            onOpenGiftTab={() =>
+              onSendGift(
+                selectedTargetHostId || (selectedSide === 'left' ? ownHost.userId : opponentHost.userId),
+                selectedSide
+              )
+            }
             onMinimizeBeforeNavigate={onMinimize}
           />
         </div>
@@ -2797,7 +3101,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           if (onOpenGift) {
             onOpenGift();
           } else {
-            onSendGift(ownHost.userId, 'left');
+            onSendGift(
+              selectedTargetHostId || (selectedSide === 'left' ? ownHost.userId : opponentHost.userId),
+              selectedSide
+            );
           }
         }}
       />

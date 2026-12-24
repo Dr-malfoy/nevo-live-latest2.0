@@ -10,8 +10,9 @@
     "packages/app-coin"
   ],
   "scripts": {
-    "dev": "npm run build:shared && concurrently \"npm run dev:backend\" \"npm run dev:user\" \"npm run dev:admin\" \"npm run dev:coin\"",
+    "dev": "npm run build:shared && concurrently \"npm run dev:backend\" \"npm run dev:face\" \"npm run dev:user\" \"npm run dev:admin\" \"npm run dev:coin\"",
     "dev:backend": "npm run dev -w packages/backend",
+    "dev:face": "powershell -ExecutionPolicy Bypass -File packages/face-service/start.ps1",
     "dev:user": "npm run dev -w packages/app-user",
     "dev:admin": "npm run dev -w packages/app-admin",
     "dev:coin": "npm run dev -w packages/app-coin",

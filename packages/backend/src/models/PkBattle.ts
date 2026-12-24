@@ -23,6 +23,20 @@ export interface IPkParticipant {
   type?: 'video' | 'voice';
 }
 
+export interface IPkPendingInvitee {
+  userId: Schema.Types.ObjectId;
+  streamId?: string;
+  roomId?: string;
+  roomType?: 'live' | 'party';
+  nickname: string;
+  avatar?: string;
+  level?: number;
+  agoraChannel?: string;
+  type?: 'video' | 'voice';
+  status: 'pending' | 'accepted' | 'declined' | 'timed_out';
+  invitedAt: Date;
+}
+
 export interface IPkBattleDocument extends Document {
   type: 'friend' | 'random' | 'team';
   pkMode?: PkMode;
@@ -35,6 +49,7 @@ export interface IPkBattleDocument extends Document {
   teamA: Schema.Types.ObjectId[];
   teamB: Schema.Types.ObjectId[];
   participants?: IPkParticipant[];
+  pendingInvitees?: IPkPendingInvitee[];
   scoreA: number;
   scoreB: number;
   durationSeconds?: number;
@@ -80,6 +95,21 @@ const pkBattleSchema = new Schema<IPkBattleDocument>(
         agoraChannel: String,
         score: { type: Number, default: 0 },
         type: { type: String, enum: ['video', 'voice'], default: 'video' },
+      },
+    ],
+    pendingInvitees: [
+      {
+        userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        streamId: String,
+        roomId: String,
+        roomType: { type: String, enum: ['live', 'party'], default: 'live' },
+        nickname: { type: String, default: 'Host' },
+        avatar: { type: String, default: '' },
+        level: { type: Number, default: 1 },
+        agoraChannel: String,
+        type: { type: String, enum: ['video', 'voice'], default: 'video' },
+        status: { type: String, enum: ['pending', 'accepted', 'declined', 'timed_out'], default: 'pending' },
+        invitedAt: { type: Date, default: Date.now },
       },
     ],
     scoreA: { type: Number, default: 0 },

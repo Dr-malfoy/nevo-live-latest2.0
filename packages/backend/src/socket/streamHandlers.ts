@@ -1461,6 +1461,11 @@ export const registerStreamHandlers = (socket: Socket): void => {
         targetHostId: data.targetHostId,
         targetStreamId: data.targetStreamId,
         durationMinutes: Number(data.durationMinutes) || 3,
+        pkMode: data.pkMode,
+        maxParticipants: data.maxParticipants ? Number(data.maxParticipants) : undefined,
+        roomType: data.roomType,
+        partyRoomId: data.partyRoomId,
+        battleId: data.battleId,
       });
     } catch (e: any) {
       socket.emit('pk:live:error', { message: e?.message || 'Failed to send PK invitation' });

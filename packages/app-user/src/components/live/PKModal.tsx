@@ -11,7 +11,7 @@ import {
   PiClockCountdownBold as CountdownIcon,
   PiFastForwardBold as SkipForward,
 } from 'react-icons/pi';
-import { pkApi, type LiveOpponentHost, type PkModeType } from '../../api/pk.api';
+import { pkApi, type LiveOpponentHost, type PkModeType, type PkLobbyState } from '../../api/pk.api';
 import { usersApi } from '../../api';
 import { useUIStore } from '../../stores';
 import { getMediaUrl } from '../../lib/media';
@@ -48,6 +48,7 @@ export const PKModal: React.FC<PKModalProps> = ({
   const [invitingId, setInvitingId] = useState<string | null>(null);
   const [messengerInvitedIds, setMessengerInvitedIds] = useState<Record<string, boolean>>({});
   const [activeTeamBattleId, setActiveTeamBattleId] = useState<string | undefined>(undefined);
+  const [lobbyState, setLobbyState] = useState<PkLobbyState | null>(null);
 
   const effectivePkMode: PkModeType =
     pkCategory === 'single' ? 'single' : teamSize === 4 ? 'team_4' : 'team_3';
@@ -97,6 +98,7 @@ export const PKModal: React.FC<PKModalProps> = ({
       setMatchQueue([]);
       setMatchIndex(0);
       setInvitingId(null);
+      setLobbyState(null);
       if (reason) showToast(reason, 'info');
     },
     [clearCountdown, showToast]
@@ -225,9 +227,12 @@ export const PKModal: React.FC<PKModalProps> = ({
     [streamId, duration, onInviteSent, showToast, clearCountdown, stopMatchmaking]
   );
 
-  // Start automatic sequential matchmaking queue
+  // Start automatic sequential matchmaking (1v1) or Progressive Multi-Slot Team PK (3P / 4P)
   const handleStartRandomMatchmaking = async () => {
     if (isMatchmaking) {
+      if (lobbyState?.battleId && socket) {
+        socket.emit('pk:live:battle:end', { battleId: lobbyState.battleId });
+      }
       stopMatchmaking('Matchmaking stopped');
       return;
     }
@@ -236,7 +241,33 @@ export const PKModal: React.FC<PKModalProps> = ({
     setNoOpponentFound(false);
 
     try {
-      // Actively search for live / party hosts
+      // Multi-slot Team PK progressive matchmaking (3-Host / 4-Host)
+      if (effectiveMaxParticipants > 2) {
+        const res = await pkApi.startTeamMatchmaking({
+          inviterStreamId: streamId,
+          durationMinutes: Math.round(duration / 60),
+          pkMode: effectivePkMode,
+          maxParticipants: effectiveMaxParticipants,
+          roomType,
+          partyRoomId,
+        });
+        if (!res || res.noOpponentFound || !res.battleId) {
+          setNoOpponentFound(true);
+          showToast('No Opponent Found', 'info');
+          return;
+        }
+        setActiveTeamBattleId(res.battleId);
+        setLobbyState(res);
+        isMatchmakingRef.current = true;
+        setIsMatchmaking(true);
+        showToast(
+          `Team PK (${res.totalSlots}P): Sent invites to ${res.pendingInvitees?.length || 0} hosts!`,
+          'success'
+        );
+        return;
+      }
+
+      // 1v1 Single PK sequential queue
       const res = await pkApi.getLiveOpponents(streamId, roomType);
       const freshRandom = res?.random || [];
       const freshFriends = res?.friends || [];
@@ -278,13 +309,13 @@ export const PKModal: React.FC<PKModalProps> = ({
     sendMatchRequestAtIndex(matchIndexRef.current + 1);
   };
 
-  // Single host invite (from Friends tab or Custom UID tab)
+  // Single / Multi-slot host invite (from Friends tab or Custom UID tab)
   const handleSingleInvite = async (opponent: LiveOpponentHost) => {
-    if (isMatchmaking) {
+    if (isMatchmaking && effectiveMaxParticipants <= 2) {
       showToast('Random matchmaking is active. Please cancel it first.', 'info');
       return;
     }
-    if (pendingOpponent) {
+    if (pendingOpponent && effectiveMaxParticipants <= 2) {
       showToast('A challenge is already pending. Please wait or cancel it.', 'info');
       return;
     }
@@ -297,7 +328,7 @@ export const PKModal: React.FC<PKModalProps> = ({
 
     try {
       setInvitingId(hostId);
-      await pkApi.inviteLivePk({
+      const res = await pkApi.inviteLivePk({
         inviterStreamId: streamId,
         targetHostId: hostId,
         targetStreamId: opponent.streamId,
@@ -308,6 +339,18 @@ export const PKModal: React.FC<PKModalProps> = ({
         partyRoomId,
         battleId: activeTeamBattleId || pkBattle?.battleId,
       });
+
+      const createdBattleId = res?._id || res?.battleId;
+      if (effectiveMaxParticipants > 2 && createdBattleId) {
+        setActiveTeamBattleId(String(createdBattleId));
+        setMessengerInvitedIds((prev) => ({ ...prev, [hostId]: true }));
+        showToast(
+          `Team PK (${effectiveMaxParticipants}P) invite sent to ${opponent.nickname || 'Host'}!`,
+          'success'
+        );
+        onInviteSent?.(opponent, duration);
+        return;
+      }
 
       setPendingOpponent(opponent);
       setPendingCountdown(15);
@@ -327,18 +370,22 @@ export const PKModal: React.FC<PKModalProps> = ({
       }, 1000);
     } catch (err: any) {
       showToast(err?.message || 'Failed to send PK invitation', 'error');
-      setPendingOpponent(null);
+      if (effectiveMaxParticipants <= 2) setPendingOpponent(null);
     } finally {
       setInvitingId(null);
     }
   };
 
-  // Socket listeners for real-time declined / battle started
+  // Socket listeners for real-time declined / lobby progress / battle started
   useEffect(() => {
     if (!socket) return;
 
     const handleDeclined = (data: any) => {
       console.log('[PKModal] Received pk:live:declined event:', data);
+      if (data?.autoRequeued) {
+        showToast(data?.message || 'Host declined — rotating slot to next host...', 'info');
+        return;
+      }
       if (isMatchmakingRef.current) {
         showToast(
           `${pendingOpponent?.nickname || 'Host'} declined. Automatically trying next host...`,
@@ -353,16 +400,27 @@ export const PKModal: React.FC<PKModalProps> = ({
       }
     };
 
+    const handleLobbyUpdated = (data: PkLobbyState) => {
+      if (!data?.battleId) return;
+      setLobbyState(data);
+      setActiveTeamBattleId(data.battleId);
+      if (data.status === 'ended') {
+        stopMatchmaking();
+      }
+    };
+
     const handleBattleStart = () => {
       stopMatchmaking();
       onClose();
     };
 
     socket.on('pk:live:declined', handleDeclined);
+    socket.on('pk:lobby_updated', handleLobbyUpdated);
     socket.on('pk:live:start', handleBattleStart);
 
     return () => {
       socket.off('pk:live:declined', handleDeclined);
+      socket.off('pk:lobby_updated', handleLobbyUpdated);
       socket.off('pk:live:start', handleBattleStart);
     };
   }, [socket, pendingOpponent, showToast, clearCountdown, sendMatchRequestAtIndex, stopMatchmaking, onClose]);
@@ -470,6 +528,54 @@ export const PKModal: React.FC<PKModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Live Team PK Lobby Progress Banner (e.g. 1/3, 2/3, 2/4) */}
+        {lobbyState && lobbyState.battleId && (lobbyState.totalSlots || 2) > 2 && (
+          <div className="bg-indigo-950/80 border-b border-fuchsia-400/30 px-5 py-2.5 flex items-center justify-between gap-2 text-white">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/50 text-[10px] font-black text-fuchsia-200 tabular-nums">
+                  {lobbyState.filledSlots}/{lobbyState.totalSlots} Joined
+                </span>
+                <span className="text-xs font-bold text-white truncate">
+                  {(lobbyState.searchingSlots || 0) > 0
+                    ? `Searching ${lobbyState.searchingSlots} remaining host${(lobbyState.searchingSlots || 0) > 1 ? 's' : ''}…`
+                    : 'All Team PK slots filled!'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                {Array.from({ length: lobbyState.totalSlots }).map((_, idx) => {
+                  const joined = lobbyState.participants?.[idx];
+                  const pending = !joined ? lobbyState.pendingInvitees?.[idx - (lobbyState.participants?.length || 1)] : null;
+                  return (
+                    <span
+                      key={idx}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                        joined
+                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                          : 'bg-white/5 border-white/15 text-white/60 animate-pulse'
+                      }`}
+                    >
+                      {joined ? `✓ ${joined.nickname}` : pending ? `⏳ ${pending.nickname}` : `Slot ${idx + 1} Searching…`}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (lobbyState.battleId && socket) {
+                  socket.emit('pk:live:battle:end', { battleId: lobbyState.battleId });
+                }
+                stopMatchmaking('Team PK cancelled');
+              }}
+              className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-red-500/30 text-white text-[11px] font-bold shrink-0"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
 
         {/* Active Pending Challenge or Matchmaking Status Bar */}
         <AnimatePresence>
@@ -733,17 +839,74 @@ export const PKModal: React.FC<PKModalProps> = ({
                   <Shuffle className="w-10 h-10 text-white" />
                 </div>
                 <span className="absolute -bottom-1 -right-1 px-2 py-0.5 rounded-full bg-pink-500 text-[10px] font-black uppercase text-white shadow">
-                  1v1 Auto
+                  {pkCategory === 'team' ? `${teamSize}P Auto` : '1v1 Auto'}
                 </span>
               </div>
 
-              <h4 className="text-base font-extrabold text-white">Random 1v1 Battle</h4>
+              <h4 className="text-base font-extrabold text-white">
+                {pkCategory === 'team' ? `Random ${teamSize}-Player Team PK` : 'Random 1v1 Battle'}
+              </h4>
               <p className="text-xs text-white/50 max-w-xs mt-1 mb-5">
-                Automatically challenges live hosts one-by-one. If one declines or times out, it moves
-                to the next!
+                {pkCategory === 'team'
+                  ? `Simultaneously invites ${teamSize - 1} hosts and auto-fills any remaining or declined slots!`
+                  : 'Automatically challenges live hosts one-by-one. If one declines or times out, it moves to the next!'}
               </p>
 
-              {isMatchmaking && pendingOpponent ? (
+              {isMatchmaking && effectiveMaxParticipants > 2 && lobbyState ? (
+                <div className="w-full p-4 rounded-2xl bg-white/5 border border-fuchsia-500/40 flex flex-col items-center gap-3">
+                  <div className="flex items-center justify-between w-full border-b border-white/10 pb-2">
+                    <span className="text-[11px] font-black text-fuchsia-300 uppercase tracking-wider">
+                      Team PK Lobby ({lobbyState.filledSlots}/{lobbyState.totalSlots})
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1">
+                      <Spinner className="w-3 h-3 animate-spin" />
+                      Auto-filling slots…
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 w-full">
+                    {Array.from({ length: lobbyState.totalSlots }).map((_, idx) => {
+                      const p = lobbyState.participants?.[idx];
+                      const pend = !p ? lobbyState.pendingInvitees?.[idx - (lobbyState.participants?.length || 1)] : null;
+                      return (
+                        <div
+                          key={idx}
+                          className={`p-2 rounded-xl border text-left flex items-center gap-2 ${
+                            p ? 'bg-emerald-500/15 border-emerald-400/40' : 'bg-white/5 border-white/10'
+                          }`}
+                        >
+                          <div className="w-7 h-7 rounded-full bg-purple-900/70 flex items-center justify-center text-[10px] font-black shrink-0 overflow-hidden">
+                            {p?.avatar || pend?.avatar ? (
+                              <img src={getMediaUrl(p?.avatar || pend?.avatar || '')} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              (p?.nickname || pend?.nickname || `H${idx + 1}`).charAt(0)
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-bold text-white truncate">
+                              {p ? p.nickname : pend ? pend.nickname : `Host ${idx + 1}`}
+                            </p>
+                            <p className={`text-[9px] font-semibold ${p ? 'text-emerald-300' : 'text-amber-300 animate-pulse'}`}>
+                              {p ? 'Joined ✓' : pend ? 'Invited…' : 'Searching…'}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (lobbyState.battleId && socket) {
+                        socket.emit('pk:live:battle:end', { battleId: lobbyState.battleId });
+                      }
+                      stopMatchmaking('Team PK matchmaking stopped');
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-red-500/25 text-white text-xs font-bold border border-white/10 transition-colors"
+                  >
+                    Cancel Team PK Search
+                  </button>
+                </div>
+              ) : isMatchmaking && pendingOpponent ? (
                 <div className="w-full p-4 rounded-2xl bg-white/5 border border-purple-500/40 flex flex-col items-center gap-3">
                   <div className="flex items-center justify-between w-full border-b border-white/5 pb-2">
                     <span className="text-[11px] font-bold text-purple-300 uppercase tracking-wider">
@@ -828,7 +991,11 @@ export const PKModal: React.FC<PKModalProps> = ({
                     ) : (
                       <>
                         <Swords className="w-5 h-5" />
-                        {noOpponentFound ? 'Search Again' : 'Search for Random PK'}
+                        {noOpponentFound
+                          ? 'Search Again'
+                          : pkCategory === 'team'
+                          ? `Search for ${teamSize}P Team PK`
+                          : 'Search for Random PK'}
                       </>
                     )}
                   </button>

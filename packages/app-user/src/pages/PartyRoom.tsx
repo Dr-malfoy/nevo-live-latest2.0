@@ -808,8 +808,25 @@ export const PartyRoom = ({
       );
     };
 
+    const onPkLobbyUpdated = (data: any) => {
+      if (!data?.battleId) return;
+      setPkBattle((prev: any) => {
+        if (!prev || String(prev.battleId) !== String(data.battleId)) return prev;
+        return {
+          ...prev,
+          pkMode: data.pkMode || prev.pkMode,
+          maxParticipants: data.maxParticipants || prev.maxParticipants,
+          filledSlots: data.filledSlots ?? prev.filledSlots,
+          totalSlots: data.totalSlots ?? prev.totalSlots,
+          participants: Array.isArray(data.participants) ? data.participants : prev.participants,
+          pendingInvitees: Array.isArray(data.pendingInvitees) ? data.pendingInvitees : prev.pendingInvitees,
+        };
+      });
+    };
+
     socket.on('pk:live:invite', onPkInvite);
     socket.on('pk:live:start', onPkStart);
+    socket.on('pk:lobby_updated', onPkLobbyUpdated);
     socket.on('pk:live:score', onPkScore);
     socket.on('pk:live:end', onPkEnd);
 
@@ -839,6 +856,7 @@ export const PartyRoom = ({
       socket.off('party:seat_updated', onPartySeatUpdated);
       socket.off('pk:live:invite', onPkInvite);
       socket.off('pk:live:start', onPkStart);
+      socket.off('pk:lobby_updated', onPkLobbyUpdated);
       socket.off('pk:live:score', onPkScore);
       socket.off('pk:live:end', onPkEnd);
       if (seatRequestTimerRef.current) clearTimeout(seatRequestTimerRef.current);

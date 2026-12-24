@@ -29,7 +29,16 @@ if (process.env.CLOUDINARY_URL && (!cloudinaryCloudName || !cloudinaryApiKey || 
   }
 }
 
-const rawFaceServiceUrl = (process.env.FACE_AI_SERVICE_URL || process.env.FACE_SERVICE_URL || 'http://127.0.0.1:8001').trim().replace(/\/+$/, '');
+const defaultFaceServiceUrl = process.env.RENDER
+  ? 'https://navolive-face-service.onrender.com'
+  : 'http://127.0.0.1:8001';
+const rawFaceServiceUrl = (
+  process.env.FACE_AI_SERVICE_URL ||
+  process.env.FACE_SERVICE_URL ||
+  defaultFaceServiceUrl
+)
+  .trim()
+  .replace(/\/+$/, '');
 const normalizedFaceServiceUrl = /^https?:\/\//i.test(rawFaceServiceUrl)
   ? rawFaceServiceUrl
   : `http://${rawFaceServiceUrl}`;

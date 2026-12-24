@@ -4,5 +4,10 @@ $PythonExe = Join-Path $ScriptDir ".venv\Scripts\python.exe"
 if (-not (Test-Path $PythonExe)) {
   $PythonExe = "python"
 }
-& $PythonExe download_models.py
-& $PythonExe -m uvicorn main:app --host 0.0.0.0 --port $env:PORT
+Push-Location $ScriptDir
+try {
+  & $PythonExe download_models.py
+  & $PythonExe -m uvicorn main:app --host 0.0.0.0 --port $env:PORT
+} finally {
+  Pop-Location
+}

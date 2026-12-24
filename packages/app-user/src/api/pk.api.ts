@@ -48,10 +48,37 @@ export interface PkParticipantInfo {
   type?: 'video' | 'voice';
 }
 
+export interface PkPendingInviteeInfo {
+  userId: string;
+  streamId?: string;
+  roomId?: string;
+  nickname: string;
+  avatar?: string;
+  level?: number;
+  status: 'pending' | 'accepted' | 'declined' | 'timed_out';
+}
+
+export interface PkLobbyState {
+  battleId: string | null;
+  noOpponentFound?: boolean;
+  pkMode?: PkModeType;
+  maxParticipants?: number;
+  status?: 'pending' | 'active' | 'ended';
+  filledSlots: number;
+  totalSlots: number;
+  remainingSlots?: number;
+  searchingSlots?: number;
+  isFull?: boolean;
+  participants: PkParticipantInfo[];
+  pendingInvitees: PkPendingInviteeInfo[];
+}
+
 export interface LivePkBattleState {
   battleId: string;
   pkMode?: PkModeType;
   maxParticipants?: number;
+  filledSlots?: number;
+  totalSlots?: number;
   roomType?: 'live' | 'party';
   partyRoomId?: string;
   streamIdA: string;
@@ -61,6 +88,7 @@ export interface LivePkBattleState {
   scoreA: number;
   scoreB: number;
   participants?: PkParticipantInfo[];
+  pendingInvitees?: PkPendingInviteeInfo[];
   hostA: {
     _id: string;
     nickname: string;
@@ -144,6 +172,19 @@ export const pkApi = {
       battleId: data.battleId,
     };
     const res = await client.post('/pk/live-invite', payload);
+    return res.data?.data ?? res.data;
+  },
+
+  startTeamMatchmaking: async (data: {
+    inviterStreamId?: string;
+    durationMinutes?: number;
+    pkMode?: PkModeType;
+    maxParticipants?: number;
+    roomType?: 'live' | 'party';
+    partyRoomId?: string;
+    targetHostIds?: string[];
+  }): Promise<PkLobbyState> => {
+    const res = await client.post('/pk/team-matchmaking', data);
     return res.data?.data ?? res.data;
   },
 

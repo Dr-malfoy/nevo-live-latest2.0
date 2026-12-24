@@ -101,6 +101,24 @@ export const pkController = {
     } catch (error) { next(error); }
   },
 
+  async startTeamMatchmaking(req: Request, res: Response, next: NextFunction) {
+    try {
+      const inviterId = req.user!.userId;
+      const { inviterStreamId, durationMinutes, pkMode, maxParticipants, roomType, partyRoomId, targetHostIds } = req.body;
+      const result = await pkService.startTeamMatchmaking({
+        inviterId,
+        inviterStreamId,
+        durationMinutes: Number(durationMinutes) || 3,
+        pkMode,
+        maxParticipants: maxParticipants ? Number(maxParticipants) : undefined,
+        roomType,
+        partyRoomId,
+        targetHostIds: Array.isArray(targetHostIds) ? targetHostIds : undefined,
+      });
+      sendSuccess(res, result, 'Team PK matchmaking started', 201);
+    } catch (error) { next(error); }
+  },
+
   async sendPlayerPkInvite(req: Request, res: Response, next: NextFunction) {
     try {
       const inviterId = req.user!.userId;
