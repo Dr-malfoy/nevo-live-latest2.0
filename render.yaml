@@ -23,10 +23,7 @@ services:
       - key: CLIENT_URL
         value: https://navolive-app-user-jq5o.onrender.com
       - key: FACE_AI_SERVICE_URL
-        fromService:
-          type: web
-          name: navolive-face-service
-          property: url
+        value: https://navolive-face-service.onrender.com
       - key: FACE_SIMILARITY_THRESHOLD
         value: "0.45"
       - key: FACE_SERVICE_TIMEOUT_MS
@@ -101,8 +98,9 @@ services:
         value: "0.75"
 
   # Render static site for the User App (React SPA)
-  - type: static
+  - type: web
     name: navolive-app-user
+    runtime: static
     buildCommand: npm install --include=dev && npm run build:shared && npm --prefix packages/app-user run build
     staticPublishPath: ./packages/app-user/dist
     routes:
@@ -111,8 +109,9 @@ services:
         destination: /index.html
 
   # Render static site for the Admin Panel (React SPA)
-  - type: static
+  - type: web
     name: nevo-live-app-admin
+    runtime: static
     buildCommand: npm install --include=dev && npm run build:shared && npm run build:admin
     staticPublishPath: ./packages/app-admin/dist
     routes:

@@ -29,6 +29,11 @@ if (process.env.CLOUDINARY_URL && (!cloudinaryCloudName || !cloudinaryApiKey || 
   }
 }
 
+const rawFaceServiceUrl = (process.env.FACE_AI_SERVICE_URL || process.env.FACE_SERVICE_URL || 'http://127.0.0.1:8001').trim().replace(/\/+$/, '');
+const normalizedFaceServiceUrl = /^https?:\/\//i.test(rawFaceServiceUrl)
+  ? rawFaceServiceUrl
+  : `http://${rawFaceServiceUrl}`;
+
 export const env = {
   port: parseInt(process.env.PORT || '5000', 10),
   mongoUri: process.env.MONGO_URI || 'mongodb://localhost:27017/bogolive',
@@ -46,7 +51,7 @@ export const env = {
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || '',
 
   faceService: {
-    url: (process.env.FACE_AI_SERVICE_URL || process.env.FACE_SERVICE_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
+    url: normalizedFaceServiceUrl,
     similarityThreshold: parseFloat(process.env.FACE_SIMILARITY_THRESHOLD || '0.45') || 0.45,
     timeoutMs: parseInt(process.env.FACE_SERVICE_TIMEOUT_MS || '30000', 10) || 30000,
   },
