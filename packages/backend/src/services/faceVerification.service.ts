@@ -11,7 +11,9 @@ import { uploadService } from './upload.service';
 import { extractClientIp } from '../utils/requestInfo';
 import { getIO } from '../socket';
 
-const EMBEDDING_DIM = 512;
+export const EMBEDDING_DIM = 128;
+const MIN_L2_NORM = 0.95;
+const MAX_L2_NORM = 1.05;
 const PENDING_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const BACKEND_TMP_DIR = path.resolve(__dirname, '../../.tmp');
 
@@ -66,9 +68,13 @@ function computeNorm(vec: ArrayLike<number>): number {
   return Math.sqrt(sum);
 }
 
-export function normalizeEmbedding(raw: number[]): number[] {
+export function validateAndNormalizeEmbedding(raw: number[], requireUnitNorm = true): number[] {
   if (!Array.isArray(raw) || raw.length !== EMBEDDING_DIM) {
-    throw new AppError(`Invalid face embedding vector length (expected ${EMBEDDING_DIM})`, 400, 'INVALID_EMBEDDING');
+    throw new AppError(
+      `Invalid face embedding vector length (expected ${EMBEDDING_DIM})`,
+      400,
+      'INVALID_EMBEDDING'
+    );
   }
   for (let i = 0; i < raw.length; i++) {
     if (typeof raw[i] !== 'number' || !Number.isFinite(raw[i])) {
@@ -79,8 +85,17 @@ export function normalizeEmbedding(raw: number[]): number[] {
   if (norm <= 1e-12) {
     throw new AppError('Face embedding vector has zero magnitude', 400, 'INVALID_EMBEDDING');
   }
+  if (requireUnitNorm && (norm < MIN_L2_NORM || norm > MAX_L2_NORM)) {
+    throw new AppError(
+      `Face embedding integrity validation failed (L2 norm ${norm.toFixed(3)} out of bounds)`,
+      400,
+      'INVALID_EMBEDDING_NORM'
+    );
+  }
   return raw.map((v) => v / norm);
 }
+
+export const normalizeEmbedding = (raw: number[]): number[] => validateAndNormalizeEmbedding(raw, false);
 
 export function hashEmbedding(embedding: number[]): string {
   const canonical = embedding.map((v) => Number(v.toFixed(6))).join(',');
@@ -108,16 +123,32 @@ async function saveBufferAsImageUrl(
 ): Promise<string> {
   ensureTmpDir();
   const ext = mimetype?.includes('png') ? '.png' : '.jpg';
-  const tempPath = path.join(BACKEND_TMP_DIR, `face_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
+  const tempPath = path.join(
+    BACKEND_TMP_DIR,
+    `face_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`
+  );
   fs.writeFileSync(tempPath, buffer);
   try {
-    return await uploadService.uploadImage(tempPath, 'verification', originalname || `face${ext}`, mimetype || 'image/jpeg');
+    return await uploadService.uploadImage(
+      tempPath,
+      'verification',
+      originalname || `face${ext}`,
+      mimetype || 'image/jpeg'
+    );
   } catch {
     if (fs.existsSync(tempPath)) {
       return await uploadService.saveLocal(tempPath, originalname || `face${ext}`, mimetype || 'image/jpeg');
     }
     return '';
   }
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
 }
 
 export const faceVerificationService = {
@@ -129,7 +160,7 @@ export const faceVerificationService = {
       try {
         const users = await User.find({
           isDeleted: { $ne: true },
-          faceEmbedding: { $exists: true, $not: { $size: 0 } },
+          faceEmbedding: { $exists: true, $size: EMBEDDING_DIM },
         })
           .select('_id uid faceEmbedding')
           .lean();
@@ -152,7 +183,7 @@ export const faceVerificationService = {
           }
         }
         cacheLoaded = true;
-        console.log(`[FaceService] Loaded ${embeddingCache.size} face embeddings into memory cache`);
+        console.log(`[FaceService] Loaded ${embeddingCache.size} SFace (128D) embeddings into memory cache`);
       } finally {
         cacheLoadPromise = null;
       }
@@ -202,11 +233,12 @@ export const faceVerificationService = {
       }
     }
 
+    const isDuplicate = bestSim >= threshold;
     return {
-      isDuplicate: bestSim > threshold,
+      isDuplicate,
       similarity: Math.max(0, bestSim),
-      matchedUserId: bestSim > threshold ? matchedUserId : undefined,
-      matchedUid: bestSim > threshold ? matchedUid : undefined,
+      matchedUserId: isDuplicate ? matchedUserId : undefined,
+      matchedUid: isDuplicate ? matchedUid : undefined,
     };
   },
 
@@ -239,7 +271,7 @@ export const faceVerificationService = {
         identifierHint: params.identifierHint || null,
       },
       method: params.req?.method || 'POST',
-      path: params.req?.originalUrl || '/api/auth/verify-face',
+      path: params.req?.originalUrl || '/api/auth/register',
       statusCode: 409,
       ip,
       userAgent: ua,
@@ -248,7 +280,7 @@ export const faceVerificationService = {
     try {
       const admins = await User.find({ role: 'admin', isDeleted: { $ne: true } }).select('_id').lean();
       if (admins.length > 0) {
-        const message = `Blocked duplicate face registration/verification attempt matching UID ${params.matchedUid || params.matchedUserId || 'unknown'} (similarity: ${(simRounded * 100).toFixed(1)}%, IP: ${ip || 'unknown'}).`;
+        const message = `Blocked duplicate face registration/verification attempt matching UID ${params.matchedUid || params.matchedUserId || 'unknown'} (SFace similarity: ${(simRounded * 100).toFixed(1)}%, IP: ${ip || 'unknown'}).`;
         await Promise.all(
           admins.map((admin: any) =>
             Notification.create({
@@ -286,6 +318,93 @@ export const faceVerificationService = {
     }
   },
 
+  /**
+   * Calls the lightweight Python OpenCV YuNet + SFace microservice (/extract-embedding)
+   * with a 30-second timeout and automatic cold-start retry.
+   */
+  async extractEmbeddingFromSFace(
+    imageBuffer: Buffer,
+    originalname?: string,
+    mimetype?: string
+  ): Promise<number[]> {
+    if (!imageBuffer || imageBuffer.length < 100) {
+      throw new AppError('A clear front-facing selfie image is required.', 400, 'INVALID_IMAGE');
+    }
+
+    const mime = mimetype || 'image/jpeg';
+    const fileName = originalname || 'selfie.jpg';
+    const timeoutMs = env.faceService.timeoutMs || 30_000;
+    const maxAttempts = 2;
+
+    let lastError: any = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const form = new FormData();
+      const blob = new Blob([new Uint8Array(imageBuffer)], { type: mime });
+      form.append('file', blob, fileName);
+
+      try {
+        const response = await fetch(`${env.faceService.url}/extract-embedding`, {
+          method: 'POST',
+          body: form,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        const payload: any = await response.json().catch(() => null);
+
+        if (response.ok && payload?.status === 'ok' && Array.isArray(payload?.embedding)) {
+          return validateAndNormalizeEmbedding(payload.embedding, true);
+        }
+
+        if (isTransientStatus(response.status) && attempt < maxAttempts) {
+          console.warn(
+            `[FaceService] Transient HTTP ${response.status} from SFace service (attempt ${attempt}/${maxAttempts}), retrying after cold-start warmup...`
+          );
+          await fetch(`${env.faceService.url}/health`, {
+            signal: AbortSignal.timeout(8_000),
+          }).catch(() => {});
+          await sleep(1500);
+          continue;
+        }
+
+        if (response.status >= 400 && response.status < 500) {
+          const msg =
+            payload?.message ||
+            payload?.detail ||
+            'Face verification failed. Please ensure exactly one clear face is visible.';
+          throw new AppError(msg, response.status, payload?.code || 'INVALID_FACE');
+        }
+
+        throw new AppError(
+          payload?.message || 'Face AI service returned an unexpected error.',
+          503,
+          'FACE_SERVICE_UNAVAILABLE'
+        );
+      } catch (err: any) {
+        if (err instanceof AppError && err.statusCode >= 400 && err.statusCode < 500) {
+          throw err;
+        }
+        lastError = err;
+        if (attempt < maxAttempts) {
+          console.warn(
+            `[FaceService] SFace call attempt ${attempt}/${maxAttempts} failed (${err?.message || err}), warming /health & retrying...`
+          );
+          await fetch(`${env.faceService.url}/health`, {
+            signal: AbortSignal.timeout(8_000),
+          }).catch(() => {});
+          await sleep(1500);
+          continue;
+        }
+      }
+    }
+
+    console.error('[FaceService] SFace microservice unreachable after retry:', lastError?.message || lastError);
+    throw new AppError(
+      'Face verification AI service is currently unavailable. Please try again in a few seconds.',
+      503,
+      'FACE_SERVICE_UNAVAILABLE'
+    );
+  },
+
   async verifyLiveSelfie(params: {
     imageBuffer: Buffer;
     originalname?: string;
@@ -301,74 +420,12 @@ export const faceVerificationService = {
     faceEmbedding: number[];
     facePhotoUrl: string;
   }> {
-    if (!params.imageBuffer || params.imageBuffer.length < 100) {
-      throw new AppError('A clear front-facing selfie image is required.', 400, 'INVALID_IMAGE');
-    }
+    const normalizedEmbedding = await this.extractEmbeddingFromSFace(
+      params.imageBuffer,
+      params.originalname,
+      params.mimetype
+    );
 
-    await this.ensureCacheLoaded();
-
-    const existingPayload: { userId: string; embedding: number[] }[] = [];
-    for (const rec of embeddingCache.values()) {
-      if (params.excludeUserId && rec.userId === String(params.excludeUserId)) continue;
-      existingPayload.push({ userId: rec.userId, embedding: rec.rawArray });
-    }
-
-    const form = new FormData();
-    const mime = params.mimetype || 'image/jpeg';
-    const blob = new Blob([new Uint8Array(params.imageBuffer)], { type: mime });
-    form.append('file', blob, params.originalname || 'selfie.jpg');
-    if (existingPayload.length > 0) {
-      form.append('existing_embeddings', JSON.stringify(existingPayload));
-    }
-    if (params.excludeUserId) {
-      form.append('exclude_user_id', String(params.excludeUserId));
-    }
-
-    let response: Response;
-    let payload: any = null;
-
-    try {
-      response = await fetch(`${env.faceService.url}/verify-face`, {
-        method: 'POST',
-        body: form,
-        signal: AbortSignal.timeout(25_000),
-      });
-      payload = await response.json().catch(() => null);
-    } catch (err: any) {
-      console.error('[FaceService] Failed to contact Python AI face service:', err?.message || err);
-      throw new AppError(
-        'Face verification AI service is currently unavailable. Please try again in a moment.',
-        503,
-        'FACE_SERVICE_UNAVAILABLE'
-      );
-    }
-
-    if (response.status === 409) {
-      const matchedId = payload?.matchedUserId ? String(payload.matchedUserId) : undefined;
-      const matchedRec = matchedId ? embeddingCache.get(matchedId) : undefined;
-      await this.logDuplicateAttempt({
-        matchedUserId: matchedId,
-        matchedUid: matchedRec?.uid,
-        similarity: Number(payload?.similarity || env.faceService.similarityThreshold),
-        identifierHint: params.identifierHint,
-        source: params.source || 'face_scan',
-        req: params.req,
-      });
-      throw new AppError(
-        'Duplicate account detected. Only one account is allowed per person.',
-        409,
-        'DUPLICATE_FACE'
-      );
-    }
-
-    if (!response.ok) {
-      const msg = payload?.message || payload?.detail || 'Face verification failed. Please ensure only one face is clearly visible.';
-      throw new AppError(msg, response.status >= 400 && response.status < 500 ? response.status : 502, payload?.code || 'INVALID_FACE');
-    }
-
-    const normalizedEmbedding = normalizeEmbedding(payload?.embedding);
-
-    // Authoritative Gatekeeper check against local in-memory cache
     const dupCheck = await this.findDuplicate(normalizedEmbedding, params.excludeUserId);
     if (dupCheck.isDuplicate) {
       await this.logDuplicateAttempt({
@@ -423,6 +480,65 @@ export const faceVerificationService = {
     };
   },
 
+  /**
+   * Fail-closed gatekeeper called during account signup (/api/auth/register).
+   * Accepts a newly captured selfie image buffer (preferred) or a short-lived verified token,
+   * validates the 128D SFace vector & L2 norm (~1.0), and blocks duplicates (>= 0.45) with HTTP 409.
+   */
+  async verifyAndLockSignupFace(params: {
+    imageBuffer?: Buffer;
+    originalname?: string;
+    mimetype?: string;
+    faceVerificationToken?: string;
+    faceEmbedding?: number[];
+    identifierHint?: string;
+    req?: Request;
+  }): Promise<{ verificationId?: string; embedding: number[]; facePhotoUrl: string }> {
+    if (params.imageBuffer && params.imageBuffer.length >= 100) {
+      const normalizedEmbedding = await this.extractEmbeddingFromSFace(
+        params.imageBuffer,
+        params.originalname,
+        params.mimetype
+      );
+
+      await this.ensureCacheLoaded();
+      const dupCheck = await this.findDuplicate(normalizedEmbedding);
+      if (dupCheck.isDuplicate) {
+        await this.logDuplicateAttempt({
+          matchedUserId: dupCheck.matchedUserId,
+          matchedUid: dupCheck.matchedUid,
+          similarity: dupCheck.similarity,
+          identifierHint: params.identifierHint,
+          source: 'register',
+          req: params.req,
+        });
+        throw new AppError(
+          'Duplicate account detected. Only one account is allowed per person.',
+          409,
+          'DUPLICATE_FACE'
+        );
+      }
+
+      const facePhotoUrl = await saveBufferAsImageUrl(
+        params.imageBuffer,
+        params.originalname,
+        params.mimetype
+      );
+
+      return {
+        embedding: normalizedEmbedding,
+        facePhotoUrl,
+      };
+    }
+
+    return this.validateSignupFaceVerification({
+      faceVerificationToken: params.faceVerificationToken,
+      faceEmbedding: params.faceEmbedding,
+      identifierHint: params.identifierHint,
+      req: params.req,
+    });
+  },
+
   async validateSignupFaceVerification(params: {
     faceVerificationToken?: string;
     faceEmbedding?: number[];
@@ -460,12 +576,16 @@ export const faceVerificationService = {
     let facePhotoUrl = '';
 
     if (pending) {
-      resolvedEmbedding = pending.embedding;
+      resolvedEmbedding = validateAndNormalizeEmbedding(pending.embedding, true);
       facePhotoUrl = pending.facePhotoUrl;
     } else if (Array.isArray(faceEmbedding) && faceEmbedding.length === EMBEDDING_DIM) {
-      const normalized = normalizeEmbedding(faceEmbedding);
+      const normalized = validateAndNormalizeEmbedding(faceEmbedding, true);
       if (hashEmbedding(normalized) !== decoded.embeddingHash) {
-        throw new AppError('Face verification integrity check failed. Please scan your face again.', 401, 'INVALID_FACE_TOKEN');
+        throw new AppError(
+          'Face verification integrity check failed. Please scan your face again.',
+          401,
+          'INVALID_FACE_TOKEN'
+        );
       }
       resolvedEmbedding = normalized;
     } else {
@@ -476,7 +596,6 @@ export const faceVerificationService = {
       );
     }
 
-    // Re-run 1:N duplicate check against current DB cache right before account creation
     await this.ensureCacheLoaded();
     const dupCheck = await this.findDuplicate(resolvedEmbedding);
     if (dupCheck.isDuplicate) {

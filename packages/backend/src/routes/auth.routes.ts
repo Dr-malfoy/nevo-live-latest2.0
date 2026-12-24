@@ -53,8 +53,8 @@ router.post('/verify-face', handleFaceUpload, authController.verifyFace);
 router.post('/login', loginRateLimiter(), validate(passwordLoginSchema), authController.passwordLogin);
 router.post('/google', validate(googleLoginSchema), authController.googleLogin);
 router.post('/facebook', validate(facebookLoginSchema), authController.facebookLogin);
-router.post('/signup', validate(registerSchema), authController.register);
-router.post('/register', validate(registerSchema), authController.register);
+router.post('/signup', handleFaceUpload, validate(registerSchema), authController.register);
+router.post('/register', handleFaceUpload, validate(registerSchema), authController.register);
 router.post('/reset-password', validate(resetPasswordSchema), authController.resetPassword);
 router.post('/dev', authController.devLogin);
 

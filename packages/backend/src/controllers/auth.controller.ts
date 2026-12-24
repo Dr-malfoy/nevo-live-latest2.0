@@ -212,8 +212,30 @@ export const authController = {
   async register(req: Request, res: Response, next: NextFunction) {
     try {
       const deviceId = (req.body.deviceId || req.headers['x-device-id'] || '') as string;
+      const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+      const uploadedFile = files?.file?.[0] || files?.selfie?.[0] || req.file;
+      let selfieBuffer: Buffer | undefined = uploadedFile?.buffer;
+      let selfieMimetype = uploadedFile?.mimetype || 'image/jpeg';
+      const selfieOriginalname = uploadedFile?.originalname || 'selfie.jpg';
+
+      if (!selfieBuffer && typeof req.body?.base64Image === 'string' && req.body.base64Image.trim()) {
+        const match = req.body.base64Image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+        if (match) {
+          selfieMimetype = match[1];
+          selfieBuffer = Buffer.from(match[2], 'base64');
+        } else {
+          selfieBuffer = Buffer.from(req.body.base64Image, 'base64');
+        }
+      }
+
       const result = await authService.register(
-        { ...req.body, deviceId: req.body.deviceId || deviceId },
+        {
+          ...req.body,
+          deviceId: req.body.deviceId || deviceId,
+          selfieBuffer,
+          selfieMimetype,
+          selfieOriginalname,
+        },
         undefined,
         undefined,
         undefined,

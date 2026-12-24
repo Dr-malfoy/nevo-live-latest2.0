@@ -46,8 +46,9 @@ export const env = {
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || '',
 
   faceService: {
-    url: (process.env.FACE_SERVICE_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
-    similarityThreshold: parseFloat(process.env.FACE_SIMILARITY_THRESHOLD || '0.60') || 0.60,
+    url: (process.env.FACE_AI_SERVICE_URL || process.env.FACE_SERVICE_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
+    similarityThreshold: parseFloat(process.env.FACE_SIMILARITY_THRESHOLD || '0.45') || 0.45,
+    timeoutMs: parseInt(process.env.FACE_SERVICE_TIMEOUT_MS || '30000', 10) || 30000,
   },
 
   cloudinary: {

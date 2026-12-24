@@ -22,6 +22,15 @@ services:
         value: bogolive-jwt-secret-key-development-2026
       - key: CLIENT_URL
         value: https://navolive-app-user-jq5o.onrender.com
+      - key: FACE_AI_SERVICE_URL
+        fromService:
+          type: web
+          name: navolive-face-service
+          property: url
+      - key: FACE_SIMILARITY_THRESHOLD
+        value: "0.45"
+      - key: FACE_SERVICE_TIMEOUT_MS
+        value: "30000"
       - key: AGORA_APP_ID
         value: 920b9d6ba006455f84f6a7106ea67a98
       - key: AGORA_APP_CERTIFICATE
@@ -74,6 +83,22 @@ services:
         sync: false
       - key: S3_PUBLIC_BASE_URL
         sync: false
+
+  # Render Web Service for the Lightweight Python SFace AI Face Microservice (~37MB ONNX)
+  - type: web
+    name: navolive-face-service
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: packages/face-service
+    buildCommand: pip install --no-cache-dir -r requirements.txt && python download_models.py
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: YUNET_SCORE_THRESHOLD
+        value: "0.75"
 
   # Render static site for the User App (React SPA)
   - type: static

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { authApi, usersApi } from '../api';
-import client from '../api/client';
+import client, { getDeviceId, getDeviceName } from '../api/client';
 import type { User } from '../types';
 import { pushNotificationService } from '../services/pushNotification';
 import { signOutAll } from '../lib/firebase';
@@ -62,6 +62,7 @@ interface AuthState {
   loginWithFacebook: (idToken?: string, accessToken?: string, country?: string) => Promise<void>;
   register: (
     payloadOrPhone:
+      | FormData
       | {
           fullName: string;
           username?: string;
@@ -196,11 +197,22 @@ export const useAuthStore = create<AuthState>()(
         register: async (payloadOrPhone, nickname, password, verificationToken, code) => {
           set({ isLoading: true, error: null });
           try {
-            const payload =
-              typeof payloadOrPhone === 'string'
-                ? { phone: payloadOrPhone, nickname, password, verificationToken, code }
-                : payloadOrPhone;
-            const { data } = await authApi.register(payload as any);
+            let payload: any;
+            if (payloadOrPhone instanceof FormData) {
+              if (!payloadOrPhone.get('deviceId')) {
+                payloadOrPhone.append('deviceId', getDeviceId());
+              }
+              if (!payloadOrPhone.get('deviceName')) {
+                payloadOrPhone.append('deviceName', getDeviceName());
+              }
+              payload = payloadOrPhone;
+            } else {
+              payload =
+                typeof payloadOrPhone === 'string'
+                  ? { phone: payloadOrPhone, nickname, password, verificationToken, code }
+                  : payloadOrPhone;
+            }
+            const { data } = await authApi.register(payload);
             if (data.success && data.data) {
               applyAuthenticatedSession(data.data.user, data.data.token);
             }

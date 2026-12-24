@@ -1,27 +1,26 @@
-import json
 import os
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Optional
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from insightface.app import FaceAnalysis
 
-BASE_DIR = Path(__file__).resolve().parent
-INSIGHTFACE_ROOT = os.environ.get("INSIGHTFACE_HOME", str(BASE_DIR / ".insightface"))
-os.environ["INSIGHTFACE_HOME"] = INSIGHTFACE_ROOT
-Path(INSIGHTFACE_ROOT).mkdir(parents=True, exist_ok=True)
+from download_models import MODELS_DIR, download_models
 
-SIMILARITY_THRESHOLD = float(os.environ.get("FACE_SIMILARITY_THRESHOLD", "0.60"))
-DET_SIZE = (640, 640)
+YUNET_PATH = MODELS_DIR / "face_detection_yunet_2023mar.onnx"
+SFACE_PATH = MODELS_DIR / "face_recognition_sface_2021dec.onnx"
+
+YUNET_SCORE_THRESHOLD = float(os.environ.get("YUNET_SCORE_THRESHOLD", "0.75"))
+YUNET_NMS_THRESHOLD = float(os.environ.get("YUNET_NMS_THRESHOLD", "0.30"))
+EMBEDDING_DIM = 128
 
 app = FastAPI(
-    title="Navo Live AI Face Verification Service",
-    version="1.0.0",
-    description="InsightFace buffalo_l 512D embedding extraction & 1:N cosine duplicate detection.",
+    title="Navo Live SFace AI Microservice",
+    version="2.0.0",
+    description="Lightweight OpenCV YuNet + SFace 128D face embedding extractor (~37MB total).",
 )
 
 app.add_middleware(
@@ -32,39 +31,38 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-face_analyzer: Optional[FaceAnalysis] = None
+_recognizer: Optional[Any] = None
 
 
-def get_face_analyzer() -> FaceAnalysis:
-    """Lazily initialize and cache the InsightFace buffalo_l FaceAnalysis pipeline."""
-    global face_analyzer
-    if face_analyzer is None:
-        analyzer = FaceAnalysis(
-            name="buffalo_l",
-            root=INSIGHTFACE_ROOT,
-            providers=["CPUExecutionProvider"],
-        )
-        analyzer.prepare(ctx_id=-1, det_size=DET_SIZE)
-        face_analyzer = analyzer
-    return face_analyzer
+def _ensure_models_exist() -> None:
+    if not YUNET_PATH.exists() or not SFACE_PATH.exists():
+        download_models()
+
+
+def _get_recognizer() -> Any:
+    global _recognizer
+    _ensure_models_exist()
+    if _recognizer is None:
+        _recognizer = cv2.FaceRecognizerSF.create(str(SFACE_PATH), "")
+    return _recognizer
 
 
 @app.on_event("startup")
-def startup_preload_model() -> None:
-    """Warm up buffalo_l weights on startup so the first verification request is fast."""
-    try:
-        get_face_analyzer()
-    except Exception as exc:
-        print(f"[face-service] Startup model preload warning: {exc}")
+def startup_load_models() -> None:
+    """Verify YuNet + SFace ONNX weights exist and warm up SFace recognizer."""
+    _ensure_models_exist()
+    _get_recognizer()
 
 
 @app.get("/health")
 def health() -> dict[str, Any]:
+    yunet_ready = YUNET_PATH.exists() and YUNET_PATH.stat().st_size > 10_000
+    sface_ready = SFACE_PATH.exists() and SFACE_PATH.stat().st_size > 10_000
     return {
         "status": "ok",
-        "model": "buffalo_l",
-        "threshold": SIMILARITY_THRESHOLD,
-        "ready": face_analyzer is not None,
+        "engine": "opencv-yunet-sface",
+        "dimension": EMBEDDING_DIM,
+        "ready": bool(yunet_ready and sface_ready and _recognizer is not None),
     }
 
 
@@ -75,40 +73,10 @@ def _normalize_vector(vec: np.ndarray) -> np.ndarray:
     return vec / norm
 
 
-def _parse_existing_embeddings(
-    raw_json: Optional[str], exclude_user_id: Optional[str]
-) -> List[tuple[Optional[str], np.ndarray]]:
-    if not raw_json:
-        return []
-    parsed = json.loads(raw_json)
-    if not isinstance(parsed, list):
-        return []
-
-    records: List[tuple[Optional[str], np.ndarray]] = []
-    for entry in parsed:
-        user_id: Optional[str] = None
-        raw_vec: Any = entry
-        if isinstance(entry, dict):
-            user_id = str(entry.get("userId") or entry.get("_id") or "") or None
-            raw_vec = entry.get("embedding")
-        if exclude_user_id and user_id and user_id == exclude_user_id:
-            continue
-        if not isinstance(raw_vec, list) or len(raw_vec) != 512:
-            continue
-        vec = np.asarray(raw_vec, dtype=np.float32)
-        norm = float(np.linalg.norm(vec))
-        if norm <= 1e-12:
-            continue
-        records.append((user_id, vec / norm))
-    return records
-
-
-@app.post("/verify-face")
-async def verify_face(
+@app.post("/extract-embedding")
+async def extract_embedding(
     file: Optional[UploadFile] = File(default=None),
     selfie: Optional[UploadFile] = File(default=None),
-    existing_embeddings: Optional[str] = Form(default=None),
-    exclude_user_id: Optional[str] = Form(default=None),
 ):
     upload = file or selfie
     if upload is None:
@@ -144,10 +112,32 @@ async def verify_face(
             },
         )
 
-    analyzer = get_face_analyzer()
-    faces = analyzer.get(bgr_img)
+    # Cap excessive resolution cleanly while preserving aspect ratio for low RAM usage
+    height, width = bgr_img.shape[:2]
+    max_dim = max(height, width)
+    if max_dim > 1280:
+        scale = 1280.0 / float(max_dim)
+        bgr_img = cv2.resize(
+            bgr_img,
+            (max(1, int(width * scale)), max(1, int(height * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+        height, width = bgr_img.shape[:2]
 
-    if len(faces) == 0:
+    _ensure_models_exist()
+    detector = cv2.FaceDetectorYN.create(
+        str(YUNET_PATH),
+        "",
+        (width, height),
+        YUNET_SCORE_THRESHOLD,
+        YUNET_NMS_THRESHOLD,
+        5000,
+    )
+    detector.setInputSize((width, height))
+    _, faces = detector.detect(bgr_img)
+
+    num_faces = 0 if faces is None else int(faces.shape[0])
+    if num_faces == 0:
         return JSONResponse(
             status_code=400,
             content={
@@ -157,7 +147,7 @@ async def verify_face(
             },
         )
 
-    if len(faces) > 1:
+    if num_faces > 1:
         return JSONResponse(
             status_code=400,
             content={
@@ -168,10 +158,12 @@ async def verify_face(
         )
 
     face = faces[0]
-    raw_emb = getattr(face, "normed_embedding", None)
-    if raw_emb is None:
-        raw_emb = getattr(face, "embedding", None)
-    if raw_emb is None:
+    det_score = float(face[-1]) if len(face) > 0 else 1.0
+
+    recognizer = _get_recognizer()
+    aligned_crop = recognizer.alignCrop(bgr_img, face)
+    raw_feature = recognizer.feature(aligned_crop)
+    if raw_feature is None or raw_feature.size == 0:
         return JSONResponse(
             status_code=400,
             content={
@@ -181,59 +173,39 @@ async def verify_face(
             },
         )
 
-    emb_vec = _normalize_vector(np.asarray(raw_emb, dtype=np.float32))
-    if emb_vec.shape[0] != 512:
+    flat_vec = np.asarray(raw_feature, dtype=np.float32).reshape(-1)
+    if flat_vec.shape[0] != EMBEDDING_DIM or not np.all(np.isfinite(flat_vec)):
         return JSONResponse(
             status_code=500,
             content={
                 "status": "error",
-                "code": "INVALID_EMBEDDING_DIM",
-                "message": f"Unexpected embedding dimension: {emb_vec.shape[0]}",
+                "code": "INVALID_EMBEDDING",
+                "message": "Unexpected face embedding format.",
             },
         )
 
-    try:
-        known_records = _parse_existing_embeddings(existing_embeddings, exclude_user_id)
-    except Exception:
+    norm_val = float(np.linalg.norm(flat_vec))
+    if norm_val <= 1e-12:
         return JSONResponse(
             status_code=400,
             content={
                 "status": "error",
-                "code": "INVALID_EMBEDDINGS_PAYLOAD",
-                "message": "Invalid existing_embeddings format.",
+                "code": "EMBEDDING_FAILED",
+                "message": "Face image quality is too poor. Please try again in better lighting.",
             },
         )
 
-    best_similarity = -1.0
-    matched_user_id: Optional[str] = None
-    if known_records:
-        matrix = np.stack([vec for _, vec in known_records], axis=0)
-        similarities = matrix @ emb_vec
-        best_idx = int(np.argmax(similarities))
-        best_similarity = float(similarities[best_idx])
-        if best_similarity > SIMILARITY_THRESHOLD:
-            matched_user_id = known_records[best_idx][0]
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "status": "duplicate",
-                    "similarity": round(best_similarity, 4),
-                    "matchedUserId": matched_user_id,
-                    "message": "An account already exists with this face.",
-                },
-            )
-
-    embedding_list = [float(x) for x in emb_vec.tolist()]
+    emb_vec = _normalize_vector(flat_vec)
     return {
-        "status": "unique",
-        "embedding": embedding_list,
-        "detScore": round(float(getattr(face, "det_score", 1.0)), 4),
-        "maxSimilarity": round(best_similarity, 4) if known_records else 0.0,
+        "status": "ok",
+        "embedding": [float(x) for x in emb_vec.tolist()],
+        "dimension": EMBEDDING_DIM,
+        "detScore": round(det_score, 4),
     }
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.environ.get("FACE_SERVICE_PORT", "8001"))
+    port = int(os.environ.get("PORT", os.environ.get("FACE_SERVICE_PORT", "8001")))
     uvicorn.run("main:app", host="0.0.0.0", port=port, reload=False)

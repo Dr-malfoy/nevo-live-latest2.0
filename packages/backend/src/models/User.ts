@@ -402,7 +402,7 @@ const userSchema = new Schema<IUserDocument>(
       submittedAt: { type: Date },
       reviewedAt: { type: Date },
     },
-    /** 512-dimensional normalized face embedding vector from InsightFace buffalo_l (never exposed by default). */
+    /** 128-dimensional normalized face embedding vector from OpenCV SFace (never exposed by default). */
     faceEmbedding: { type: [Number], select: false, default: undefined },
     isFaceVerified: { type: Boolean, default: false, index: true },
     isBanned: { type: Boolean, default: false, index: true },

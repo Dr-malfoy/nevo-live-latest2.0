@@ -77,7 +77,7 @@ export const registerSchema = z
     deviceId: z.string().optional(),
     deviceName: z.string().optional(),
     faceVerificationToken: z.string().optional(),
-    faceEmbedding: z.array(z.number().finite()).length(512).optional(),
+    faceEmbedding: z.array(z.number().finite()).length(128).optional(),
   })
   .refine((data) => !!((data.phone && data.phone.trim()) || (data.email && data.email.trim())), {
     message: 'Phone number or Gmail is required',

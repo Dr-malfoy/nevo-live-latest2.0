@@ -523,6 +523,9 @@ export const authService = {
           countryCode?: string;
           faceVerificationToken?: string;
           faceEmbedding?: number[];
+          selfieBuffer?: Buffer;
+          selfieMimetype?: string;
+          selfieOriginalname?: string;
         },
     nicknameParam?: string,
     passwordParam?: string,
@@ -677,7 +680,10 @@ export const authService = {
     const paramObj = typeof phoneOrParams === 'object' && phoneOrParams !== null ? (phoneOrParams as any) : null;
 
     // Enforce unique live face verification & 1:N duplicate prevention BEFORE user creation
-    const verifiedFace = await faceVerificationService.validateSignupFaceVerification({
+    const verifiedFace = await faceVerificationService.verifyAndLockSignupFace({
+      imageBuffer: paramObj?.selfieBuffer,
+      originalname: paramObj?.selfieOriginalname,
+      mimetype: paramObj?.selfieMimetype,
       faceVerificationToken: paramObj?.faceVerificationToken,
       faceEmbedding: paramObj?.faceEmbedding,
       identifierHint: normalizedPhone || rawEmail || username,

@@ -86,33 +86,41 @@ export const authApi = {
       deviceName: getDeviceName(),
     }),
 
-  register: (payload: {
-    fullName: string;
-    username?: string;
-    phone?: string;
-    email?: string;
-    country?: string;
-    nickname?: string;
-    password?: string;
-    confirmPassword?: string;
-    dob?: string;
-    birthday?: string;
-    gender?: 'male' | 'female' | 'other' | 'unspecified';
-    inviteCode?: string;
-    inviter?: string;
-    verificationToken?: string;
-    idToken?: string;
-    code?: string;
-    deviceId?: string;
-    deviceName?: string;
-    faceVerificationToken?: string;
-    faceEmbedding?: number[];
-  }) =>
-    client.post<ApiResponse<{ token: string; user: any }>>('/auth/register', {
-      ...payload,
-      deviceId: payload.deviceId || getDeviceId(),
-      deviceName: payload.deviceName || getDeviceName(),
-    }),
+  register: (
+    payload:
+      | FormData
+      | {
+          fullName: string;
+          username?: string;
+          phone?: string;
+          email?: string;
+          country?: string;
+          nickname?: string;
+          password?: string;
+          confirmPassword?: string;
+          dob?: string;
+          birthday?: string;
+          gender?: 'male' | 'female' | 'other' | 'unspecified';
+          inviteCode?: string;
+          inviter?: string;
+          verificationToken?: string;
+          idToken?: string;
+          code?: string;
+          deviceId?: string;
+          deviceName?: string;
+          faceVerificationToken?: string;
+          faceEmbedding?: number[];
+        }
+  ) =>
+    payload instanceof FormData
+      ? client.post<ApiResponse<{ token: string; user: any }>>('/auth/register', payload, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+      : client.post<ApiResponse<{ token: string; user: any }>>('/auth/register', {
+          ...payload,
+          deviceId: payload.deviceId || getDeviceId(),
+          deviceName: payload.deviceName || getDeviceName(),
+        }),
 
   devLogin: (phone: string, nickname?: string) =>
     client.post<ApiResponse<{ token: string; user: any }>>('/auth/dev', {

@@ -38,6 +38,7 @@ export interface LiveFaceVerifiedPayload {
 export interface LiveFaceScannerProps {
   mode: 'signup' | 'profile';
   identifierHint?: string;
+  onCapture?: (blob: Blob, previewDataUrl: string) => Promise<void>;
   onVerified: (payload: LiveFaceVerifiedPayload) => void;
   onError?: (err: { status?: number; code?: string; message: string }) => void;
   onCancel?: () => void;
@@ -146,6 +147,7 @@ function extractHeadPoseAngles(result: FaceLandmarkerResult): { yawDeg: number; 
 export const LiveFaceScanner = ({
   mode,
   identifierHint,
+  onCapture,
   onVerified,
   onError,
   onCancel,
@@ -288,10 +290,25 @@ export const LiveFaceScanner = ({
       isSubmittingRef.current = true;
       setPhase('uploading');
       setCapturedPreviewUrl(previewDataUrl);
-      setStatusMessage('Verifying face uniqueness with AI security...');
+      setStatusMessage(
+        onCapture
+          ? 'Verifying unique face & creating account...'
+          : 'Verifying face uniqueness with AI security...'
+      );
       stopResources();
 
       try {
+        if (onCapture) {
+          await onCapture(blob, previewDataUrl);
+          setPhase('verified');
+          setStatusMessage('Live face verified!');
+          onVerified({
+            faceVerificationToken: 'signup_completed',
+            previewDataUrl,
+          });
+          return;
+        }
+
         const formData = new FormData();
         formData.append('file', blob, `live-selfie-${Date.now()}.jpg`);
         if (identifierHint) {
@@ -332,7 +349,10 @@ export const LiveFaceScanner = ({
         const code = err?.response?.data?.code;
         const serverMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message;
 
-        if (status === 409 || code === 'DUPLICATE_FACE') {
+        if (
+          status === 409 &&
+          (code === 'DUPLICATE_FACE' || String(serverMsg || '').toLowerCase().includes('duplicate account'))
+        ) {
           const dupMsg = 'Duplicate account detected. Only one account is allowed per person.';
           setIsDuplicateError(true);
           setErrorMessage(dupMsg);
@@ -349,7 +369,7 @@ export const LiveFaceScanner = ({
         isSubmittingRef.current = false;
       }
     },
-    [identifierHint, mode, onError, onVerified, stopResources]
+    [identifierHint, mode, onCapture, onError, onVerified, stopResources]
   );
 
   const captureAndSubmitFrame = useCallback(() => {

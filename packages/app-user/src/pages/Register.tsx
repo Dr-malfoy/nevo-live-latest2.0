@@ -18,11 +18,11 @@ import {
 } from 'react-icons/pi';
 import { Button, Input, PhoneInputWithCountry, CountrySelect, formatFullPhoneNumber } from '../components/ui';
 import { TermsModal } from '../components/TermsModal';
-import { LiveFaceScanner, type LiveFaceVerifiedPayload } from '../components/verification';
+import { LiveFaceScanner } from '../components/verification';
 import { allCountries, flagEmoji } from '../lib/countries';
 import { useAuthStore, useUIStore } from '../stores';
 import { authApi } from '../api';
-import { getDeviceId } from '../api/client';
+import { getDeviceId, getDeviceName } from '../api/client';
 import {
   setupRecaptcha,
   clearRecaptcha,
@@ -86,7 +86,7 @@ export const Register = () => {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [verifiedFace, setVerifiedFace] = useState<LiveFaceVerifiedPayload | null>(null);
+  const [capturedSelfieBlob, setCapturedSelfieBlob] = useState<Blob | null>(null);
   const [duplicateBlocked, setDuplicateBlocked] = useState(false);
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
@@ -212,29 +212,34 @@ export const Register = () => {
     return true;
   };
 
-  // Submit final registration once live face verification passes
-  const completeRegistrationWithFace = async (facePayload: LiveFaceVerifiedPayload) => {
+  // Submit final registration directly with captured JPEG selfie FormData (fail-closed)
+  const completeRegistrationWithSelfie = async (selfieBlob: Blob) => {
     setLocalError(null);
     setDuplicateBlocked(false);
     clearError();
     setIsCreatingAccount(true);
 
     try {
-      const fullPhone = contactMethod === 'phone' ? getFullPhone() : undefined;
-      await register({
-        fullName: fullName.trim(),
-        phone: fullPhone,
-        email: contactMethod === 'email' ? email.trim().toLowerCase() : undefined,
-        password,
-        dob,
-        birthday: dob,
-        gender,
-        country: selectedCountry.trim().toUpperCase(),
-        inviteCode: inviteCode.trim() || undefined,
-        deviceId: getDeviceId(),
-        faceVerificationToken: facePayload.faceVerificationToken,
-        faceEmbedding: facePayload.faceEmbedding,
-      });
+      const formData = new FormData();
+      formData.append('file', selfieBlob, `live-selfie-${Date.now()}.jpg`);
+      formData.append('fullName', fullName.trim());
+      if (contactMethod === 'phone') {
+        formData.append('phone', getFullPhone());
+      } else {
+        formData.append('email', email.trim().toLowerCase());
+      }
+      formData.append('password', password);
+      formData.append('dob', dob);
+      formData.append('birthday', dob);
+      formData.append('gender', gender);
+      formData.append('country', selectedCountry.trim().toUpperCase());
+      if (inviteCode.trim()) {
+        formData.append('inviteCode', inviteCode.trim());
+      }
+      formData.append('deviceId', getDeviceId());
+      formData.append('deviceName', getDeviceName());
+
+      await register(formData);
       showToast('Account created successfully! Welcome to Navo Live.', 'success');
       navigate(isAddAccount ? '/profile' : '/', { replace: true });
     } catch (err: any) {
@@ -249,12 +254,26 @@ export const Register = () => {
 
       if (status === 409 && (code === 'DUPLICATE_FACE' || msg.toLowerCase().includes('duplicate account'))) {
         setDuplicateBlocked(true);
-        setVerifiedFace(null);
+        setCapturedSelfieBlob(null);
         setLocalError('Duplicate account detected. Only one account is allowed per person.');
-      } else {
+        throw err;
+      }
+
+      // If non-face error (e.g. phone/email already registered or username taken), return to details form
+      const isFaceSpecificError =
+        status === 503 ||
+        code === 'NO_FACE' ||
+        code === 'MULTIPLE_FACES' ||
+        code === 'INVALID_FACE' ||
+        code === 'INVALID_IMAGE' ||
+        code === 'FACE_SERVICE_UNAVAILABLE';
+
+      if (!isFaceSpecificError) {
+        setCapturedSelfieBlob(selfieBlob);
         setLocalError(msg);
         setStep('details');
       }
+      throw err;
     } finally {
       setIsCreatingAccount(false);
     }
@@ -269,8 +288,12 @@ export const Register = () => {
 
     if (!validateDetails()) return;
 
-    if (verifiedFace?.faceVerificationToken) {
-      await completeRegistrationWithFace(verifiedFace);
+    if (capturedSelfieBlob) {
+      try {
+        await completeRegistrationWithSelfie(capturedSelfieBlob);
+      } catch {
+        // Error state is already handled cleanly inside completeRegistrationWithSelfie
+      }
       return;
     }
 
@@ -546,34 +569,26 @@ export const Register = () => {
                 </div>
               )}
 
-              {isCreatingAccount ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-3 text-center">
-                  <div className="w-12 h-12 rounded-full border-4 border-emerald-400/30 border-t-emerald-400 animate-spin" />
-                  <p className="text-sm font-bold text-white">Creating your account...</p>
-                  <p className="text-xs text-white/60">Saving encrypted face verification profile</p>
-                </div>
-              ) : (
-                <LiveFaceScanner
-                  mode="signup"
-                  identifierHint={contactMethod === 'phone' ? getFullPhone() : email.trim().toLowerCase()}
-                  onVerified={(facePayload) => {
-                    setVerifiedFace(facePayload);
-                    void completeRegistrationWithFace(facePayload);
-                  }}
-                  onError={(err) => {
-                    if (err.status === 409 || err.code === 'DUPLICATE_FACE') {
-                      setDuplicateBlocked(true);
-                      setVerifiedFace(null);
-                      setLocalError('Duplicate account detected. Only one account is allowed per person.');
-                    }
-                  }}
-                  onCancel={() => {
-                    setStep('details');
-                    setLocalError(null);
-                    setDuplicateBlocked(false);
-                  }}
-                />
-              )}
+              <LiveFaceScanner
+                mode="signup"
+                identifierHint={contactMethod === 'phone' ? getFullPhone() : email.trim().toLowerCase()}
+                onCapture={async (blob) => {
+                  await completeRegistrationWithSelfie(blob);
+                }}
+                onVerified={() => {}}
+                onError={(err) => {
+                  if (err.status === 409 || err.code === 'DUPLICATE_FACE') {
+                    setDuplicateBlocked(true);
+                    setCapturedSelfieBlob(null);
+                    setLocalError('Duplicate account detected. Only one account is allowed per person.');
+                  }
+                }}
+                onCancel={() => {
+                  setStep('details');
+                  setLocalError(null);
+                  setDuplicateBlocked(false);
+                }}
+              />
             </div>
           ) : step === 'details' ? (
             <>
@@ -825,10 +840,10 @@ export const Register = () => {
 
                 {/* Submit / Continue to Live Face Verification Button */}
                 <div className="pt-2 space-y-2">
-                  {verifiedFace && (
+                  {capturedSelfieBlob && (
                     <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 py-1.5 px-3 rounded-xl">
                       <CheckCircle className="w-4 h-4 text-emerald-600" />
-                      <span>Live Face Verified — ready to create account</span>
+                      <span>Live Face Captured — ready to create account</span>
                     </div>
                   )}
                   <Button
@@ -837,7 +852,7 @@ export const Register = () => {
                     loading={isLoading}
                     className="bg-[#4C3BFF] hover:bg-[#3D2DE0] text-white py-3.5 rounded-xl font-bold text-sm shadow-md shadow-[#4C3BFF]/30"
                   >
-                    {verifiedFace ? 'Create Account' : 'Continue to Face Verification'}
+                    {capturedSelfieBlob ? 'Create Account' : 'Continue to Face Verification'}
                   </Button>
                 </div>
               </form>
