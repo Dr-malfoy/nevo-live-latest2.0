@@ -1493,6 +1493,11 @@ export const LiveRoom = ({
           onOpenPKRank={() => setShowPKRank(true)}
           onOpenGift={onOpenGift}
           onShare={() => setShowShareModal(true)}
+          onOpenInvite={() => setInviteOpen(true)}
+          onOpenGames={() => {
+            useLivePlayerStore.getState().setMinimized(true);
+            navigate('/games');
+          }}
           onOpenInviteCall={() => setCoSpeakerInviteOpen(true)}
           isMirrored={mirrorOn}
         />

@@ -1809,6 +1809,8 @@ export const ChatThread = () => {
                     src={other?.avatar}
                     nickname={other?.nickname || '?'}
                     size="sm"
+                    uid={(other as any)?.uid}
+                    userId={other?._id}
                     frame={other?.equippedFrame || (other as any)?.equipped?.avatar_frame}
                     online={Boolean(other?.online || other?.isLive)}
                     className={other?.isLive ? 'ring-1 ring-white' : ''}
@@ -1975,6 +1977,8 @@ export const ChatThread = () => {
                   src={other?.avatar}
                   nickname={other?.nickname || '?'}
                   size="lg"
+                  uid={(other as any)?.uid}
+                  userId={other?._id}
                   frame={other?.equippedFrame || (other as any)?.equipped?.avatar_frame}
                   className="mx-auto mb-3"
                 />

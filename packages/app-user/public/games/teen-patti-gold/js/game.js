@@ -73,15 +73,22 @@ export class TeenPattiGame {
       tableBets: { red: 0, blue: 0, green: 0 },
       lastRoundBets: null,
       repeatedThisRound: false,
-      history: [
-        { roundId: 88, winner: "red", handName: "Pair", myBet: 0, payout: 0 },
-        { roundId: 87, winner: "blue", handName: "Color", myBet: 0, payout: 0 },
-        { roundId: 86, winner: "blue", handName: "Sequence", myBet: 0, payout: 0 },
-        { roundId: 85, winner: "green", handName: "Pure Sequence", myBet: 0, payout: 0 },
-        { roundId: 84, winner: "red", handName: "Trail", myBet: 0, payout: 0 },
-        { roundId: 83, winner: "blue", handName: "High Card", myBet: 0, payout: 0 },
-        { roundId: 82, winner: "green", handName: "Pair", myBet: 0, payout: 0 },
-      ],
+      history: (() => {
+        try {
+          const saved = localStorage.getItem("teen_patti_gold_history");
+          const parsed = saved ? JSON.parse(saved) : null;
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(0, 25);
+        } catch {}
+        return [
+          { roundId: 88, winner: "red", handName: "Pair", myBet: 0, payout: 0 },
+          { roundId: 87, winner: "blue", handName: "Color", myBet: 0, payout: 0 },
+          { roundId: 86, winner: "blue", handName: "Sequence", myBet: 0, payout: 0 },
+          { roundId: 85, winner: "green", handName: "Pure Sequence", myBet: 0, payout: 0 },
+          { roundId: 84, winner: "red", handName: "Trail", myBet: 0, payout: 0 },
+          { roundId: 83, winner: "blue", handName: "High Card", myBet: 0, payout: 0 },
+          { roundId: 82, winner: "green", handName: "Pair", myBet: 0, payout: 0 },
+        ];
+      })(),
       winCounts: { red: 2, blue: 3, green: 2 },
       netProfit: 0,
     };
@@ -530,6 +537,7 @@ export class TeenPattiGame {
     if (this.state.history.length > 25) {
       this.state.history.pop();
     }
+    try { localStorage.setItem("teen_patti_gold_history", JSON.stringify(this.state.history)); } catch {}
 
     this.dom.thrones[winner].classList.add("is-winner");
     this.dom.betBoxes

@@ -13,7 +13,7 @@
     { type: 'watermelon', color: 'url(#wedgeLight)' }
   ];
 
-  const MULTIPLIERS = { watermelon: 2, '99': 8, plum: 2 };
+  const MULTIPLIERS = { watermelon: 2, '99': 3, plum: 2 };
   const SEG_ANGLE = 360 / SEGMENTS.length; // 40 deg
   const BET_DURATION = 30;
 
@@ -29,7 +29,14 @@
     bets: { watermelon: 0, '99': 0, plum: 0 },
     lastBets: { watermelon: 0, '99': 0, plum: 0 },
     pots: { watermelon: 100, '99': 700, plum: 200 },
-    history: ['plum', '99', 'watermelon', 'watermelon', 'watermelon', '99', 'watermelon', 'plum', '99', '99'],
+    history: (() => {
+      try {
+        const saved = localStorage.getItem('lucky99_result_history');
+        const parsed = saved ? JSON.parse(saved) : null;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(0, 25);
+      } catch {}
+      return ['plum', '99', 'watermelon', 'watermelon', 'watermelon', '99', 'watermelon', 'plum', '99', '99'];
+    })(),
     betHistory: [
       {
         time: '2026-12-22 01:18:11',
@@ -275,7 +282,7 @@
 
   function renderHistory() {
     resultHistoryEl.innerHTML = '';
-    state.history.slice(0, 10).forEach((type, idx) => {
+    state.history.slice(0, 25).forEach((type, idx) => {
       const item = document.createElement('div');
       item.className = 'history-item';
       item.appendChild(renderMiniHistoryIcon(type));
@@ -432,7 +439,8 @@
     luckyBetSeq = 0;
     lastBetRoundId = null;
     state.history.unshift(winnerType);
-    if (state.history.length > 10) state.history.length = 10;
+    if (state.history.length > 25) state.history.length = 25;
+    try { localStorage.setItem('lucky99_result_history', JSON.stringify(state.history)); } catch {}
 
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');

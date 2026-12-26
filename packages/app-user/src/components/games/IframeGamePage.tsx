@@ -64,11 +64,17 @@ export const IframeGamePage = ({ gameKey, title, src }: IframeGamePageProps) => 
         return;
       }
 
+      if (data.type === 'GAME_RECHARGE') {
+        navigate('/recharge');
+        return;
+      }
+
       if (data.type === 'GAME_BET') {
         const { roundId, betAmount, requestId } = data;
         try {
           const res = await gamesApi.placeBet(gameKey, Number(betAmount), String(roundId));
-          const newBalance = res.data?.data?.balance ?? balance;
+          const fallback = Math.floor(useAuthStore.getState().user?.diamonds ?? 0);
+          const newBalance = res.data?.data?.balance ?? fallback;
           updateUser({ diamonds: newBalance });
           postToGame({ type: 'GAME_BET_RESULT', requestId, ok: true, balance: newBalance });
         } catch (err: any) {
@@ -83,7 +89,8 @@ export const IframeGamePage = ({ gameKey, title, src }: IframeGamePageProps) => 
         const { roundId, winAmount, requestId } = data;
         try {
           const res = await gamesApi.settleRound(gameKey, Number(winAmount), String(roundId));
-          const newBalance = res.data?.data?.balance ?? balance;
+          const fallback = Math.floor(useAuthStore.getState().user?.diamonds ?? 0);
+          const newBalance = res.data?.data?.balance ?? fallback;
           updateUser({ diamonds: newBalance });
           postToGame({ type: 'GAME_SETTLE_RESULT', requestId, ok: true, balance: newBalance });
         } catch (err: any) {
@@ -96,7 +103,7 @@ export const IframeGamePage = ({ gameKey, title, src }: IframeGamePageProps) => 
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [gameKey, navigate, showToast, updateUser, balance]);
+  }, [gameKey, navigate, showToast, updateUser]);
 
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col">

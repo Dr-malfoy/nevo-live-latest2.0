@@ -502,6 +502,8 @@ export const PublicProfile = () => {
                 src={profile.avatar}
                 nickname={profile.nickname}
                 size="2xl"
+                uid={profile.uid}
+                userId={profile._id}
                 online={Boolean(profile.online || profile.isLive || profile.isInParty)}
                 frame={profile.equippedFrame || (profile as any).equipped?.avatar_frame}
               />

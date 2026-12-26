@@ -4,6 +4,7 @@ import { initial } from '../../lib/time';
 import { getMediaUrl } from '../../lib/media';
 import { OnlineDot } from './OnlineDot';
 import { AvatarFrame, type AvatarFrameData } from './AvatarFrame';
+import { DEV_AVATAR_FRAME_SVGA, isSpecialDevAccount } from '../../lib/specialAccounts';
 
 interface AvatarProps {
   src?: string;
@@ -17,6 +18,8 @@ interface AvatarProps {
   onClick?: () => void;
   /** If provided and onClick is not set, clicking navigates to /user/${userId} */
   userId?: string;
+  /** Optional account UID (e.g. '168025') for special account styling */
+  uid?: string | number;
   /** Avatar frame: frame data object or preset/image string */
   frame?: AvatarFrameData | string | null;
 }
@@ -48,8 +51,11 @@ export const Avatar = ({
   className = '',
   onClick,
   userId,
+  uid,
   frame,
 }: AvatarProps) => {
+  const effectiveFrame =
+    isSpecialDevAccount(uid) || isSpecialDevAccount(userId) ? DEV_AVATAR_FRAME_SVGA : frame;
   const navigate = useNavigate();
   const [hasError, setHasError] = useState(false);
 
@@ -90,7 +96,7 @@ export const Avatar = ({
   );
 
   // No active dot or frame to show — skip the relative wrapper.
-  if (!online && !frame) {
+  if (!online && !effectiveFrame) {
     return (
       <div className={`shrink-0 ${cursorClass} ${className}`} onClick={isClickable ? handleClick : undefined}>
         {inner}
@@ -101,7 +107,7 @@ export const Avatar = ({
   return (
     <div className={`relative shrink-0 overflow-visible ${cursorClass} ${className}`} onClick={isClickable ? handleClick : undefined}>
       {inner}
-      {frame && <AvatarFrame frame={frame} size={size} />}
+      {effectiveFrame && <AvatarFrame frame={effectiveFrame} size={size} />}
       {Boolean(online) && (
         <OnlineDot
           online={true}

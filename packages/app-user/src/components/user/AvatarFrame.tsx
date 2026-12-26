@@ -1,5 +1,6 @@
 import React from 'react';
 import { getMediaUrl } from '../../lib/media';
+import { SvgaPlayer } from './SvgaPlayer';
 
 export interface AvatarFrameData {
   _id?: string;
@@ -427,14 +428,23 @@ export const AvatarFrame: React.FC<AvatarFrameProps> = ({
         (frameSrc.includes('.') && frameSrc.length > 5 && !frameSrc.includes(' ')))
   );
 
+  const isSvgaUrl = Boolean(frameSrc && frameSrc.toLowerCase().split('?')[0].endsWith('.svga'));
+  const resolvedFrameSrc = frameSrc.startsWith('/assest/') ? frameSrc : getMediaUrl(frameSrc);
+
   return (
     <div
       aria-hidden="true"
       className={`absolute -top-[18.5%] -left-[18.5%] w-[137%] h-[137%] pointer-events-none z-20 flex items-center justify-center overflow-visible select-none ${className}`}
     >
-      {isCustomImageUrl ? (
+      {isSvgaUrl ? (
+        <SvgaPlayer
+          src={resolvedFrameSrc}
+          contentMode="AspectFit"
+          className="w-full h-full"
+        />
+      ) : isCustomImageUrl ? (
         <img
-          src={getMediaUrl(frameSrc)}
+          src={resolvedFrameSrc}
           alt={frameName || 'Avatar Frame'}
           className="w-full h-full object-contain pointer-events-none drop-shadow-[0_0_6px_rgba(245,158,11,0.5)]"
           onError={(e: any) => {

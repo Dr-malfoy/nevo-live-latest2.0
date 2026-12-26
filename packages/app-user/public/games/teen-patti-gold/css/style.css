@@ -84,9 +84,21 @@ body {
 }
 
 @media (max-width: 540px) {
+  .viewport-backdrop {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+  }
   .game-stage {
-    width: 100dvw;
-    max-height: none;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
     box-shadow: none;
   }
 }
@@ -358,6 +370,11 @@ body {
     0 0 10px rgba(255, 215, 80, 0.2),
     inset 0 1px 1px rgba(255, 255, 255, 0.25);
   backdrop-filter: blur(5px);
+  max-height: 180px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   cursor: pointer;
   pointer-events: auto;
   transition: transform 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
@@ -387,6 +404,7 @@ body {
 .bead {
   width: clamp(20px, 5.2cqi, 26px);
   aspect-ratio: 1;
+  flex-shrink: 0;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -1256,15 +1274,16 @@ body {
    RESULT BANNER & TOAST
    ========================================================= */
 .result-banner {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgb(22 5 38 / 0.62);
   backdrop-filter: blur(2px);
   pointer-events: none;
+  overflow: hidden;
   animation: resultFadeIn 240ms ease-out both;
 }
 
@@ -1666,15 +1685,44 @@ body {
 /* =========================================================
    BOTTOM DOCK (Balance, Chips, Repeat Bet)
    ========================================================= */
+.hud-left-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hud-left-stack .bet-summary-box {
+  width: max-content;
+}
+
+.hud-left-stack .bet-summary-row {
+  white-space: nowrap;
+}
+
 .bottom-dock {
   position: relative;
   z-index: 6;
+  width: 100%;
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 8px 8px max(10px, env(safe-area-inset-bottom));
+  padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  flex-shrink: 0;
   background: linear-gradient(to top, rgba(20, 2, 10, 0.94), rgba(48, 6, 22, 0.72), transparent);
+}
+
+.chips-rack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 
 .balance-pill {
@@ -1866,8 +1914,9 @@ body {
 .repeat-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px 6px 12px;
+  gap: 4px;
+  padding: 6px 8px;
+  white-space: nowrap;
   border-radius: 999px;
   border: 1.8px solid #7ce2ff;
   background: linear-gradient(135deg, #24b8ff 0%, #0c7ee8 45%, #054ea8 85%, #022a68 100%);

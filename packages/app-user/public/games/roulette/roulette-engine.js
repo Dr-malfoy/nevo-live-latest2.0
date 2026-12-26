@@ -328,7 +328,15 @@ export class RouletteGame {
     this.timeLeft = this.config.bettingSeconds;
     this.roundId = 1;
     this.playerCount = this.config.simulateTableBets ? 12 : 1;
-    this.history = [...this.config.initialHistory];
+    try {
+      const saved = localStorage.getItem('roulette_round_history');
+      const parsed = saved ? JSON.parse(saved) : null;
+      this.history = Array.isArray(parsed) && parsed.length > 0
+        ? parsed.slice(0, 25)
+        : [...this.config.initialHistory];
+    } catch {
+      this.history = [...this.config.initialHistory];
+    }
     this.lastRoundBets = null;
     this.lastResult = null;
 
@@ -554,7 +562,8 @@ export class RouletteGame {
       this.sound.playWin();
     }
 
-    this.history = [winningNumber, ...this.history].slice(0, 24);
+    this.history = [winningNumber, ...this.history].slice(0, 25);
+    try { localStorage.setItem('roulette_round_history', JSON.stringify(this.history)); } catch {}
     this.lastResult = {
       roundId: this.roundId,
       winningNumber,

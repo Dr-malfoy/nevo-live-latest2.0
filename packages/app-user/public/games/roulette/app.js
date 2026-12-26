@@ -140,7 +140,7 @@ export function createRouletteApp(customConfig = {}) {
 
   function renderHistoryDialog(history) {
     els.historyGrid.replaceChildren();
-    for (const num of history) {
+    for (const num of history.slice(0, 25)) {
       const chip = document.createElement('span');
       chip.className = `history-chip is-${getNumberColor(num)}`;
       chip.textContent = String(num);

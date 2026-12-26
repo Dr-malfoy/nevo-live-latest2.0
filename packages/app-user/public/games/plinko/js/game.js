@@ -20,13 +20,20 @@ class PlinkoGame {
     this.isHolding = false;
 
     this.mineHistory = [];
-    this.playerHistory = [];
+    try {
+      const saved = localStorage.getItem('plinko_player_history');
+      const parsed = saved ? JSON.parse(saved) : [];
+      this.playerHistory = Array.isArray(parsed) ? parsed.slice(0, 25) : [];
+    } catch {
+      this.playerHistory = [];
+    }
     this.currentFeedTab = 'Player'; // 'Player' | 'Multiple'
 
     this.initDOM();
     this.initPhysics();
     this.bindEvents();
     this.updateUI();
+    this.renderPlayerFeed();
     this.startPingSimulation();
     this.startLiveFeedSimulation();
   }
@@ -98,7 +105,14 @@ class PlinkoGame {
     });
 
     // Start Button: Single Drop on Click, Auto Drop on Hold / Toggle
-    const handleStartPress = () => {
+    let lastTouchTime = 0;
+
+    const handleStartPress = (e) => {
+      if (e.type === 'touchstart') {
+        lastTouchTime = Date.now();
+      } else if (Date.now() - lastTouchTime < 600) {
+        return;
+      }
       this.isHolding = false;
       this.holdTimer = setTimeout(() => {
         this.isHolding = true;
@@ -106,7 +120,13 @@ class PlinkoGame {
       }, 500);
     };
 
-    const handleStartRelease = () => {
+    const handleStartRelease = (e) => {
+      if (e.type === 'touchend') {
+        lastTouchTime = Date.now();
+        if (e.cancelable) e.preventDefault();
+      } else if (Date.now() - lastTouchTime < 600) {
+        return;
+      }
       clearTimeout(this.holdTimer);
       if (!this.isHolding) {
         if (this.isAutoDropping) {
@@ -138,7 +158,11 @@ class PlinkoGame {
 
     this.depositBtn.addEventListener('click', () => {
       window.plinkoAudio.playClick();
-      this.openDepositModal();
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'GAME_RECHARGE' }, '*');
+      } else {
+        window.location.href = '/recharge';
+      }
     });
 
     this.helpBtn.addEventListener('click', () => {
@@ -340,7 +364,10 @@ class PlinkoGame {
 
   addPlayerFeedItem(item) {
     this.playerHistory.unshift(item);
-    if (this.playerHistory.length > 20) this.playerHistory.pop();
+    if (this.playerHistory.length > 25) this.playerHistory.pop();
+    try {
+      localStorage.setItem('plinko_player_history', JSON.stringify(this.playerHistory));
+    } catch {}
     this.renderPlayerFeed();
   }
 
@@ -352,7 +379,7 @@ class PlinkoGame {
       ? this.playerHistory.filter(i => i.isMine)
       : this.playerHistory;
 
-    list.slice(0, 7).forEach(item => {
+    list.slice(0, 25).forEach(item => {
       const row = document.createElement('div');
       row.className = 'feed-row';
       const multColor = PLINKO_CONFIG.getSlotColor(item.multiplier, this.rows, this.risk);

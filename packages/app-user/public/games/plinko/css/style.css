@@ -297,7 +297,8 @@ html, body {
 .feed-list {
   flex: 1;
   padding: 4px 6px;
-  overflow-y: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: 3px;

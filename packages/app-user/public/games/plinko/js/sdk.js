@@ -16,7 +16,7 @@ class PlinkoBridgeSDK {
     };
 
     this.diamonds = 0;
-    this.activeRoundId = null;
+    this.pendingRounds = [];
     this.initMessageListeners();
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: 'GAME_READY' }, '*');
@@ -49,10 +49,12 @@ class PlinkoBridgeSDK {
   }
 
   addDiamonds(amount) {
-    if (window.parent && window.parent !== window && this.activeRoundId) {
-      const roundId = this.activeRoundId;
-      this.activeRoundId = null;
-      window.parent.postMessage({ type: 'GAME_SETTLE', roundId, winAmount: Math.floor(amount) }, '*');
+    if (window.parent && window.parent !== window) {
+      if (this.pendingRounds.length > 0) {
+        const roundId = this.pendingRounds.shift();
+        window.parent.postMessage({ type: 'GAME_SETTLE', roundId, winAmount: Math.floor(amount) }, '*');
+      }
+      return;
     }
     this.saveDiamonds(this.diamonds + amount);
     if (window.plinkoGame) {
@@ -72,7 +74,7 @@ class PlinkoBridgeSDK {
     }
 
     const roundId = 'pl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    this.activeRoundId = roundId;
+    this.pendingRounds.push(roundId);
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: 'GAME_BET', roundId, betAmount }, '*');
     }

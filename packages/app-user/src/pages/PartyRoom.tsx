@@ -1936,6 +1936,11 @@ export const PartyRoom = ({
           onMaximize={handleMaximize}
           onLeaveStream={handleCloseParty}
           onOpenTools={() => setToolsOpen(true)}
+          onOpenInvite={() => setInviteOpen(true)}
+          onOpenGames={() => {
+            handleMinimize();
+            navigate('/games');
+          }}
           onOpenInviteCall={() => setInviteOpen(true)}
           onOpenGift={() => {
             setPkGiftRecipient(null);

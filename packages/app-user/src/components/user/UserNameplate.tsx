@@ -28,6 +28,8 @@ interface UserNameplateProps {
    * and chevron leave little horizontal room.
    */
   wrap?: boolean;
+  /** Use light text/badges for dark or animated nameplate backgrounds. */
+  onDark?: boolean;
   className?: string;
 }
 
@@ -59,6 +61,7 @@ export const UserNameplate = ({
   showOnline = true,
   showId = true,
   wrap,
+  onDark = false,
   className = '',
 }: UserNameplateProps) => {
   const badgeSize = size === 'lg' ? 'md' : 'sm';
@@ -70,7 +73,13 @@ export const UserNameplate = ({
       <div className={`flex items-center gap-1.5 min-w-0 ${wraps ? 'flex-wrap' : ''}`}>
         {showOnline && <OnlineDot online={user.online} size={size === 'lg' ? 'md' : 'sm'} />}
 
-        <span className={`font-semibold text-ink truncate ${nameSize[size]}`}>{user.nickname}</span>
+        <span
+          className={`font-semibold truncate ${nameSize[size]} ${
+            onDark ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]' : 'text-ink'
+          }`}
+        >
+          {user.nickname}
+        </span>
 
         {showEquippedBadge && user.equippedBadge && (
           <EquippedBadge badge={user.equippedBadge} size={badgeSize === 'md' ? 'sm' : 'xs'} />
@@ -89,7 +98,13 @@ export const UserNameplate = ({
         )}
 
         {showId && user.uid && (
-          <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+          <span
+            className={`text-[11px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
+              onDark
+                ? 'text-white/95 bg-black/45 border border-white/20'
+                : 'text-slate-500 bg-slate-100'
+            }`}
+          >
             ID: {user.uid}
           </span>
         )}

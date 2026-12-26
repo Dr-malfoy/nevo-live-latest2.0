@@ -36,14 +36,31 @@
             </svg>
           </button>
 
-          <div class="bet-summary-box" aria-live="polite">
-            <div class="bet-summary-row">
-              <span class="bet-summary-label">Total Bet:</span>
-              <span id="hud-total-bet" class="bet-summary-value">0</span>
+          <div class="hud-left-stack">
+            <div class="balance-pill" title="Your diamond balance" aria-label="Diamond balance">
+              <span class="diamond-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <polygon points="5,4 19,4 23,10 12,21 1,10" fill="#4de8ff" stroke="#d8fcff" stroke-width="1.2"/>
+                  <polygon points="5,4 12,10 1,10" fill="#8df3ff"/>
+                  <polygon points="19,4 23,10 12,10" fill="#18b7e8"/>
+                  <polygon points="5,4 19,4 12,10" fill="#b8fbff"/>
+                  <polygon points="1,10 12,10 12,21" fill="#23c8f5"/>
+                  <polygon points="12,10 23,10 12,21" fill="#0d8ec9"/>
+                </svg>
+              </span>
+              <span id="player-balance" class="balance-text">0</span>
+              <span id="balance-delta" class="balance-delta" aria-hidden="true"></span>
             </div>
-            <div class="bet-summary-row">
-              <span class="bet-summary-label">My Bet:</span>
-              <span id="hud-my-bet" class="bet-summary-value">0</span>
+
+            <div class="bet-summary-box" aria-live="polite">
+              <div class="bet-summary-row">
+                <span class="bet-summary-label">Total Bet:</span>
+                <span id="hud-total-bet" class="bet-summary-value">0</span>
+              </div>
+              <div class="bet-summary-row">
+                <span class="bet-summary-label">My Bet:</span>
+                <span id="hud-my-bet" class="bet-summary-value">0</span>
+              </div>
             </div>
           </div>
         </div>
@@ -426,21 +443,6 @@
 
       <!-- Bottom Control Dock -->
       <footer class="bottom-dock">
-        <div class="balance-pill" title="Your diamond balance" aria-label="Diamond balance">
-          <span class="diamond-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <polygon points="5,4 19,4 23,10 12,21 1,10" fill="#4de8ff" stroke="#d8fcff" stroke-width="1.2"/>
-              <polygon points="5,4 12,10 1,10" fill="#8df3ff"/>
-              <polygon points="19,4 23,10 12,10" fill="#18b7e8"/>
-              <polygon points="5,4 19,4 12,10" fill="#b8fbff"/>
-              <polygon points="1,10 12,10 12,21" fill="#23c8f5"/>
-              <polygon points="12,10 23,10 12,21" fill="#0d8ec9"/>
-            </svg>
-          </span>
-          <span id="player-balance" class="balance-text">0</span>
-          <span id="balance-delta" class="balance-delta" aria-hidden="true"></span>
-        </div>
-
         <div class="chips-rack" role="radiogroup" aria-label="Select chip value">
           <button
             type="button"

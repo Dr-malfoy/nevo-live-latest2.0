@@ -39,7 +39,8 @@ import { RoomChatPanel, type GlobalFeedMessage, type RoomSystemMessage } from '.
 import { WomenHostMissionWidget } from '../room-overlay/WomenHostMissionWidget';
 import { MakeAWishModal } from '../room-overlay/MakeAWishModal';
 import { roomOverlayApi, type RoomWishState } from '../../api/roomOverlay.api';
-import { useUIStore, useBeautyStore } from '../../stores';
+import { useNavigate } from 'react-router-dom';
+import { useUIStore, useBeautyStore, useLivePlayerStore } from '../../stores';
 import type { LiveHost, RoomMessage } from './types';
 import { selectPkPerspective, type PkPerspective } from './pk/perspective';
 import { PKTopBar } from './pk/PKTopBar';
@@ -267,6 +268,8 @@ export interface PKBattleViewProps {
   onOpenGift?: () => void;
   onShare?: () => void;
   onOpenInviteCall?: () => void;
+  onOpenInvite?: () => void;
+  onOpenGames?: () => void;
   isMirrored?: boolean;
   agoraChannelA?: string;
   agoraTokenA?: string;
@@ -343,6 +346,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   onOpenGift,
   onShare,
   onOpenInviteCall,
+  onOpenInvite,
+  onOpenGames,
   wish: initialWish = null,
   topGifters: initialTopGifters = [],
   coGuests: initialCoGuests = [],
@@ -352,6 +357,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   onOpenViewers,
   roomUid,
 }) => {
+  const navigate = useNavigate();
   // Resilient target end time calculated from endsAt timestamp or initial duration
   const targetEndTimeRef = useRef<number>(
     endsAt ? new Date(endsAt).getTime() : Date.now() + (initialDurationSeconds || 180) * 1000
@@ -3151,7 +3157,15 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         isHost={isCurrentHost}
         onOpenTools={onOpenTools}
         onOpenEffects={onOpenBeauty || onOpenFilters}
-        onOpenGame={onOpenInviteCall}
+        onInvite={onOpenInvite || onOpenInviteCall}
+        onOpenGame={() => {
+          if (onOpenGames) {
+            onOpenGames();
+          } else {
+            useLivePlayerStore.getState().setMinimized(true);
+            navigate('/games');
+          }
+        }}
         onOpenGift={() => {
           if (onOpenGift) {
             onOpenGift();

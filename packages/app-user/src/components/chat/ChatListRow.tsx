@@ -18,9 +18,11 @@ import {
 } from 'react-icons/pi';
 import { Avatar } from '../user';
 import { LevelBadge } from '../user/LevelBadge';
+import { SvgaPlayer } from '../user/SvgaPlayer';
 import { flagEmoji } from '../../lib/countries';
 import { timeAgo } from '../../lib/time';
 import { getMediaUrl } from '../../lib/media';
+import { DEV_NAMEPLATE_SVGA, isSpecialDevAccount } from '../../lib/specialAccounts';
 
 export interface ChatRow {
   _id: string;
@@ -30,6 +32,7 @@ export interface ChatRow {
   officialKey?: string;
   other?: {
     _id?: string;
+    uid?: string | number;
     nickname?: string;
     avatar?: string;
     level?: number;
@@ -100,6 +103,7 @@ export const ChatListRow = ({
   const isGroup = Boolean(chat.type === 'group' || other.isGroup);
   const groupAvatar = other.avatar || chat.avatar;
   const isOfficial = !isGroup && Boolean(chat.type === 'system' || other.isOfficial || chat.officialKey);
+  const isDev = !isGroup && !isOfficial && isSpecialDevAccount(other);
   const unread = chat.unread || 0;
   const isMine = Boolean(chat.lastMessageSenderId && currentUserId && chat.lastMessageSenderId === currentUserId);
 
@@ -301,13 +305,31 @@ export const ChatListRow = ({
           transform: `translateX(${offset}px)`,
           transition: isSwiping ? 'none' : 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)',
         }}
-        className={`relative flex items-center gap-3.5 px-4 py-3.5 bg-white hover:bg-slate-50/80 active:bg-slate-100/70 touch-pan-y cursor-pointer transition-colors group ${
-          isOfficial ? 'bg-gradient-to-r from-blue-50/20 via-white to-white' : ''
-        }`}
+        className={`relative overflow-hidden flex items-center gap-3.5 px-4 py-3.5 ${
+          isDev
+            ? 'bg-slate-900'
+            : `bg-white hover:bg-slate-50/80 active:bg-slate-100/70 ${
+                isOfficial ? 'bg-gradient-to-r from-blue-50/20 via-white to-white' : ''
+              }`
+        } touch-pan-y cursor-pointer transition-colors group`}
       >
+        {isDev && (
+          <>
+            <SvgaPlayer
+              src={DEV_NAMEPLATE_SVGA}
+              contentMode="Fill"
+              className="absolute inset-0 w-full h-full z-0"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 z-0 bg-gradient-to-r from-black/55 via-black/35 to-black/45 pointer-events-none"
+            />
+          </>
+        )}
+
         {/* Avatar: Official custom icon OR live stream indicator OR user avatar with story ring */}
         <div
-          className="relative shrink-0"
+          className="relative z-10 shrink-0"
           onClick={(e) => {
             if ((other.isLive || other.liveStreamId) && (other.liveStreamId || other.liveStream?._id)) {
               e.stopPropagation();
@@ -346,6 +368,8 @@ export const ChatListRow = ({
                   src={other.avatar}
                   nickname={other.nickname || '?'}
                   size="md"
+                  uid={other.uid}
+                  userId={other._id}
                   frame={other.equippedFrame || (other as any).equipped?.avatar_frame}
                   online={Boolean(other.online || other.isLive || other.liveStreamId)}
                   className="ring-2 ring-white"
@@ -368,6 +392,8 @@ export const ChatListRow = ({
                 src={other.avatar}
                 nickname={other.nickname || '?'}
                 size="md"
+                uid={other.uid}
+                userId={other._id}
                 frame={other.equippedFrame || (other as any).equipped?.avatar_frame}
                 online={Boolean(other.online || other.isLive || other.liveStreamId)}
                 className="ring-2 ring-white"
@@ -378,6 +404,8 @@ export const ChatListRow = ({
               src={other.avatar}
               nickname={other.nickname || '?'}
               size="md"
+              uid={other.uid}
+              userId={other._id}
               frame={other.equippedFrame || (other as any).equipped?.avatar_frame}
               online={Boolean(other.online || other.isLive || other.liveStreamId)}
               className="ring-1 ring-black/5"
@@ -386,9 +414,15 @@ export const ChatListRow = ({
         </div>
 
         {/* Content Column */}
-        <div className="flex-1 min-w-0">
+        <div className="relative z-10 flex-1 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0 mb-1">
-            <span className="font-bold text-[15px] text-slate-900 truncate group-hover:text-rose-600 transition-colors">
+            <span
+              className={`font-bold text-[15px] truncate transition-colors ${
+                isDev
+                  ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                  : 'text-slate-900 group-hover:text-rose-600'
+              }`}
+            >
               {other.nickname || chat.name || (isGroup ? 'Group Chat' : isOfficial ? 'Official Notice' : 'User')}
             </span>
 
@@ -414,7 +448,13 @@ export const ChatListRow = ({
             ) : null}
 
             {other.uid && (
-              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md shrink-0">
+              <span
+                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
+                  isDev
+                    ? 'text-white/95 bg-black/45 border border-white/20'
+                    : 'text-slate-500 bg-slate-100'
+                }`}
+              >
                 ID: {other.uid}
               </span>
             )}
@@ -444,17 +484,27 @@ export const ChatListRow = ({
             </span>
           )}
 
-          <div className="flex items-center gap-1.5 text-[13px] text-slate-500 truncate leading-snug">
+          <div
+            className={`flex items-center gap-1.5 text-[13px] truncate leading-snug ${
+              isDev ? 'text-white/85 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]' : 'text-slate-500'
+            }`}
+          >
             {renderStatusTick()}
             <div className="truncate">{renderPreviewContent()}</div>
           </div>
         </div>
 
         {/* Right Info: Time & Unread Badge */}
-        <div className="flex flex-col items-end gap-1.5 shrink-0 pl-1">
+        <div className="relative z-10 flex flex-col items-end gap-1.5 shrink-0 pl-1">
           <span
             className={`text-[11.5px] tabular-nums font-semibold ${
-              unread > 0 ? 'text-rose-600' : 'text-slate-400'
+              isDev
+                ? unread > 0
+                  ? 'text-rose-300 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]'
+                  : 'text-white/80 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]'
+                : unread > 0
+                  ? 'text-rose-600'
+                  : 'text-slate-400'
             }`}
           >
             {timeAgo(chat.lastMessageAt)}

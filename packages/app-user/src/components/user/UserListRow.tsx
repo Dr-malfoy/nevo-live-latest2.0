@@ -5,6 +5,8 @@ import { timeAgo } from '../../lib/time';
 import { Avatar } from './Avatar';
 import { UserNameplate } from './UserNameplate';
 import { FollowButton } from './FollowButton';
+import { SvgaPlayer } from './SvgaPlayer';
+import { DEV_NAMEPLATE_SVGA, isSpecialDevAccount } from '../../lib/specialAccounts';
 
 interface UserListRowProps {
   user: UserPublic & { visitTime?: string; isFollowing?: boolean };
@@ -38,6 +40,7 @@ export const UserListRow = ({
   const open = onClick ?? (() => navigate(`/user/${user._id}`));
   const activeLiveId = user.isLive && user.liveStreamId ? user.liveStreamId : null;
   const activePartyId = !activeLiveId && user.isInParty && user.partyRoomId ? user.partyRoomId : null;
+  const isDev = isSpecialDevAccount(user);
 
   return (
     <div
@@ -47,17 +50,47 @@ export const UserListRow = ({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') open();
       }}
-      className={`flex items-center gap-3 px-4 py-3 bg-white active:bg-surface-sunken transition-colors cursor-pointer ${className}`}
+      className={`relative overflow-hidden flex items-center gap-3 px-4 py-3 ${
+        isDev ? 'bg-slate-900' : 'bg-white active:bg-surface-sunken'
+      } transition-colors cursor-pointer ${className}`}
     >
-      <Avatar src={user.avatar} nickname={user.nickname} size="md" online={user.online} />
+      {isDev && (
+        <>
+          <SvgaPlayer
+            src={DEV_NAMEPLATE_SVGA}
+            contentMode="Fill"
+            className="absolute inset-0 w-full h-full z-0"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 z-0 bg-gradient-to-r from-black/55 via-black/35 to-black/45 pointer-events-none"
+          />
+        </>
+      )}
 
-      <div className="flex-1 min-w-0">
-        <UserNameplate user={user} size="sm" wrap />
+      <div className="relative z-10 shrink-0">
+        <Avatar
+          src={user.avatar}
+          nickname={user.nickname}
+          size="md"
+          online={user.online}
+          uid={user.uid}
+          userId={user._id}
+          frame={(user as any).equippedFrame}
+        />
+      </div>
+
+      <div className="relative z-10 flex-1 min-w-0">
+        <UserNameplate user={user} size="sm" wrap onDark={isDev} />
         {showVisitTime && user.visitTime && (
-          <p className="text-xs text-ink-faint mt-0.5">Visited {timeAgo(user.visitTime)}</p>
+          <p className={`text-xs mt-0.5 ${isDev ? 'text-white/80 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]' : 'text-ink-faint'}`}>
+            Visited {timeAgo(user.visitTime)}
+          </p>
         )}
         {!showVisitTime && user.bio && (
-          <p className="text-xs text-ink-muted mt-0.5 truncate">{user.bio}</p>
+          <p className={`text-xs mt-0.5 truncate ${isDev ? 'text-white/85 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]' : 'text-ink-muted'}`}>
+            {user.bio}
+          </p>
         )}
       </div>
 
@@ -84,14 +117,16 @@ export const UserListRow = ({
         </button>
       )}
 
-      {right}
+      {right && <div className="relative z-10 shrink-0">{right}</div>}
 
       {showFollow && (
-        <FollowButton targetUserId={user._id} initialFollowing={user.isFollowing} size="sm" />
+        <div className="relative z-10 shrink-0">
+          <FollowButton targetUserId={user._id} initialFollowing={user.isFollowing} size="sm" />
+        </div>
       )}
 
       {/* Requirement #4 — the arrow into the full details page. */}
-      <ChevronRight className="w-5 h-5 text-ink-ghost shrink-0" />
+      <ChevronRight className={`relative z-10 w-5 h-5 shrink-0 ${isDev ? 'text-white/80' : 'text-ink-ghost'}`} />
     </div>
   );
 };

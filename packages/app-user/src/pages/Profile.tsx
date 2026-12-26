@@ -404,6 +404,8 @@ export const Profile = () => {
                 src={user.avatar}
                 nickname={user.nickname}
                 size="xl"
+                uid={user.uid}
+                userId={user._id}
                 online
                 frame={user.equippedFrame || (user as any).equipped?.avatar_frame}
               />

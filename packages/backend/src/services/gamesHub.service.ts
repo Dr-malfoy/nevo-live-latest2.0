@@ -955,13 +955,39 @@ export class GamesHubService {
   }
 
   async getWinners() {
-    // Generate realistic winner ticker from recent high game payouts
-    return [
-      { nickname: '🐬Akhi🐬', amount: 1200000, currency: 'diamond', gameKey: 'aviator' },
-      { nickname: 'KingRaj', amount: 850000, currency: 'diamond', gameKey: 'teenpatti' },
-      { nickname: 'Star_BD', amount: 540000, currency: 'diamond', gameKey: 'roulette' },
-      { nickname: 'LuckyGirl', amount: 320000, currency: 'coin', gameKey: 'lucky_spin' },
-    ];
+    const txs = await Transaction.find({
+      type: 'game_win',
+      status: 'completed',
+      amount: { $gt: 0 },
+    })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .populate('userId', 'nickname avatar')
+      .lean();
+
+    const inferGameKey = (desc?: string): string => {
+      const d = (desc || '').toLowerCase();
+      if (d.includes('fly high') || d.includes('aviator')) return 'aviator';
+      if (d.includes('teen patti gold')) return 'teen-patti-gold';
+      if (d.includes('teen patti') || d.includes('3 patti')) return 'teenpatti';
+      if (d.includes('roulette')) return 'roulette';
+      if (d.includes('plinko')) return 'plinko';
+      if (d.includes('fortune royal')) return 'fortune-royal';
+      if (d.includes('lucky 99')) return 'lucky-99';
+      if (d.includes('ace master')) return 'ace-master';
+      if (d.includes('lucky spin')) return 'lucky_spin';
+      return 'game';
+    };
+
+    return txs
+      .filter((t: any) => t.userId && typeof t.amount === 'number' && t.amount > 0)
+      .map((t: any) => ({
+        nickname: t.userId?.nickname || 'Player',
+        avatar: t.userId?.avatar,
+        amount: Math.floor(t.amount),
+        currency: t.currency || 'diamond',
+        gameKey: inferGameKey(t.description),
+      }));
   }
 }
 
