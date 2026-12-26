@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { PiPlusBold, PiMinusBold, PiXBold, PiCopyBold } from 'react-icons/pi';
 import type { AviatorPhase } from '../../../types/aviator';
 import { useAviator } from '../context';
@@ -70,9 +70,33 @@ export const SingleBetControl: React.FC<SingleBetControlProps> = ({
     }
   };
 
+  const [queuedBet, setQueuedBet] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (bettingOpen && queuedBet !== null && !activeBet && !placing) {
+      const amt = queuedBet;
+      setQueuedBet(null);
+      if (amt >= 1 && amt <= balance) {
+        setPlacing(true);
+        const optimisticId = `opt_${Date.now()}`;
+        onBetPlaced(optimisticId, amt);
+        game.placeBet({ betAmount: amt, target: 0, currency: 'diamond' }, (res) => {
+          setPlacing(false);
+          if (res?.success && res?.betId) {
+            onBetPlaced(res.betId, amt);
+          }
+        });
+      }
+    }
+  }, [bettingOpen, queuedBet, activeBet, placing, balance]);
+
   const handlePlaceBet = () => {
-    if (!bettingOpen || notEnough || placing || activeBet) return;
+    if (notEnough || placing || activeBet) return;
     if (betAmount < 1) return;
+    if (!bettingOpen) {
+      setQueuedBet((prev) => (prev === null ? betAmount : null));
+      return;
+    }
     setPlacing(true);
     const optimisticId = `opt_${Date.now()}`;
     onBetPlaced(optimisticId, betAmount);
@@ -222,12 +246,6 @@ export const SingleBetControl: React.FC<SingleBetControlProps> = ({
               <span className="text-xs font-black uppercase tracking-wider">WAITING</span>
               <span className="text-sm font-black text-white">{activeBet.amount} 💎 Placed</span>
             </div>
-          ) : flying && !activeBet ? (
-            /* Flight in progress, bet wasn't placed */
-            <div className="w-full h-full min-h-[84px] rounded-2xl bg-[#1b1c22] border border-white/5 text-dark-400 font-bold flex flex-col items-center justify-center p-2 text-center">
-              <span className="text-xs font-bold text-dark-300">Flight in progress</span>
-              <span className="text-[10px] text-dark-500 mt-0.5">Wait for next round</span>
-            </div>
           ) : phase === 'CRASHED' ? (
             /* Round Ended / Flew Away */
             <div className="w-full h-full min-h-[84px] rounded-2xl bg-[#1b1c22] border border-rose-500/20 text-rose-400 font-black flex flex-col items-center justify-center p-2 text-center">
@@ -241,10 +259,12 @@ export const SingleBetControl: React.FC<SingleBetControlProps> = ({
             <button
               type="button"
               onClick={handlePlaceBet}
-              disabled={!bettingOpen || notEnough || placing || game.busy || !phase}
+              disabled={notEnough || placing || !phase}
               className={`w-full h-full min-h-[84px] rounded-2xl font-black flex flex-col items-center justify-center p-2 shadow-lg active:scale-[0.98] transition-all ${
                 notEnough
                   ? 'bg-red-950/60 border-2 border-red-500/50 text-red-300 cursor-not-allowed shadow-none'
+                  : queuedBet !== null
+                  ? 'bg-amber-600 hover:bg-amber-500 border-2 border-amber-300 text-white shadow-[0_0_18px_rgba(245,158,11,0.45)]'
                   : 'bg-[#28a745] hover:bg-[#218838] border-2 border-[#34c759] text-white shadow-[0_0_18px_rgba(40,167,69,0.4)] hover:shadow-[0_0_24px_rgba(40,167,69,0.6)]'
               } disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none`}
             >
@@ -255,9 +275,18 @@ export const SingleBetControl: React.FC<SingleBetControlProps> = ({
                   <span className="text-xs font-black uppercase tracking-wider">Insufficient</span>
                   <span className="text-xs font-bold opacity-80">Diamonds</span>
                 </>
+              ) : queuedBet !== null ? (
+                <>
+                  <span className="text-[11px] font-black uppercase tracking-wider leading-none">Waiting (Cancel)</span>
+                  <span className="text-lg font-black tracking-tight leading-snug mt-0.5">
+                    {queuedBet} 💎
+                  </span>
+                </>
               ) : (
                 <>
-                  <span className="text-base font-black uppercase tracking-wider leading-none">Bet</span>
+                  <span className="text-sm font-black uppercase tracking-wider leading-none">
+                    {bettingOpen ? 'Bet' : 'Bet Next Round'}
+                  </span>
                   <span className="text-lg font-black tracking-tight leading-snug mt-0.5">
                     {betAmount} 💎
                   </span>

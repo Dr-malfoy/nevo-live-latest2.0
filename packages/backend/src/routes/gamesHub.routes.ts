@@ -11,6 +11,8 @@ router.get('/home', gamesHubController.getHome);
 // GET /api/games/winners -> winners
 router.get('/winners', gamesHubController.getWinners);
 
+// GET /api/games/:gameKey/winners -> top real winners for a game
+router.get('/:gameKey/winners', gamesHubController.getGameWinners);
 // POST /api/games/:gameKey/bet -> atomic diamond deduction
 router.post('/:gameKey/bet', authenticate, gamesHubController.placeGameBet);
 // POST /api/games/:gameKey/settle -> atomic diamond win credit

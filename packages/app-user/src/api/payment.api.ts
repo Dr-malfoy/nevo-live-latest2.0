@@ -44,6 +44,27 @@ export const paymentApi = {
 
   getMethods: () => client.get('/payment/methods'),
   getCustomMethods: () => client.get('/payment/custom-methods'),
+  getTemplates: () => client.get('/payment/templates'),
+  getMyBindings: () => client.get('/payment/my-bindings'),
+  createMyBinding: (data: {
+    templateId: string;
+    accountNumber: string;
+    accountHolderName?: string;
+    accountType?: string;
+    instructions?: string;
+    isActive?: boolean;
+  }) => client.post('/payment/my-bindings', data),
+  updateMyBinding: (
+    id: string,
+    data: {
+      accountNumber?: string;
+      accountHolderName?: string;
+      accountType?: string;
+      instructions?: string;
+      isActive?: boolean;
+    }
+  ) => client.put(`/payment/my-bindings/${id}`, data),
+  deleteMyBinding: (id: string) => client.delete(`/payment/my-bindings/${id}`),
   getBoundMethods: (ownerType: 'official' | 'agent', ownerId?: string) =>
     client.get('/payment/bound-methods', { params: { ownerType, ...(ownerId ? { ownerId } : {}) } }),
   getAgents: () => client.get('/payment/agents'),

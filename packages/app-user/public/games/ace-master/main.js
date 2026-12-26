@@ -143,7 +143,7 @@ function roll(){
   setTimeout(checkColumn1, 950);
   
 }
-let spinsSinceLastRush = Number(localStorage.getItem("ace_master_pity") || 0) || 0;
+var spinsSinceLastRush = Number(localStorage.getItem("ace_master_pity") || 0) || 0;
 free_spins = Number(localStorage.getItem("ace_master_free_spins") || 0) || 0;
 
 function persistAceState() {
@@ -170,7 +170,7 @@ function getRandomNum(){//---------------------------geting-RandomNo
 
   // RUSH Scatter Controller: ~1 in 100 spins with hard pity at 100
   if (!isScatter_Ongoing) {
-    spinsSinceLastRush += 1;
+    spinsSinceLastRush = (Number(spinsSinceLastRush) || 0) + 1;
     const hitRush = spinsSinceLastRush >= 100 || Math.random() < 0.009;
     if (hitRush) {
       spinsSinceLastRush = 0;
@@ -1171,8 +1171,10 @@ if (typeof document !== "undefined") {
       const raw = String(e.target.value || "").replace(/\D+/g, "");
       e.target.value = raw;
       const val = Math.min(100000, Math.floor(Number(raw)));
-      if (val >= 30) {
+      if (val >= 1) {
         currentBet = val;
+        if (betDisplayEl) betDisplayEl.textContent = String(val);
+        if (betField) betField.value = String(val);
         updateReadouts();
       }
     });

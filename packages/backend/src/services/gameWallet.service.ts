@@ -115,4 +115,27 @@ export const gameWalletService = {
 
     return { balance: Math.floor(updatedUser.diamonds ?? 0), winAmount: payout, duplicate: false };
   },
+
+  async getGameWinners(gameKey: string) {
+    const cfg = GAME_CONFIG[gameKey];
+    if (!cfg) throw new AppError('Invalid game key', 400);
+
+    const escaped = cfg.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const txs = await Transaction.find({
+      type: 'game_win',
+      currency: 'diamond',
+      status: 'completed',
+      description: new RegExp(`^${escaped} win`, 'i'),
+    })
+      .sort({ amount: -1, createdAt: -1 })
+      .limit(10)
+      .populate('userId', 'nickname avatar')
+      .lean();
+
+    return txs.map((tx: any) => ({
+      nickname: tx.userId?.nickname || 'Player',
+      avatar: tx.userId?.avatar || '',
+      amount: Math.floor(Number(tx.amount) || 0),
+    }));
+  },
 };

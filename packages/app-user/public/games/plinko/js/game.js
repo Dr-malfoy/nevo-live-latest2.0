@@ -409,6 +409,10 @@ class PlinkoGame {
     if (this.betAmountEl) {
       this.betAmountEl.innerText = this.formatNumber(this.betAmount);
     }
+    const customInput = document.getElementById('plinko-custom-bet');
+    if (customInput && Number(customInput.value) !== this.betAmount) {
+      customInput.value = String(this.betAmount);
+    }
   }
 
   updateSoundIcon(isMuted) {
@@ -490,8 +494,8 @@ if (typeof document !== 'undefined') {
       e.target.value = raw;
       const val = Math.floor(Number(raw));
       if (val >= 1 && window.plinkoGame) {
-        window.plinkoGame.currentBet = val;
-        if (window.plinkoGame.betValueEl) window.plinkoGame.betValueEl.innerText = String(val);
+        window.plinkoGame.betAmount = val;
+        if (window.plinkoGame.betAmountEl) window.plinkoGame.betAmountEl.innerText = window.plinkoGame.formatNumber(val);
       }
     });
   }

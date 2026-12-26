@@ -20,6 +20,7 @@ import { agencyApi, securityApi } from '../api';
 import client from '../api/client';
 import { useAuthStore, useSocketStore } from '../stores';
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
+import { getMediaUrl } from '../lib/media';
 import {
   BkashLogo,
   NagadLogo,
@@ -89,6 +90,8 @@ export const Withdraw = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [requests, setRequests] = useState<any[]>([]);
+  const [myBindings, setMyBindings] = useState<any[]>([]);
+  const [selectedBindingId, setSelectedBindingId] = useState<string>('');
   const [tab, setTab] = useState<'pending' | 'approved' | 'rejected' | 'paid'>('pending');
 
   // Asset Password Flow State
@@ -136,6 +139,19 @@ export const Withdraw = () => {
     paymentApi.getMethods().then(({ data }: any) => {
       if (data?.success) setRates(data.data);
     });
+    paymentApi.getMyBindings().then(({ data }: any) => {
+      if (data?.success && Array.isArray(data.data?.bindings)) {
+        const active = data.data.bindings.filter(
+          (b: any) => b.isActive && b.templateId && b.templateId.isActive !== false
+        );
+        setMyBindings(active);
+        if (active.length > 0 && !selectedBindingId) {
+          setSelectedBindingId(active[0]._id);
+          setMethod(active[0].templateId.name);
+          setAccountNumber(active[0].accountNumber);
+        }
+      }
+    }).catch(() => {});
     if (linked) {
       agencyApi.getMyAgency().then(({ data }: any) => {
         if (data?.success) setMyAgency(data.data);
@@ -766,20 +782,99 @@ export const Withdraw = () => {
             </div>
 
             {/* ── 2. Payout Methods ────────────────────────────────── */}
-            <div>
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-2">
-                2. Select Payout Channel
-              </label>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  2. My Linked Withdraw Methods
+                </label>
+                <button
+                  type="button"
+                  onClick={() => navigate('/withdraw-methods')}
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-700"
+                >
+                  + Manage / Bind
+                </button>
+              </div>
+
+              {myBindings.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {myBindings.map((b) => {
+                    const tpl = typeof b.templateId === 'object' ? b.templateId : null;
+                    const isSelected = selectedBindingId === b._id;
+                    return (
+                      <button
+                        key={b._id}
+                        type="button"
+                        disabled={isCurrentDeviceTrusted === false}
+                        onClick={() => {
+                          setSelectedBindingId(b._id);
+                          setMethod(tpl?.name || 'Withdraw');
+                          setAccountNumber(b.accountNumber);
+                        }}
+                        className={`relative p-3 rounded-2xl border-2 transition-all flex items-center gap-2.5 text-left disabled:opacity-50 ${
+                          isSelected
+                            ? 'border-indigo-500 bg-indigo-50/60 shadow-sm ring-2 ring-indigo-500/20'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        {tpl?.logoUrl ? (
+                          <img
+                            src={getMediaUrl(tpl.logoUrl)}
+                            alt={tpl.name}
+                            className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-100 p-0.5 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center shrink-0">
+                            {tpl?.name?.charAt(0)?.toUpperCase() || '?'}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-bold text-slate-900 truncate">{tpl?.name}</p>
+                            {b.accountType && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600">
+                                {b.accountType}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-mono text-slate-600 truncate">{b.accountNumber}</p>
+                        </div>
+                        {isSelected && (
+                          <div className="w-4 h-4 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px] shrink-0">
+                            <CheckIcon className="w-2.5 h-2.5" />
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 text-center space-y-2">
+                  <p className="text-xs text-slate-500 font-medium">
+                    No linked withdraw methods yet. Bind one to auto-fill your payout details.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/withdraw-methods')}
+                    className="px-4 py-2 bg-slate-900 text-white text-xs font-bold rounded-xl"
+                  >
+                    Bind Withdraw Method
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2.5">
                 {PAYOUT_METHODS.map((m) => {
-                  const isSelected = method === m.key;
+                  const isSelected = !selectedBindingId && method === m.key;
                   return (
                     <button
                       key={m.key}
                       type="button"
                       disabled={isCurrentDeviceTrusted === false}
-                      onClick={() => setMethod(m.key)}
+                      onClick={() => {
+                        setSelectedBindingId('');
+                        setMethod(m.key);
+                      }}
                       style={{ borderColor: isSelected ? m.color : undefined }}
                       className={`relative p-3 rounded-2xl border-2 transition-all flex items-center gap-2.5 text-left disabled:opacity-50 disabled:cursor-not-allowed ${
                         isSelected

@@ -2265,3 +2265,14 @@ html, body {
   overflow: hidden !important;
   padding-bottom: max(6px, env(safe-area-inset-bottom)) !important;
 }
+
+/* Prevent card flip / result banner from clipping or overflowing on mobile */
+.result-banner, .result-showcase {
+  max-width: 100vw !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+.throne-column .cards-fan {
+  max-width: 100% !important;
+}

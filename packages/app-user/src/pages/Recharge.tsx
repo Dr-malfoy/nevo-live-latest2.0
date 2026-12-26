@@ -231,18 +231,10 @@ export const Recharge = () => {
       const parsed = parseFloat(amount) || 0;
       const matched = RECHARGE_PACKAGES.find((p) => Math.abs(p.bdt - parsed) <= 3);
       setAmount(matched ? matched.usd.toString() : '9.99');
-      if (isBdMethod(paymentMethod)) {
-        const firstUsd = enabledMethods.find((m) => !isBdMethod(m.key));
-        if (firstUsd) setPaymentMethod(firstUsd.key);
-      }
     } else {
       const parsed = parseFloat(amount) || 0;
       const matched = RECHARGE_PACKAGES.find((p) => Math.abs(p.usd - parsed) <= 0.05);
       setAmount(matched ? matched.bdt.toString() : '1219');
-      if (!isBdMethod(paymentMethod)) {
-        const firstBd = enabledMethods.find((m) => isBdMethod(m.key));
-        if (firstBd) setPaymentMethod(firstBd.key);
-      }
     }
   };
 
@@ -403,37 +395,6 @@ export const Recharge = () => {
   const selectedBoundMethod = boundMethods.find((m) => m._id === selectedBoundMethodId) || null;
   const agentWalletOrNumber = selectedBoundMethod?.accountNumber || '';
   const agentQrCode = '';
-
-  const enabledMethods: PaymentMethodItem[] = [
-    ...DEFAULT_METHODS.filter((m) => {
-      if (m.key === 'bkash') return methods.bkashEnabled;
-      if (m.key === 'nagad') return methods.nagadEnabled;
-      if (m.key === 'rocket') return methods.rocketEnabled;
-      if (m.key === 'binance') return methods.binanceEnabled;
-      return methods.bybitEnabled;
-    }),
-    ...customMethods
-      .filter((m) => m.enabled)
-      .map((m) => {
-        const isBD = m.isBD === true || m.country === 'BD' || m.currency === 'BDT';
-        return {
-          key: m.key,
-          label: m.name,
-          category: 'custom' as const,
-          subtitle: isBD ? 'BD Mobile Banking' : 'Crypto / Global',
-          color: m.color || '#3B82F6',
-          bgActive: 'bg-blue-50',
-          isBD,
-          logo: m.iconUrl ? (
-            <img src={m.iconUrl} alt={m.name} className="w-10 h-10 rounded-xl object-contain shadow-sm" />
-          ) : (
-            <div className="w-10 h-10 rounded-xl bg-blue-500 text-white flex items-center justify-center shadow-sm font-bold text-sm">
-              <PiWalletFill className="w-6 h-6" />
-            </div>
-          ),
-        };
-      }),
-  ];
 
   if (loading) {
     return (
@@ -613,48 +574,60 @@ export const Recharge = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {enabledMethods.map((m) => {
-                const isSelected = paymentMethod === m.key;
-                return (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => handleSelectMethod(m.key)}
-                    style={{ borderColor: isSelected ? m.color : undefined }}
-                    className={`relative p-3 rounded-2xl border-2 transition-all flex items-center gap-2.5 text-left ${
-                      isSelected
-                        ? `${m.bgActive} shadow-sm ring-2 ring-slate-900/10`
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    {m.logo}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
-                        <p className="text-xs font-bold text-slate-900 truncate">{m.label}</p>
-                        <span className={`text-[9px] font-black px-1.5 py-0.2 rounded-full border ${
-                          m.isBD
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}>
-                          {m.isBD ? '৳ BDT' : '$ USD'}
-                        </span>
+            {loadingBoundMethods ? (
+              <div className="p-4 bg-white border border-slate-200 rounded-2xl text-center text-xs text-slate-400 font-medium">
+                Loading available payment methods...
+              </div>
+            ) : boundMethods.length === 0 ? (
+              <div className="p-4 bg-white border border-slate-200 rounded-2xl text-center text-xs text-slate-500 font-semibold">
+                No payment methods available for this agent yet
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {boundMethods.map((m) => {
+                  const isSelected = selectedBoundMethodId === m._id;
+                  return (
+                    <button
+                      key={m._id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBoundMethodId(m._id);
+                        setPaymentMethod(m.name);
+                      }}
+                      className={`relative p-3 rounded-2xl border-2 transition-all flex items-center gap-2.5 text-left ${
+                        isSelected
+                          ? 'border-cyan-500 bg-cyan-50/70 shadow-sm ring-2 ring-cyan-500/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      {m.logoUrl ? (
+                        <img
+                          src={getMediaUrl(m.logoUrl)}
+                          alt={m.name}
+                          className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-100 p-0.5 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm flex items-center justify-center shrink-0">
+                          {m.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-900 truncate">{m.name}</p>
+                        {m.accountType && (
+                          <p className="text-[10px] text-slate-500 font-medium truncate">{m.accountType}</p>
+                        )}
                       </div>
-                      <p className="text-[10px] text-slate-500 font-medium truncate">{m.subtitle}</p>
-                    </div>
 
-                    {isSelected && (
-                      <div
-                        className="absolute top-2 right-2 w-4 h-4 rounded-full text-white flex items-center justify-center text-[10px] shadow-sm"
-                        style={{ backgroundColor: m.color }}
-                      >
-                        <CheckIcon className="w-2.5 h-2.5" />
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      {isSelected && (
+                        <div className="absolute top-2 right-2 w-4 h-4 rounded-full bg-cyan-600 text-white flex items-center justify-center text-[10px] shadow-sm">
+                          <CheckIcon className="w-2.5 h-2.5" />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* ── 3. Quick Package Selection & Custom Amount ─────────── */}

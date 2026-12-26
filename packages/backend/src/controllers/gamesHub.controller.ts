@@ -40,6 +40,14 @@ export const gamesHubController = {
     } catch (error) { next(error); }
   },
 
+  async getGameWinners(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { gameKey } = req.params;
+      const list = await gameWalletService.getGameWinners(gameKey);
+      sendSuccess(res, list);
+    } catch (error) { next(error); }
+  },
+
   // ── Lucky Spin ─────────────────────────────────────────────────────────────
 
   async getSpinStatus(req: Request, res: Response, next: NextFunction) {

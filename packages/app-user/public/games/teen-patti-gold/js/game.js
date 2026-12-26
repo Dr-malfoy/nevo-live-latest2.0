@@ -274,6 +274,14 @@ export class TeenPattiGame {
     if (!SEATS.includes(seat)) return false;
 
     if (!isBot) {
+      const customEl = document.getElementById("custom-bet-input");
+      if (customEl) {
+        const typed = Math.floor(Number(customEl.value));
+        if (Number.isFinite(typed) && typed >= 1) {
+          amount = typed;
+          this.state.selectedChip = typed;
+        }
+      }
       if (this.state.balance < amount) {
         this.showToast("Insufficient diamond balance!");
         return false;
@@ -666,9 +674,15 @@ export class TeenPattiGame {
       layer.firstElementChild.remove();
     }
     const chip = document.createElement("span");
-    const chipClass = CHIP_LABELS[amount] ? amount : 1000;
+    const chipClass =
+      amount <= 100 ? 100 : amount <= 1000 ? 1000 : amount <= 10000 ? 10000 : 100000;
     chip.className = `dropped-chip dropped-chip--${chipClass}`;
-    chip.textContent = CHIP_LABELS[chipClass] || "1K";
+    chip.textContent =
+      amount >= 1000
+        ? amount % 1000 === 0
+          ? `${amount / 1000}K`
+          : `${(amount / 1000).toFixed(1)}K`
+        : String(amount);
 
     const x = 18 + Math.random() * 64;
     const y = 20 + Math.random() * 60;

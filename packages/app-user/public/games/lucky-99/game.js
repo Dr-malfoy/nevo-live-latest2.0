@@ -657,3 +657,47 @@
   renderBetHistory();
   updateUI();
 })();
+
+(function initLucky99BigWinners() {
+  const listEl = document.getElementById('lucky99-winner-list');
+  if (!listEl) return;
+  const avClasses = ['av-mia', 'av-ava', 'av-david', 'av-emily', 'av-michael'];
+
+  async function loadBigWinners() {
+    try {
+      const res = await fetch('/api/games/lucky-99/winners');
+      const json = await res.json();
+      const rows = Array.isArray(json?.data) ? json.data : [];
+      if (rows.length === 0) {
+        listEl.innerHTML = '<li class="winner-row" style="justify-content:center;opacity:0.7;">No big winners yet. Play to be #1!</li>';
+        return;
+      }
+      listEl.innerHTML = rows
+        .slice(0, 10)
+        .map((w, idx) => {
+          const rank = idx + 1;
+          const initial = String(w.nickname || 'P').charAt(0).toUpperCase();
+          const avClass = avClasses[idx % avClasses.length];
+          return `
+            <li class="winner-row">
+              <span class="winner-rank rank-num">${rank}</span>
+              <span class="winner-avatar ${avClass}" aria-hidden="true">${initial}</span>
+              <span class="winner-name">${String(w.nickname || 'Player').replace(/</g, '&lt;')}</span>
+              <span class="winner-prize"><span class="winner-coin" aria-hidden="true"><svg viewBox="0 0 24 24" class="diamond-icon"><use href="#bal-diamond"/></svg></span>${Math.floor(Number(w.amount) || 0)}</span>
+            </li>
+          `;
+        })
+        .join('');
+    } catch {
+      listEl.innerHTML = '<li class="winner-row" style="justify-content:center;opacity:0.7;">Unable to load winners</li>';
+    }
+  }
+
+  loadBigWinners();
+  const dlg = document.getElementById('players-dialog');
+  if (dlg) {
+    new MutationObserver(() => {
+      if (dlg.hasAttribute('open')) loadBigWinners();
+    }).observe(dlg, { attributes: true, attributeFilter: ['open'] });
+  }
+})();

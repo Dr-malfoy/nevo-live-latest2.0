@@ -770,3 +770,27 @@ html, body {
   flex-shrink: 0 !important;
   padding-bottom: max(10px, env(safe-area-inset-bottom)) !important;
 }
+
+/* Wrap Plinko bottom controls into 2 clean rows so START button never clips on the right */
+.controls-bottom-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+.controls-bottom-bar .bet-box,
+.controls-bottom-bar .risk-box,
+.controls-bottom-bar .rows-box {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+.controls-bottom-bar .btn-start,
+.controls-bottom-bar #btn-start {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  min-height: 40px !important;
+}

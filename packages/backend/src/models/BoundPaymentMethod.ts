@@ -2,9 +2,10 @@ import { Schema, model, Document } from 'mongoose';
 
 export interface IBoundPaymentMethodDocument extends Document {
   templateId: Schema.Types.ObjectId;
-  ownerType: 'official' | 'agent';
+  ownerType: 'official' | 'agent' | 'user';
   ownerId: Schema.Types.ObjectId | null;
   accountNumber: string;
+  accountHolderName: string;
   accountType: string;
   instructions: string;
   isActive: boolean;
@@ -22,7 +23,7 @@ const boundPaymentMethodSchema = new Schema<IBoundPaymentMethodDocument>(
     },
     ownerType: {
       type: String,
-      enum: ['official', 'agent'],
+      enum: ['official', 'agent', 'user'],
       required: true,
       index: true,
     },
@@ -33,6 +34,7 @@ const boundPaymentMethodSchema = new Schema<IBoundPaymentMethodDocument>(
       index: true,
     },
     accountNumber: { type: String, required: true, trim: true },
+    accountHolderName: { type: String, default: '', trim: true },
     accountType: { type: String, default: '', trim: true },
     instructions: { type: String, default: '', trim: true },
     isActive: { type: Boolean, default: true, index: true },

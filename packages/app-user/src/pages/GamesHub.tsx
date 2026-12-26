@@ -17,6 +17,16 @@ import { compactNumber } from '../lib/time';
  * BACKEND-GUIDE.md §4.13.
  */
 
+const GAME_COVERS: Record<string, string> = {
+  aviator: '/assest/game_cover/fly_high.jpeg',
+  'fortune-royal': '/assest/game_cover/fortune_royal.jpeg',
+  plinko: '/assest/game_cover/plinko.jpeg',
+  'lucky-99': '/assest/game_cover/lucky_99.jpeg',
+  roulette: '/assest/game_cover/roulette.jpeg',
+  'ace-master': '/assest/game_cover/ace_master.jpeg',
+  'teen-patti-gold': '/assest/game_cover/teen_patti_gold.jpeg',
+};
+
 const BUILT_IN_GAMES: GameItem[] = [
   {
     key: 'aviator',
@@ -352,51 +362,43 @@ export const GamesHub = () => {
         </>
       ) : (
         <div className="grid grid-cols-2 gap-3 px-3 pt-3">
-          {visible.map((game) => (
-            <button
-              key={game.key}
-              onClick={() => open(game)}
-              className="relative h-[120px] rounded-2xl overflow-hidden text-left p-3.5 flex flex-col justify-between shadow-md active:scale-95 transition-all group"
-              style={{ background: game.color || 'linear-gradient(135deg, #3B82F6, #1D4ED8)' }}
-            >
-              <div className="z-10">
-                <span className="font-bold text-white text-base leading-snug drop-shadow-sm block">
-                  {game.name}
-                </span>
-                <span className="text-[11px] text-white/85 font-medium block mt-0.5">
-                  {game.key === 'aviator'
-                    ? 'Crash Game'
-                    : game.key === 'teenpatti'
-                    ? '3-Card Poker'
-                    : game.key === 'roulette'
-                    ? 'Spin & Win'
-                    : 'Play & Win'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between z-10">
-                <span className="h-6 px-3 rounded-full bg-white/20 backdrop-blur-md text-white text-[11px] font-bold flex items-center shadow-sm">
-                  PLAY
-                </span>
-              </div>
-
-              {game.badge && (
-                <span className="absolute top-2.5 right-2.5 h-[20px] px-2 rounded-full bg-black/40 backdrop-blur-md text-white text-[10px] font-bold flex items-center z-10 border border-white/20">
-                  {game.badge}
-                </span>
-              )}
-
-              {/* Decorative Card Icon */}
-              <div className="absolute -bottom-2 -right-2 w-16 h-16 opacity-30 group-hover:scale-110 transition-transform flex items-center justify-center pointer-events-none">
-                {game.key === 'aviator' && <Plane className="w-12 h-12 text-white" />}
-                {game.key === 'teenpatti' && <Dices className="w-12 h-12 text-white" />}
-                {game.key === 'roulette' && <CircleDot className="w-12 h-12 text-white" />}
-                {game.icon && !['aviator', 'teenpatti', 'roulette'].includes(game.key) && (
-                  <img src={game.icon} alt="" className="w-12 h-12 object-contain" />
+          {visible.map((game) => {
+            const cover = GAME_COVERS[game.key] || game.cover;
+            return (
+              <button
+                key={game.key}
+                onClick={() => open(game)}
+                className="relative aspect-[3/4] w-full rounded-2xl overflow-hidden text-left shadow-md active:scale-95 transition-all group bg-gray-900"
+                style={!cover ? { background: game.color || 'linear-gradient(135deg, #3B82F6, #1D4ED8)' } : undefined}
+              >
+                {cover && (
+                  <img
+                    src={cover}
+                    alt={game.name}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
                 )}
-              </div>
-            </button>
-          ))}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+
+                {game.badge && (
+                  <span className="absolute top-2 right-2 h-[20px] px-2 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-bold flex items-center z-10 border border-white/20">
+                    {game.badge}
+                  </span>
+                )}
+
+                <div className="absolute inset-x-0 bottom-0 p-2.5 flex items-end justify-between gap-2 z-10">
+                  <div className="min-w-0">
+                    <span className="font-bold text-white text-sm leading-tight drop-shadow block truncate">
+                      {game.name}
+                    </span>
+                  </div>
+                  <span className="shrink-0 h-6 px-2.5 rounded-full bg-white/25 backdrop-blur-md text-white text-[10px] font-bold flex items-center shadow-sm">
+                    PLAY
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

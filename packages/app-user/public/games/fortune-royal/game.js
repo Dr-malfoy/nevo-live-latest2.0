@@ -205,6 +205,11 @@
   }
 
   function getNormalBet() {
+    const customEl = document.getElementById("customBetInput");
+    if (customEl) {
+      const v = Math.floor(Number(customEl.value));
+      if (Number.isFinite(v) && v >= 1) return v;
+    }
     return BET_STEPS[state.betIndex];
   }
 
@@ -751,8 +756,8 @@
   function updateBetDisplay() {
     el.betValue.textContent = formatNumber(getTotalBet());
     el.betExTag.classList.toggle("hidden", !state.extraBet);
-    el.btnBetDown.disabled = state.spinning || state.betIndex <= 0;
-    el.btnBetUp.disabled = state.spinning || state.betIndex >= BET_STEPS.length - 1;
+    el.btnBetDown.disabled = state.spinning;
+    el.btnBetUp.disabled = state.spinning;
     drawLuckyWheel();
   }
 
@@ -831,19 +836,35 @@
     updateBetDisplay();
   });
 
-  el.btnBetDown.addEventListener("click", () => {
-    if (state.spinning || state.betIndex <= 0) return;
-    SlotAudio.click();
-    state.betIndex--;
-    updateBetDisplay();
-  });
+  let betStepDir = 0;
+  let betStepStreak = 0;
+  let betStepResetTimer = null;
 
-  el.btnBetUp.addEventListener("click", () => {
-    if (state.spinning || state.betIndex >= BET_STEPS.length - 1) return;
+  function stepCustomBet(dir) {
+    if (state.spinning) return;
+    if (betStepDir !== dir) {
+      betStepDir = dir;
+      betStepStreak = 1;
+    } else {
+      betStepStreak += 1;
+    }
+    clearTimeout(betStepResetTimer);
+    betStepResetTimer = setTimeout(() => {
+      betStepStreak = 0;
+      betStepDir = 0;
+    }, 800);
+
+    const delta = betStepStreak > 5 ? 10 : 1;
+    const customEl = document.getElementById("customBetInput");
+    const cur = customEl ? Math.floor(Number(customEl.value)) || getNormalBet() : getNormalBet();
+    const next = Math.max(1, Math.min(100000, cur + dir * delta));
+    if (customEl) customEl.value = String(next);
     SlotAudio.click();
-    state.betIndex++;
     updateBetDisplay();
-  });
+  }
+
+  el.btnBetDown.addEventListener("click", () => stepCustomBet(-1));
+  el.btnBetUp.addEventListener("click", () => stepCustomBet(1));
 
   el.btnSound.addEventListener("click", () => {
     const next = !SlotAudio.isEnabled();

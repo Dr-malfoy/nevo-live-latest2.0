@@ -1,6 +1,21 @@
 import mongoose from 'mongoose';
-import { PaymentMethodTemplate, BoundPaymentMethod } from '../models';
+import { PaymentMethodTemplate, BoundPaymentMethod, User } from '../models';
 import { AppError } from '../middleware/errorHandler';
+
+async function resolveOwnerTypeForUser(userId: string): Promise<'agent' | 'user'> {
+  const user = await User.findById(userId).select('role isAgent sellerType isDiamondSeller').lean();
+  if (!user) throw new AppError('User not found', 404);
+  if (
+    user.role === 'agent' ||
+    user.role === 'diamond_seller' ||
+    user.isAgent === true ||
+    user.sellerType === 'diamond_seller' ||
+    (user as any).isDiamondSeller === true
+  ) {
+    return 'agent';
+  }
+  return 'user';
+}
 
 export const paymentBindingService = {
   // ─── Master Payment Method Templates (Admin) ─────────────────────────
@@ -244,6 +259,104 @@ export const paymentBindingService = {
       ownerId: agentId,
     });
     if (!deleted) throw new AppError('Payment binding not found', 404);
+    return { deleted: true };
+  },
+
+  // ─── Role-Aware Unified Bindings (User vs Agent on /withdraw-methods) ──
+
+  async getMyBindings(userId: string) {
+    const ownerType = await resolveOwnerTypeForUser(userId);
+    const bindings = await BoundPaymentMethod.find({ ownerType, ownerId: userId })
+      .populate('templateId', 'name logoUrl isActive')
+      .sort({ createdAt: 1 })
+      .lean();
+    return { ownerType, bindings };
+  },
+
+  async createMyBinding(
+    userId: string,
+    data: {
+      templateId: string;
+      accountNumber: string;
+      accountHolderName?: string;
+      accountType?: string;
+      instructions?: string;
+      isActive?: boolean;
+    }
+  ) {
+    if (!mongoose.Types.ObjectId.isValid(data.templateId)) {
+      throw new AppError('Invalid payment method template ID', 400);
+    }
+    const template = await PaymentMethodTemplate.findById(data.templateId);
+    if (!template || !template.isActive) {
+      throw new AppError('Selected payment method is not available', 400);
+    }
+
+    const accountNumber = (data.accountNumber || '').trim();
+    if (!accountNumber) throw new AppError('Account number / wallet address is required', 400);
+
+    const ownerType = await resolveOwnerTypeForUser(userId);
+    const binding = await BoundPaymentMethod.create({
+      templateId: template._id,
+      ownerType,
+      ownerId: userId,
+      accountNumber,
+      accountHolderName: (data.accountHolderName || '').trim(),
+      accountType: (data.accountType || '').trim(),
+      instructions: (data.instructions || '').trim(),
+      isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
+    });
+
+    return binding.populate('templateId', 'name logoUrl isActive');
+  },
+
+  async updateMyBinding(
+    userId: string,
+    id: string,
+    data: {
+      accountNumber?: string;
+      accountHolderName?: string;
+      accountType?: string;
+      instructions?: string;
+      isActive?: boolean;
+    }
+  ) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw new AppError('Invalid binding ID', 400);
+    }
+    const ownerType = await resolveOwnerTypeForUser(userId);
+    const binding = await BoundPaymentMethod.findOne({
+      _id: id,
+      ownerType,
+      ownerId: userId,
+    });
+    if (!binding) throw new AppError('Bound payment method not found', 404);
+
+    if (data.accountNumber !== undefined) {
+      const trimmed = data.accountNumber.trim();
+      if (!trimmed) throw new AppError('Account number cannot be empty', 400);
+      binding.accountNumber = trimmed;
+    }
+    if (data.accountHolderName !== undefined) binding.accountHolderName = data.accountHolderName.trim();
+    if (data.accountType !== undefined) binding.accountType = data.accountType.trim();
+    if (data.instructions !== undefined) binding.instructions = data.instructions.trim();
+    if (data.isActive !== undefined) binding.isActive = Boolean(data.isActive);
+
+    await binding.save();
+    return binding.populate('templateId', 'name logoUrl isActive');
+  },
+
+  async deleteMyBinding(userId: string, id: string) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw new AppError('Invalid binding ID', 400);
+    }
+    const ownerType = await resolveOwnerTypeForUser(userId);
+    const deleted = await BoundPaymentMethod.findOneAndDelete({
+      _id: id,
+      ownerType,
+      ownerId: userId,
+    });
+    if (!deleted) throw new AppError('Bound payment method not found', 404);
     return { deleted: true };
   },
 

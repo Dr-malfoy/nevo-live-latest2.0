@@ -40,6 +40,43 @@ router.get('/admin-info', async (_req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Public — get active master payment method templates (synced from /payment-info)
+router.get('/templates', async (_req, res, next) => {
+  try {
+    const templates = await paymentBindingService.getActiveTemplates();
+    sendSuccess(res, templates);
+  } catch (e) { next(e); }
+});
+
+// Authenticated — role-aware payment method bindings (user -> ownerType:'user', agent -> ownerType:'agent')
+router.get('/my-bindings', authenticate, async (req, res, next) => {
+  try {
+    const result = await paymentBindingService.getMyBindings(req.user!.userId);
+    sendSuccess(res, result);
+  } catch (e) { next(e); }
+});
+
+router.post('/my-bindings', authenticate, async (req, res, next) => {
+  try {
+    const binding = await paymentBindingService.createMyBinding(req.user!.userId, req.body);
+    sendSuccess(res, binding, 'Payment method bound successfully', 201);
+  } catch (e) { next(e); }
+});
+
+router.put('/my-bindings/:id', authenticate, async (req, res, next) => {
+  try {
+    const binding = await paymentBindingService.updateMyBinding(req.user!.userId, req.params.id, req.body);
+    sendSuccess(res, binding, 'Bound payment method updated');
+  } catch (e) { next(e); }
+});
+
+router.delete('/my-bindings/:id', authenticate, async (req, res, next) => {
+  try {
+    const result = await paymentBindingService.deleteMyBinding(req.user!.userId, req.params.id);
+    sendSuccess(res, result, 'Bound payment method unlinked');
+  } catch (e) { next(e); }
+});
+
 // Public — get active bound payment methods for Official or a specific Agent (with Global Master Cascade)
 router.get('/bound-methods', async (req, res, next) => {
   try {
