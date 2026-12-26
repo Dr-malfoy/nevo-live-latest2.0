@@ -65,7 +65,7 @@ export const initSocket = (httpServer: HTTPServer): Server => {
     try {
       const decoded = verifyToken(token);
       const account = await User.findById(decoded.userId)
-        .select('isBanned isDeleted tokenValidAfter')
+        .select('isBanned isDeleted tokenValidAfter revokedDeviceSessions')
         .lean();
 
       if (!account || (account as any).isDeleted) {
@@ -79,7 +79,21 @@ export const initSocket = (httpServer: HTTPServer): Server => {
         return next(new Error('Session expired'));
       }
 
+      const socketDeviceId = String(
+        decoded.deviceId || socket.handshake.auth?.deviceId || ''
+      ).trim();
+      const revokedList = (account as any).revokedDeviceSessions as
+        | { deviceId: string; revokedAt: Date }[]
+        | undefined;
+      if (socketDeviceId && Array.isArray(revokedList) && decoded.iat) {
+        const revokedEntry = revokedList.find((r) => r.deviceId === socketDeviceId);
+        if (revokedEntry && decoded.iat * 1000 < new Date(revokedEntry.revokedAt).getTime() - 1000) {
+          return next(new Error('Device session logged out'));
+        }
+      }
+
       socket.data.user = decoded;
+      socket.data.deviceId = socketDeviceId;
       next();
     } catch {
       next(new Error('Invalid token'));
@@ -95,6 +109,9 @@ export const initSocket = (httpServer: HTTPServer): Server => {
     // Join per-user room for notifications
     if (socket.data.user?.userId) {
       socket.join(`user:${socket.data.user.userId}`);
+      if (socket.data.deviceId) {
+        socket.join(`device:${socket.data.user.userId}:${socket.data.deviceId}`);
+      }
     }
 
     registerStreamHandlers(socket);

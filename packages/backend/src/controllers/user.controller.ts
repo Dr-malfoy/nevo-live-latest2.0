@@ -356,8 +356,14 @@ export const userController = {
     try {
       const targetId = req.params.id || req.user!.userId;
       const rawPeriod = String(req.query.period || 'today').toLowerCase();
-      const period: 'today' | '7days' | 'monthly' =
-        rawPeriod === '7days' || rawPeriod === 'monthly' ? rawPeriod : 'today';
+      const period: 'today' | '7days' | 'monthly' | 'all' =
+        rawPeriod === '7days' || rawPeriod === 'weekly'
+          ? '7days'
+          : rawPeriod === 'monthly'
+            ? 'monthly'
+            : rawPeriod === 'all'
+              ? 'all'
+              : 'today';
       const limit = parseInt(String(req.query.limit || '50'), 10) || 50;
       const result = await userService.getContributionRanking(
         targetId,

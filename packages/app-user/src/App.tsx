@@ -12,7 +12,8 @@ import { IframeGamePage } from './components/games/IframeGamePage';
 import { GlobalLivePlayer } from './components/live';
 import { GlobalPartyPlayer } from './components/party/GlobalPartyPlayer';
 import { UpdateModal } from './components/update/UpdateModal';
-import { usersApi } from './api';
+import { usersApi, securityApi } from './api';
+import { getDeviceId } from './api/client';
 import { pushNotificationService } from './services/pushNotification';
 import { handleFirebaseRedirectResult } from './lib/firebase';
 import {
@@ -268,6 +269,31 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
       socket.off('balance:update', onBalance);
     };
   }, [socket, updateUser]);
+
+  const [newDeviceAlert, setNewDeviceAlert] = useState<{
+    deviceId: string;
+    deviceName: string;
+    ip?: string;
+    location?: string;
+    method?: string;
+    date?: string;
+    time?: string;
+  } | null>(null);
+  const [newDeviceActionLoading, setNewDeviceActionLoading] = useState(false);
+
+  // Real-time new unrecognized device login prompt on Primary/Trusted devices
+  useEffect(() => {
+    if (!socket) return;
+    const onNewDeviceLogin = (payload: any) => {
+      if (!payload?.deviceId) return;
+      if (payload.deviceId === getDeviceId()) return;
+      setNewDeviceAlert(payload);
+    };
+    socket.on('security:new_device_login', onNewDeviceLogin);
+    return () => {
+      socket.off('security:new_device_login', onNewDeviceLogin);
+    };
+  }, [socket]);
 
   // Real-time verification sync — admin approve/reject updates profile state instantly
   useEffect(() => {
@@ -553,6 +579,83 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
             >
               Join
             </button>
+          </div>
+        </div>
+      )}
+      {newDeviceAlert && (
+        <div className="fixed inset-0 z-[1000] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white text-slate-900 shadow-2xl border border-slate-200 p-5">
+            <div className="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase tracking-wider mb-1">
+                  Security Alert
+                </span>
+                <h3 className="text-base font-black text-slate-900">New Device Login Detected</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewDeviceAlert(null)}
+                className="text-xs font-bold text-slate-400 hover:text-slate-600 px-1.5 py-0.5"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-1 text-xs text-slate-600 mb-4">
+              <p>
+                <span className="font-bold text-slate-800">Device:</span> {newDeviceAlert.deviceName || 'Unknown Device'}
+              </p>
+              <p>
+                <span className="font-bold text-slate-800">Time:</span>{' '}
+                {[newDeviceAlert.date, newDeviceAlert.time].filter(Boolean).join(' • ') || 'Just now'}
+              </p>
+              <p>
+                <span className="font-bold text-slate-800">IP / Location:</span>{' '}
+                {newDeviceAlert.ip || 'Unknown'} / {newDeviceAlert.location || 'Unknown'}
+              </p>
+            </div>
+            <p className="text-[11px] text-slate-500 mb-4 leading-relaxed">
+              Withdrawals are locked on this new device until you confirm it belongs to you.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={newDeviceActionLoading}
+                onClick={async () => {
+                  setNewDeviceActionLoading(true);
+                  try {
+                    await securityApi.trustDevice(newDeviceAlert.deviceId);
+                    showToast('Device approved and marked as trusted.', 'success');
+                    setNewDeviceAlert(null);
+                  } catch (err: any) {
+                    showToast(err?.response?.data?.error || 'Failed to approve device', 'error');
+                  } finally {
+                    setNewDeviceActionLoading(false);
+                  }
+                }}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold transition-colors"
+              >
+                This is my device
+              </button>
+              <button
+                type="button"
+                disabled={newDeviceActionLoading}
+                onClick={async () => {
+                  setNewDeviceActionLoading(true);
+                  try {
+                    await securityApi.removeDevice(newDeviceAlert.deviceId);
+                    showToast('Device logged out immediately.', 'success');
+                    setNewDeviceAlert(null);
+                  } catch (err: any) {
+                    showToast(err?.response?.data?.error || 'Failed to log out device', 'error');
+                  } finally {
+                    setNewDeviceActionLoading(false);
+                  }
+                }}
+                className="py-2.5 px-3.5 rounded-xl bg-red-50 hover:bg-red-100 disabled:opacity-50 text-red-600 border border-red-200 text-xs font-extrabold transition-colors"
+              >
+                Logout
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -4,7 +4,7 @@ export interface IChatMessageDocument extends Document {
   chatId: Schema.Types.ObjectId;
   senderId: Schema.Types.ObjectId;
   message: string;
-  kind: 'text' | 'gift' | 'voice' | 'image' | 'call' | 'room_invite' | 'pk_battle_invite' | 'pk_audience_invite';
+  kind: 'text' | 'gift' | 'voice' | 'image' | 'call' | 'room_invite' | 'pk_battle_invite' | 'pk_audience_invite' | 'live_mic_invite';
   roomInvite?: {
     roomType: 'live' | 'party' | 'pk';
     roomId: string;
@@ -54,7 +54,7 @@ const chatMessageSchema = new Schema<IChatMessageDocument>(
     message: { type: String, default: '', trim: true, maxlength: 2000 },
     kind: {
       type: String,
-      enum: ['text', 'gift', 'voice', 'image', 'call', 'room_invite', 'pk_battle_invite', 'pk_audience_invite'],
+      enum: ['text', 'gift', 'voice', 'image', 'call', 'room_invite', 'pk_battle_invite', 'pk_audience_invite', 'live_mic_invite'],
       default: 'text',
     },
     roomInvite: { roomType: { type: String, enum: ['live', 'party', 'pk'] }, roomId: String, title: String, coverImage: String, hostName: String, joinUrl: String },

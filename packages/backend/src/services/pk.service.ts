@@ -1368,6 +1368,7 @@ export const pkService = {
         type: streamADoc?.type || 'video',
         agoraChannel: channelA,
         agoraToken: tokenA,
+        isCameraOn: (streamADoc?.type || 'video') !== 'voice',
       },
       hostB: {
         _id: hostB?._id?.toString(),
@@ -1380,6 +1381,7 @@ export const pkService = {
         type: streamBDoc?.type || 'video',
         agoraChannel: channelB,
         agoraToken: tokenB,
+        isCameraOn: (streamBDoc?.type || 'video') !== 'voice',
       },
     };
 
@@ -1788,6 +1790,7 @@ export const pkService = {
         type: p0?.type || 'video',
         agoraChannel: p0?.agoraChannel || '',
         agoraToken: p0?.agoraToken || '',
+        isCameraOn: (p0?.type || 'video') !== 'voice',
       },
       hostB: {
         _id: p1?.userId,
@@ -1798,6 +1801,7 @@ export const pkService = {
         type: p1?.type || 'video',
         agoraChannel: p1?.agoraChannel || '',
         agoraToken: p1?.agoraToken || '',
+        isCameraOn: (p1?.type || 'video') !== 'voice',
       },
     };
 

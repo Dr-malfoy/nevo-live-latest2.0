@@ -71,9 +71,11 @@ export const SingleBetControl: React.FC<SingleBetControlProps> = ({
   };
 
   const handlePlaceBet = () => {
-    if (!bettingOpen || notEnough || placing || activeBet || game.busy) return;
+    if (!bettingOpen || notEnough || placing || activeBet) return;
     if (betAmount < 1) return;
     setPlacing(true);
+    const optimisticId = `opt_${Date.now()}`;
+    onBetPlaced(optimisticId, betAmount);
     game.placeBet({ betAmount, target: 0, currency: 'diamond' }, (res) => {
       setPlacing(false);
       if (res?.success && res?.betId) {

@@ -736,3 +736,37 @@ html, body {
     flex: 1 1 100%;
   }
 }
+
+/* Single-viewport 100dvh mobile layout so Start button is never pushed off-screen */
+html, body {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+}
+
+.app-container {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+.board-wrapper {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.board-wrapper canvas {
+  max-height: 100% !important;
+  max-width: 100% !important;
+  object-fit: contain !important;
+}
+
+.controls-bottom-bar {
+  flex-shrink: 0 !important;
+  padding-bottom: max(10px, env(safe-area-inset-bottom)) !important;
+}

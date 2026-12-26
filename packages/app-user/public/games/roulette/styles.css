@@ -1126,3 +1126,41 @@ dialog::backdrop {
   accent-color: #f59e0b;
   cursor: pointer;
 }
+
+/* Responsive 100dvh & zero horizontal overflow on 360px–430px phones */
+html, body {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box !important;
+}
+
+.game-shell, .app-container, main {
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 480px) {
+  .wheel-stage, .wheel-container {
+    max-width: 62vw !important;
+    max-height: 220px !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+  }
+  .bet-grid {
+    width: 100% !important;
+    max-width: 100% !important;
+    gap: 6px !important;
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+    box-sizing: border-box !important;
+  }
+  .bet-card {
+    min-width: 0 !important;
+    padding: 6px 4px !important;
+  }
+}

@@ -8,6 +8,8 @@ import { contactController } from '../controllers/contact.controller';
 import { walletController } from '../controllers/wallet.controller';
 import { rewardController } from '../controllers/reward.controller';
 import { officialNotificationController } from '../controllers/officialNotification.controller';
+import { paymentBindingService } from '../services/paymentBinding.service';
+import { sendSuccess } from '../utils/response';
 import { hostApplicationController } from '../controllers/hostApplication.controller';
 import { diamondSellerController } from '../controllers/diamondSeller.controller';
 import { appReleaseController } from '../controllers/appRelease.controller';
@@ -202,6 +204,57 @@ router.put('/reward-config', authenticate, requirePermission('rewards'), rewardC
 // ── Admin Payment Info ───────────────────────────────────────────────
 router.get('/payment-info', authenticate, requirePermission('payment_info'), adminController.getAdminPaymentInfo);
 router.put('/payment-info', authenticate, requirePermission('payment_info'), adminController.updateAdminPaymentInfo);
+
+// ── Master Payment Method Templates & Official Bindings ──────────────
+router.get('/payment-templates', authenticate, requirePermission('payment_config'), async (_req, res, next) => {
+  try {
+    const data = await paymentBindingService.getAllTemplates();
+    sendSuccess(res, data);
+  } catch (e) { next(e); }
+});
+router.post('/payment-templates', authenticate, requirePermission('payment_config'), async (req, res, next) => {
+  try {
+    const data = await paymentBindingService.createTemplate(req.body);
+    sendSuccess(res, data, 'Payment method template created', 201);
+  } catch (e) { next(e); }
+});
+router.put('/payment-templates/:id', authenticate, requirePermission('payment_config'), async (req, res, next) => {
+  try {
+    const data = await paymentBindingService.updateTemplate(req.params.id, req.body);
+    sendSuccess(res, data, 'Payment method template updated');
+  } catch (e) { next(e); }
+});
+router.delete('/payment-templates/:id', authenticate, requirePermission('payment_config'), async (req, res, next) => {
+  try {
+    const data = await paymentBindingService.deleteTemplate(req.params.id);
+    sendSuccess(res, data, 'Payment method template deleted');
+  } catch (e) { next(e); }
+});
+
+router.get('/official-payment-bindings', authenticate, requirePermission('payment_info'), async (_req, res, next) => {
+  try {
+    const data = await paymentBindingService.getOfficialBindings();
+    sendSuccess(res, data);
+  } catch (e) { next(e); }
+});
+router.post('/official-payment-bindings', authenticate, requirePermission('payment_info'), async (req, res, next) => {
+  try {
+    const data = await paymentBindingService.createOfficialBinding(req.body);
+    sendSuccess(res, data, 'Official payment method bound', 201);
+  } catch (e) { next(e); }
+});
+router.put('/official-payment-bindings/:id', authenticate, requirePermission('payment_info'), async (req, res, next) => {
+  try {
+    const data = await paymentBindingService.updateOfficialBinding(req.params.id, req.body);
+    sendSuccess(res, data, 'Official payment method updated');
+  } catch (e) { next(e); }
+});
+router.delete('/official-payment-bindings/:id', authenticate, requirePermission('payment_info'), async (req, res, next) => {
+  try {
+    const data = await paymentBindingService.deleteOfficialBinding(req.params.id);
+    sendSuccess(res, data, 'Official payment method unbound');
+  } catch (e) { next(e); }
+});
 
 // ── Official Notifications (Broadcasts) ──────────────────────────────
 router.get('/official-notifications', authenticate, requirePermission('official_notifications'), officialNotificationController.getAll);

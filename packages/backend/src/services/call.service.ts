@@ -715,14 +715,27 @@ export const callService = {
         }
       }
 
-      // Calculate coin distribution based on monthly targets (1 diamond = 1 coin):
-      // Host: 70% in coins
-      // Agency (Agent): 4% to 20% target-wise directly to agent account (refreshes monthly)
-      // Admin: Remainder (10% to 26%, or 30% if no agency)
-      const distribution = calculateGiftCoinDistribution(totalDiamonds, agency);
-      const { hostCoins, agencyCoins, adminCoins, agencyTier, tierConfig, agencyShareRate, adminShareRate } = distribution;
+      // Exact Inbox Call distribution (1 diamond = 1 coin):
+      // Case A (hasAgency === true): 70% Host, 20% Agency, 10% Admin/Company
+      // Case B (hasAgency === false): 70% Host, 0% Agency, 30% Admin/Company
+      const hasAgency = Boolean(agency && agentUser);
+      const hostCoins = Math.floor(totalDiamonds * 0.70);
+      const agencyCoins = hasAgency ? Math.floor(totalDiamonds * 0.20) : 0;
+      const adminCoins = totalDiamonds - hostCoins - agencyCoins;
+      const agencyShareRate = hasAgency ? 0.20 : 0;
+      const adminShareRate = hasAgency ? 0.10 : 0.30;
+      const splitMetadata = {
+        grossAmount: totalDiamonds,
+        hostShare: hostCoins,
+        agencyShare: agencyCoins,
+        platformShare: adminCoins,
+        hostPercent: 70,
+        agencyPercent: hasAgency ? 20 : 0,
+        platformPercent: hasAgency ? 10 : 30,
+        ...(agency?._id && { agencyId: agency._id }),
+      };
 
-      // 1. Host receives coins (1 diamond = 1 coin, 70% share)
+      // 1. Host receives 70% coins
       await User.findOneAndUpdate(
         { _id: call.hostId },
         {
@@ -730,20 +743,39 @@ export const callService = {
         }
       );
 
-      // Record host earning transaction in coins
+      // Format call duration as MM:SS for contribution log
+      const durationSec = Math.max(
+        0,
+        call.endedAt && call.startedAt
+          ? Math.floor((new Date(call.endedAt).getTime() - new Date(call.startedAt).getTime()) / 1000)
+          : (call.minutesBilled || 0) * 60
+      );
+      const mm = String(Math.floor(durationSec / 60)).padStart(2, '0');
+      const ss = String(durationSec % 60).padStart(2, '0');
+      const callDurationFormatted = `${mm}:${ss}`;
+      const callerUser = await User.findById(call.audienceId).select('nickname avatar').lean();
+
+      // Record host earning transaction in coins (70% net share)
       await Transaction.create({
         userId: call.hostId,
-        type: 'call_earning' as const,
+        type: 'inbox_call' as const,
         amount: hostCoins,
         currency: 'coin' as const,
         sourceType: 'call',
         targetId: call.audienceId,
         targetModel: 'User',
         status: 'completed' as const,
-        description: `1:1 call earning — ${call.minutesBilled} min (${hostCoins} coins, 70% share)`,
+        split: {
+          ...splitMetadata,
+          callDuration: callDurationFormatted,
+          callerUsername: callerUser?.nickname || 'User',
+          callerAvatar: callerUser?.avatar || '',
+          hostEarnedCoins: hostCoins,
+        },
+        description: `1:1 inbox call earning — ${callDurationFormatted} (${hostCoins} coins, 70% share)`,
       });
 
-      // 2. Agency's coin share flows directly into the Agent's account
+      // 2. Agency's 20% coin share flows directly into the Agent's account
       if (agentUser && agencyCoins > 0) {
         await User.findOneAndUpdate(
           { _id: agentUser._id },
@@ -752,14 +784,15 @@ export const callService = {
 
         await Transaction.create({
           userId: agentUser._id,
-          type: 'commission' as const,
+          type: 'inbox_call' as const,
           amount: agencyCoins,
           currency: 'coin' as const,
           sourceType: 'call',
           targetId: call.hostId,
           targetModel: 'User',
           status: 'completed' as const,
-          description: `1:1 call agency commission — ${call.minutesBilled} min from host ${host.nickname || host._id} (${Math.round(agencyShareRate * 100)}%)`,
+          split: splitMetadata,
+          description: `1:1 inbox call agency commission — ${call.minutesBilled} min from host ${host.nickname || host._id} (20% share)`,
         });
 
         emitSafe('balance:update', `user:${agentUser._id.toString()}`, {

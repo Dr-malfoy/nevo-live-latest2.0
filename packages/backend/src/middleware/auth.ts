@@ -54,7 +54,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
 
   try {
     const account = await User.findById(decoded.userId)
-      .select('isBanned isDeleted tokenValidAfter')
+      .select('isBanned isDeleted tokenValidAfter revokedDeviceSessions')
       .lean();
 
     if (!account || (account as any).isDeleted) {
@@ -71,6 +71,18 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     if (validAfter && decoded.iat && decoded.iat * 1000 < new Date(validAfter).getTime() - 1000) {
       sendError(res, 'Session expired. Please log in again.', 401);
       return;
+    }
+
+    const tokenDeviceId = decoded.deviceId || (req.headers['x-device-id'] as string | undefined);
+    const revokedList = (account as any).revokedDeviceSessions as
+      | { deviceId: string; revokedAt: Date }[]
+      | undefined;
+    if (tokenDeviceId && Array.isArray(revokedList) && decoded.iat) {
+      const revokedEntry = revokedList.find((r) => r.deviceId === tokenDeviceId);
+      if (revokedEntry && decoded.iat * 1000 < new Date(revokedEntry.revokedAt).getTime() - 1000) {
+        sendError(res, 'This device session has been logged out.', 401);
+        return;
+      }
     }
   } catch (dbErr) {
     next(dbErr);

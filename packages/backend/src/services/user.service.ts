@@ -1010,7 +1010,7 @@ export const userService = {
    */
   async getContributionRanking(
     targetIdOrUid: string,
-    period: 'today' | '7days' | 'monthly' = 'today',
+    period: 'today' | '7days' | 'monthly' | 'all' = 'today',
     viewerId?: string,
     limit: number = 50
   ) {
@@ -1030,8 +1030,8 @@ export const userService = {
     }
 
     const todayBounds = getBangladeshDayBounds();
-    let start: Date;
-    let end: Date;
+    let start: Date | null = null;
+    let end: Date | null = null;
     if (period === '7days') {
       start = new Date(todayBounds.start.getTime() - 6 * 24 * 60 * 60 * 1000);
       end = todayBounds.end;
@@ -1039,20 +1039,24 @@ export const userService = {
       const monthBounds = getBangladeshMonthBounds();
       start = monthBounds.start;
       end = monthBounds.end;
-    } else {
+    } else if (period === 'today') {
       start = todayBounds.start;
       end = todayBounds.end;
     }
 
+    const matchStage: Record<string, any> = {
+      targetId: targetUser._id,
+      userId: { $ne: targetUser._id },
+      type: { $in: ['gift_send', 'call_payment'] },
+      status: 'completed',
+    };
+    if (start && end) {
+      matchStage.createdAt = { $gte: start, $lt: end };
+    }
+
     const aggRows = await Transaction.aggregate([
       {
-        $match: {
-          targetId: targetUser._id,
-          userId: { $ne: targetUser._id },
-          type: { $in: ['gift_send', 'call_payment'] },
-          status: 'completed',
-          createdAt: { $gte: start, $lt: end },
-        },
+        $match: matchStage,
       },
       {
         $group: {
@@ -1101,10 +1105,10 @@ export const userService = {
       {
         $project: {
           contribution: {
-            $add: [{ $multiply: ['$giftAmount', 0.7] }, '$callContribution'],
+            $multiply: [{ $add: ['$giftAmount', '$callContribution'] }, 0.7],
           },
           todayContribution: {
-            $add: [{ $multiply: ['$todayGiftAmount', 0.7] }, '$todayCallContribution'],
+            $multiply: [{ $add: ['$todayGiftAmount', '$todayCallContribution'] }, 0.7],
           },
           lastContributedAt: 1,
         },
@@ -1126,13 +1130,22 @@ export const userService = {
     const hasTodayContributors = validRows.some((r) => (r.todayContribution || 0) > 0);
 
     const me: { rank: number | null; score: number } = { rank: null, score: 0 };
+    let viewerDoc: { nickname?: string; avatar?: string } | null = null;
     if (viewerId) {
       const idx = validRows.findIndex((r) => String(r._id) === String(viewerId));
       if (idx !== -1) {
         me.rank = idx + 1;
         me.score = Math.round(validRows[idx].contribution);
       }
+      viewerDoc = await User.findById(viewerId).select('nickname avatar').lean();
     }
+
+    const myContribution = {
+      rank: me.rank,
+      totalCoinsEarnedByHost: me.score,
+      username: viewerDoc?.nickname ?? null,
+      avatar: viewerDoc?.avatar ?? null,
+    };
 
     const clampedLimit = Math.min(100, Math.max(1, limit || 50));
     const topSlice = validRows.slice(0, clampedLimit);
@@ -1172,6 +1185,7 @@ export const userService = {
       rows,
       top3: rows.slice(0, 3),
       me,
+      myContribution,
       hasTodayContributors,
     };
   },

@@ -3,7 +3,7 @@ import { PiCaretLeftBold as ArrowLeft, PiFloppyDiskFill as Save, PiBuildingsFill
 
 import { useNavigate } from 'react-router-dom';
 import { Button, Input } from '../components/ui';
-import { AccountSwitcherSheet } from '../components/user';
+import { AccountSwitcherSheet, TrustedDevicesCard } from '../components/user';
 import { useAuthStore } from '../stores';
 import { usersApi, agencyApi, securityApi } from '../api';
 import type { TrustedDeviceItem } from '../api/economy.api';
@@ -517,102 +517,8 @@ export const Settings = () => {
 
 
         {/* ─── Trusted Devices (Account Security) ─── */}
-        <div className="bg-surface-sunken rounded-xl p-4 mt-6">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-medium flex items-center gap-2">
-              <DeviceMobile className="w-4 h-4 text-emerald-400" /> Trusted Devices
-            </h3>
-            <span className="text-xs text-ink-muted">
-              {devices.length} {devices.length === 1 ? 'device' : 'devices'}
-            </span>
-          </div>
-
-          {!devicesLoading && !isCurrentDeviceTrusted && (
-            <div className="mb-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5">
-              <ShieldWarning className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <p className="text-xs text-amber-200 leading-relaxed">
-                Log in from your original trusted device to approve this device and unlock withdrawals.
-              </p>
-            </div>
-          )}
-
-          {deviceErr && <p className="text-xs text-red-400 mb-2">{deviceErr}</p>}
-          {deviceMsg && <p className="text-xs text-emerald-400 mb-2">{deviceMsg}</p>}
-
-          {devicesLoading ? (
-            <p className="text-xs text-ink-muted py-2">Loading devices...</p>
-          ) : devices.length === 0 ? (
-            <p className="text-xs text-ink-muted py-2">No devices recorded yet.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {devices.map((dev) => (
-                <div
-                  key={dev.deviceId}
-                  className="p-3 rounded-lg bg-dark-700/70 border border-white/5 flex flex-col gap-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center flex-wrap gap-1.5">
-                        <span className="text-sm font-medium truncate">
-                          {dev.deviceName || 'Unknown Device'}
-                        </span>
-                        {dev.isCurrent && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                            Current Device
-                          </span>
-                        )}
-                        {dev.isPrimary && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                            Primary
-                          </span>
-                        )}
-                        {dev.isTrusted ? (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 inline-flex items-center gap-1">
-                            <CheckCircle className="w-2.5 h-2.5" /> Trusted
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                            Untrusted
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-ink-muted mt-1">
-                        Last login: {dev.lastLoginAt ? new Date(dev.lastLoginAt).toLocaleString() : 'Unknown'}
-                      </p>
-                      <p className="text-[11px] text-ink-faint">
-                        IP / Location: {dev.location || dev.ip || 'Unknown'}
-                      </p>
-                    </div>
-
-                    {isCurrentDeviceTrusted && (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {!dev.isTrusted && (
-                          <button
-                            type="button"
-                            onClick={() => handleTrustDevice(dev.deviceId)}
-                            disabled={deviceActionId === dev.deviceId}
-                            className="text-xs px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium disabled:opacity-50"
-                          >
-                            {deviceActionId === dev.deviceId ? 'Approving...' : 'Trust Device'}
-                          </button>
-                        )}
-                        {!dev.isPrimary && !dev.isCurrent && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDevice(dev.deviceId)}
-                            disabled={deviceActionId === dev.deviceId}
-                            className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/20 font-medium disabled:opacity-50"
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="mt-6">
+          <TrustedDevicesCard />
         </div>
 
         {/* ─── Account ─── */}

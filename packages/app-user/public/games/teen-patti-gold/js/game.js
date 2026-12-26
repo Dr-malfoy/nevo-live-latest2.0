@@ -17,24 +17,11 @@ function formatExact(amount) {
 }
 
 function loadSavedBalance(fallback) {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw !== null) {
-      const parsed = Number(raw);
-      if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-    }
-  } catch {
-    // Ignore storage access errors in restricted frames
-  }
   return fallback;
 }
 
-function saveBalance(amount) {
-  try {
-    localStorage.setItem(STORAGE_KEY, String(Math.max(0, Math.round(amount))));
-  } catch {
-    // Ignore storage access errors
-  }
+function saveBalance(_amount) {
+  // Server-authoritative wallet: do not persist mock balance in localStorage
 }
 
 /**
@@ -261,23 +248,18 @@ export class TeenPattiGame {
       sound.playClick();
     });
 
-    const refillBtn = document.getElementById("btn-refill");
-    if (refillBtn) {
-      refillBtn.addEventListener("click", () => {
-        sound.playWin();
-        this.state.balance = this.config.initialBalance;
-        saveBalance(this.state.balance);
-        this._renderBalance();
-        this.showToast(`Diamond balance reset to ${formatExact(this.state.balance)}`);
-        this.dom.dialogs.settings.close();
-      });
-    }
+    // Free refill disabled: balance is strictly server-authoritative
   }
 
   selectChip(amount) {
-    this.state.selectedChip = amount;
+    const clean = Math.max(1, Math.floor(Number(amount) || 100));
+    this.state.selectedChip = clean;
+    const customInput = document.getElementById("custom-bet-input");
+    if (customInput && Number(customInput.value) !== clean) {
+      customInput.value = String(clean);
+    }
     for (const btn of this.dom.chipButtons) {
-      const isSelected = Number(btn.dataset.chipValue) === amount;
+      const isSelected = Number(btn.dataset.chipValue) === clean;
       btn.classList.toggle("is-selected", isSelected);
       btn.setAttribute("aria-checked", String(isSelected));
     }
@@ -537,7 +519,7 @@ export class TeenPattiGame {
       myBet: myTotalBet,
       payout,
     });
-    if (this.state.history.length > 30) {
+    if (this.state.history.length > 25) {
       this.state.history.pop();
     }
 
@@ -764,7 +746,7 @@ export class TeenPattiGame {
 
   _renderRecentBeads() {
     if (!this.dom.recentBeads) return;
-    const latest = this.state.history.slice(0, 8);
+    const latest = this.state.history.slice(0, 25);
     this.dom.recentBeads.replaceChildren();
 
     const tag = document.createElement("span");
@@ -790,7 +772,7 @@ export class TeenPattiGame {
     }
 
     container.replaceChildren();
-    for (const item of this.state.history.slice(0, 15)) {
+    for (const item of this.state.history.slice(0, 25)) {
       const row = document.createElement("div");
       row.className = "history-item";
 
@@ -906,5 +888,19 @@ if (typeof window !== "undefined") {
   });
   if (window.parent && window.parent !== window) {
     window.parent.postMessage({ type: "GAME_READY" }, "*");
+  }
+}
+
+if (typeof document !== "undefined") {
+  const customBetEl = document.getElementById("custom-bet-input");
+  if (customBetEl) {
+    customBetEl.addEventListener("input", (e) => {
+      const raw = String(e.target.value || "").replace(/\D+/g, "");
+      e.target.value = raw;
+      const val = Math.floor(Number(raw));
+      if (val >= 1 && window.TeenPattiInstance) {
+        window.TeenPattiInstance.selectChip(val);
+      }
+    });
   }
 }

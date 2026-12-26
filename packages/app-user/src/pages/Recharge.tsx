@@ -24,77 +24,19 @@ import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import { VerificationGateModal } from '../components/ui';
 import { Avatar } from '../components/user/Avatar';
 import { canUseLiveFeatures } from '../services/verification';
-import {
-  BkashLogo,
-  NagadLogo,
-  RocketLogo,
-  BinanceLogo,
-  BybitLogo,
-} from '../components/payment/PaymentLogos';
+import { getMediaUrl } from '../lib/media';
 
-interface PaymentMethodItem {
-  key: string;
-  label: string;
-  category: 'mobile' | 'crypto' | 'custom';
-  subtitle: string;
-  color: string;
-  bgActive: string;
-  logo: React.ReactNode;
-  isBD: boolean;
+interface BoundMethodItem {
+  _id: string;
+  templateId: string;
+  name: string;
+  logoUrl: string;
+  accountNumber: string;
+  accountType?: string;
+  instructions?: string;
+  ownerType: 'official' | 'agent';
+  ownerId: string | null;
 }
-
-const DEFAULT_METHODS: PaymentMethodItem[] = [
-  {
-    key: 'binance',
-    label: 'Binance Pay',
-    category: 'crypto',
-    subtitle: 'USDT / Crypto Transfer',
-    color: '#F3BA2F',
-    bgActive: 'bg-amber-50',
-    logo: <BinanceLogo className="w-10 h-10 shadow-sm rounded-xl shrink-0" />,
-    isBD: false,
-  },
-  {
-    key: 'bybit',
-    label: 'Bybit Pay',
-    category: 'crypto',
-    subtitle: 'Crypto / Web3',
-    color: '#F7A600',
-    bgActive: 'bg-amber-50',
-    logo: <BybitLogo className="w-10 h-10 shadow-sm rounded-xl shrink-0" />,
-    isBD: false,
-  },
-  {
-    key: 'bkash',
-    label: 'bKash',
-    category: 'mobile',
-    subtitle: 'Instant Mobile Banking',
-    color: '#E2136E',
-    bgActive: 'bg-pink-50',
-    logo: <BkashLogo className="w-10 h-10 shadow-sm rounded-xl shrink-0" />,
-    isBD: true,
-  },
-  {
-    key: 'nagad',
-    label: 'Nagad',
-    category: 'mobile',
-    subtitle: 'Fast Mobile Banking',
-    color: '#F7941D',
-    bgActive: 'bg-orange-50',
-    logo: <NagadLogo className="w-10 h-10 shadow-sm rounded-xl shrink-0" />,
-    isBD: true,
-  },
-  {
-    key: 'rocket',
-    label: 'Rocket',
-    category: 'mobile',
-    subtitle: 'DBBL Banking',
-    color: '#8C3494',
-    bgActive: 'bg-purple-50',
-    logo: <RocketLogo className="w-10 h-10 shadow-sm rounded-xl shrink-0" />,
-    isBD: true,
-  },
-];
 
 export interface RechargePackage {
   usd: number;
@@ -133,6 +75,9 @@ export const Recharge = () => {
   const [customMethods, setCustomMethods] = useState<any[]>([]);
   const [agents, setAgents] = useState<any[]>([]);
   const [selectedAgent, setSelectedAgent] = useState<string>('official');
+  const [boundMethods, setBoundMethods] = useState<BoundMethodItem[]>([]);
+  const [loadingBoundMethods, setLoadingBoundMethods] = useState<boolean>(true);
+  const [selectedBoundMethodId, setSelectedBoundMethodId] = useState<string>('');
   const [agentSearch, setAgentSearch] = useState<string>('');
   const [isAgentDropdownOpen, setIsAgentDropdownOpen] = useState<boolean>(false);
   const [linkedAgentId, setLinkedAgentId] = useState<string>('');
@@ -311,13 +256,14 @@ export const Recharge = () => {
       setError('Please select an agent to proceed with payment');
       return;
     }
+    const activeBound = boundMethods.find((m) => m._id === selectedBoundMethodId);
+    if (!activeBound) {
+      setError('No active payment method selected for this agent');
+      return;
+    }
     const numAmount = parseFloat(amount);
     if (!amount || isNaN(numAmount) || numAmount <= 0) {
       setError(`Please enter a valid recharge amount in ${currencyMode}`);
-      return;
-    }
-    if (isBdMethod(paymentMethod) && !accountNumber) {
-      setError('Please enter your sender account number');
       return;
     }
     if (!transactionId) {
@@ -341,7 +287,8 @@ export const Recharge = () => {
       }
 
       await paymentApi.createOrder({
-        paymentMethod,
+        paymentMethod: activeBound.name,
+        boundMethodId: activeBound._id,
         currencyMode,
         amountUsd: isUsd ? amountUsd : undefined,
         amountBdt,
@@ -421,27 +368,41 @@ export const Recharge = () => {
     return nameMatch || uidMatch || phoneMatch;
   });
 
-  // Agent payment details based on method
-  const agentPaymentDetails = (() => {
-    if (!selectedAgentInfo?.paymentInfo) return null;
-    const pi = selectedAgentInfo.paymentInfo;
-    if (paymentMethod === 'bybit') return pi.bybit;
-    if (paymentMethod === 'binance') return pi.binance;
-    if (paymentMethod === 'bkash') return pi.bkash;
-    if (paymentMethod === 'nagad') return pi.nagad;
-    if (paymentMethod === 'rocket') return pi.rocket;
-    return pi[paymentMethod] || null;
-  })();
+  // Fetch bound payment methods whenever selectedAgent changes
+  useEffect(() => {
+    let cancelled = false;
+    const isOfficial = selectedAgent === 'official' || !selectedAgent;
+    setLoadingBoundMethods(true);
+    paymentApi
+      .getBoundMethods(isOfficial ? 'official' : 'agent', isOfficial ? undefined : selectedAgent)
+      .then(({ data }: any) => {
+        if (cancelled) return;
+        const list: BoundMethodItem[] = data?.success && Array.isArray(data.data) ? data.data : [];
+        setBoundMethods(list);
+        if (list.length > 0) {
+          setSelectedBoundMethodId(list[0]._id);
+          setPaymentMethod(list[0].name);
+        } else {
+          setSelectedBoundMethodId('');
+          setPaymentMethod('');
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setBoundMethods([]);
+        setSelectedBoundMethodId('');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingBoundMethods(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAgent]);
 
-  const agentWalletOrNumber =
-    agentPaymentDetails?.walletAddress ||
-    agentPaymentDetails?.number ||
-    agentPaymentDetails?.phone ||
-    agentPaymentDetails?.accountNumber ||
-    (typeof agentPaymentDetails === 'string' ? agentPaymentDetails : '') ||
-    (isBdMethod(paymentMethod) ? (selectedAgentInfo?.phone || '') : '');
-
-  const agentQrCode = agentPaymentDetails?.qrCode || '';
+  const selectedBoundMethod = boundMethods.find((m) => m._id === selectedBoundMethodId) || null;
+  const agentWalletOrNumber = selectedBoundMethod?.accountNumber || '';
+  const agentQrCode = '';
 
   const enabledMethods: PaymentMethodItem[] = [
     ...DEFAULT_METHODS.filter((m) => {
@@ -1026,41 +987,94 @@ export const Recharge = () => {
                 </div>
               )}
 
-              {agentWalletOrNumber ? (
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold uppercase text-slate-400">
-                      {['bkash', 'nagad', 'rocket'].includes(paymentMethod)
-                        ? 'Agent Number'
-                        : 'Agent Wallet Address'}
-                    </p>
-                    <p className="text-xs font-mono font-bold text-slate-900 truncate">
-                      {agentWalletOrNumber}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(agentWalletOrNumber)}
-                    className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm transition-all active:scale-95"
-                  >
-                    {copiedText ? (
-                      <>
-                        <CheckIcon className="w-3.5 h-3.5 text-emerald-500" />
-                        <span className="text-emerald-600">Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <CopyIcon className="w-3.5 h-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
+              {loadingBoundMethods ? (
+                <div className="p-4 text-center text-xs text-slate-400 font-medium">
+                  Loading available payment methods...
+                </div>
+              ) : boundMethods.length === 0 ? (
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-center">
+                  <p className="text-xs text-slate-500 font-semibold">
+                    No payment methods available for this agent yet
+                  </p>
                 </div>
               ) : (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-center">
-                  <p className="text-xs text-amber-800 font-medium">
-                    {selectedAgentInfo.nickname} has not provided a specific {paymentMethod} address. You can contact them or choose another agent above.
-                  </p>
+                <div className="space-y-3">
+                  {/* Dynamic Bound Payment Method Selector */}
+                  <div className="grid grid-cols-2 gap-2">
+                    {boundMethods.map((m) => {
+                      const isSel = m._id === selectedBoundMethodId;
+                      return (
+                        <button
+                          key={m._id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBoundMethodId(m._id);
+                            setPaymentMethod(m.name);
+                          }}
+                          className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all ${
+                            isSel
+                              ? 'border-cyan-500 bg-cyan-50/70 ring-1 ring-cyan-500/30 shadow-xs'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          {m.logoUrl ? (
+                            <img
+                              src={getMediaUrl(m.logoUrl)}
+                              alt={m.name}
+                              className="w-8 h-8 rounded-lg object-contain bg-white border border-slate-100 p-0.5 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center shrink-0">
+                              {m.name.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">{m.name}</p>
+                            {m.accountType && (
+                              <p className="text-[10px] text-slate-500 truncate">{m.accountType}</p>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedBoundMethod && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] font-bold uppercase text-slate-400">
+                            {selectedBoundMethod.name} {selectedBoundMethod.accountType ? `(${selectedBoundMethod.accountType})` : 'Account'}
+                          </p>
+                          <p className="text-xs font-mono font-bold text-slate-900 truncate">
+                            {selectedBoundMethod.accountNumber}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(selectedBoundMethod.accountNumber)}
+                          className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm transition-all active:scale-95"
+                        >
+                          {copiedText ? (
+                            <>
+                              <CheckIcon className="w-3.5 h-3.5 text-emerald-500" />
+                              <span className="text-emerald-600">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <CopyIcon className="w-3.5 h-3.5" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      {selectedBoundMethod.instructions && (
+                        <p className="text-[11px] text-slate-600 bg-white/80 border border-slate-200/70 rounded-lg px-2.5 py-1.5">
+                          {selectedBoundMethod.instructions}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

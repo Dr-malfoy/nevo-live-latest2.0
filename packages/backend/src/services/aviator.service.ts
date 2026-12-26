@@ -4,9 +4,9 @@ import { AppError } from '../middleware/errorHandler';
 import { hostGameRewardService } from './hostGameReward.service';
 
 // ─── Configuration ────────────────────────────────────────────────────
-const BET_PHASE_MS = 8000; // time to place bets
+const BET_PHASE_MS = 12000; // time to place bets (12s)
 const TICK_MS = 50; // engine tick (multiplier updates at ~20fps)
-const RESULT_PAUSE_MS = 3000; // pause between crash and next round
+const RESULT_PAUSE_MS = 2500; // pause between crash and next round (2.5s)
 const MIN_BET = 1;
 const MAX_BET = 100000;
 const MIN_CRASH = 1.0;

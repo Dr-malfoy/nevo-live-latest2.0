@@ -28,6 +28,7 @@ export { default as taskRoutes } from './task.routes';
 export { default as referralRoutes } from './referral.routes';
 export { default as incomeRoutes } from './income.routes';
 export { default as transferRoutes } from './transfer.routes';
+export { default as walletRoutes } from './wallet.routes';
 export { default as pkRoutes } from './pk.routes';
 export { default as levelRoutes } from './level.routes';
 export { default as fanclubRoutes } from './fanclub.routes';

@@ -7,6 +7,7 @@ export interface JwtPayload {
   role: 'admin' | 'agent' | 'host' | 'user' | 'diamond_seller';
   isAgent: boolean;
   isAdmin: boolean;
+  deviceId?: string;
   iat?: number;
   exp?: number;
 }

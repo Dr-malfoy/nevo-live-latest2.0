@@ -1,111 +1,654 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
-import { Upload } from 'lucide-react';
+import { Upload, Plus, Trash2, Edit2, Check, X, Power, ShieldCheck, Layers } from 'lucide-react';
+
+interface PaymentTemplate {
+  _id: string;
+  name: string;
+  logoUrl: string;
+  isActive: boolean;
+}
+
+interface OfficialBinding {
+  _id: string;
+  templateId: PaymentTemplate | string;
+  ownerType: 'official';
+  ownerId: null;
+  accountNumber: string;
+  accountType: string;
+  instructions: string;
+  isActive: boolean;
+}
 
 export const AdminPaymentInfo = () => {
-  const [bybitQr, setBybitQr] = useState('');
-  const [bybitAddr, setBybitAddr] = useState('');
-  const [binanceQr, setBinanceQr] = useState('');
-  const [binanceAddr, setBinanceAddr] = useState('');
-  const [bkashQr, setBkashQr] = useState('');
-  const [bkashNumber, setBkashNumber] = useState('');
-  const [nagadQr, setNagadQr] = useState('');
-  const [nagadNumber, setNagadNumber] = useState('');
-  const [rocketQr, setRocketQr] = useState('');
-  const [rocketNumber, setRocketNumber] = useState('');
+  const [activeTab, setActiveTab] = useState<'templates' | 'official'>('templates');
+  const [templates, setTemplates] = useState<PaymentTemplate[]>([]);
+  const [bindings, setBindings] = useState<OfficialBinding[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Template form state
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [tplName, setTplName] = useState('');
+  const [tplLogoUrl, setTplLogoUrl] = useState('');
+  const [tplActive, setTplActive] = useState(true);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [savingTpl, setSavingTpl] = useState(false);
+
+  // Official binding form state
+  const [editingBindingId, setEditingBindingId] = useState<string | null>(null);
+  const [bindTemplateId, setBindTemplateId] = useState('');
+  const [bindAccountNumber, setBindAccountNumber] = useState('');
+  const [bindAccountType, setBindAccountType] = useState('');
+  const [bindInstructions, setBindInstructions] = useState('');
+  const [bindActive, setBindActive] = useState(true);
+  const [savingBind, setSavingBind] = useState(false);
+
+  const showToast = (type: 'success' | 'error', text: string) => {
+    setMsg({ type, text });
+    setTimeout(() => setMsg(null), 4000);
+  };
+
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      const [tplRes, bindRes] = await Promise.all([
+        adminApi.getPaymentTemplates(),
+        adminApi.getOfficialPaymentBindings(),
+      ]);
+      if (tplRes.data?.success) setTemplates(tplRes.data.data || []);
+      if (bindRes.data?.success) setBindings(bindRes.data.data || []);
+    } catch (e: any) {
+      showToast('error', e?.response?.data?.error || 'Failed to load payment methods');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    adminApi.getAdminPaymentInfo().then(({ data }) => {
-      if (data.success && data.data) {
-        setBybitQr(data.data.bybit?.qrCode || '');
-        setBybitAddr(data.data.bybit?.walletAddress || data.data.bybit?.number || '');
-        setBinanceQr(data.data.binance?.qrCode || '');
-        setBinanceAddr(data.data.binance?.walletAddress || data.data.binance?.number || '');
-        setBkashQr(data.data.bkash?.qrCode || '');
-        setBkashNumber(data.data.bkash?.number || data.data.bkash?.walletAddress || '');
-        setNagadQr(data.data.nagad?.qrCode || '');
-        setNagadNumber(data.data.nagad?.number || data.data.nagad?.walletAddress || '');
-        setRocketQr(data.data.rocket?.qrCode || '');
-        setRocketNumber(data.data.rocket?.number || data.data.rocket?.walletAddress || '');
-      }
-    }).finally(() => setLoading(false));
+    loadData();
   }, []);
 
   const uploadFile = async (file: File): Promise<string> => {
     const form = new FormData();
     form.append('file', file);
-    form.append('folder', 'admin-payment');
+    form.append('folder', 'payment-templates');
     const { data } = await import('../api/client').then((m) => m.default.post('/upload', form));
     return data.data?.url || '';
   };
 
-  const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>, setter: (v: string) => void) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const url = await uploadFile(file);
-    if (url) setter(url);
-  };
-
-  const handleSave = async () => {
-    setSaving(true); setMsg('');
     try {
-      await adminApi.updateAdminPaymentInfo({
-        bybit: { qrCode: bybitQr, walletAddress: bybitAddr },
-        binance: { qrCode: binanceQr, walletAddress: binanceAddr },
-        bkash: { qrCode: bkashQr, number: bkashNumber, walletAddress: bkashNumber },
-        nagad: { qrCode: nagadQr, number: nagadNumber, walletAddress: nagadNumber },
-        rocket: { qrCode: rocketQr, number: rocketNumber, walletAddress: rocketNumber },
-      });
-      setMsg('Official payment info saved successfully');
-    } catch { setMsg('Failed to save'); }
-    finally { setSaving(false); }
+      setUploadingLogo(true);
+      const url = await uploadFile(file);
+      if (url) setTplLogoUrl(url);
+    } catch {
+      showToast('error', 'Failed to upload logo image');
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
-  if (loading) return <div className="text-center py-8 text-dark-400">Loading...</div>;
+  const resetTemplateForm = () => {
+    setEditingTemplateId(null);
+    setTplName('');
+    setTplLogoUrl('');
+    setTplActive(true);
+  };
 
-  const QrBlock = ({ label, qr, setQr, address, setAddress, placeholder = 'Enter wallet address or phone number' }: { label: string; qr: string; setQr: (v: string) => void; address: string; setAddress: (v: string) => void; placeholder?: string }) => (
-    <div className="bg-dark-700 rounded-lg p-4 space-y-3">
-      <h4 className="font-medium text-sm text-cyan-400">{label}</h4>
-      <div className="flex flex-col sm:flex-row items-start gap-4">
-        <div className="flex-shrink-0">
-          {qr ? <img src={qr} alt={`${label} QR`} className="w-24 h-24 rounded-lg object-contain bg-white p-1" /> : <div className="w-24 h-24 bg-dark-600 rounded-lg flex items-center justify-center text-xs text-dark-400">No QR</div>}
-          <label className="flex items-center justify-center gap-1 mt-2 text-xs text-primary-400 cursor-pointer">
-            <Upload className="w-3 h-3" /> Upload QR
-            <input type="file" accept="image/*" className="hidden" onChange={(e) => handleQrUpload(e, setQr)} />
-          </label>
-        </div>
-        <div className="flex-1">
-          <label className="text-xs text-dark-400 block mb-1">{label} Number / Address</label>
-          <input value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-dark-600 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-500 font-mono" placeholder={placeholder} />
-        </div>
-      </div>
-    </div>
-  );
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tplName.trim()) {
+      showToast('error', 'Payment method name is required');
+      return;
+    }
+    try {
+      setSavingTpl(true);
+      if (editingTemplateId) {
+        await adminApi.updatePaymentTemplate(editingTemplateId, {
+          name: tplName.trim(),
+          logoUrl: tplLogoUrl,
+          isActive: tplActive,
+        });
+        showToast('success', 'Master payment method updated');
+      } else {
+        await adminApi.createPaymentTemplate({
+          name: tplName.trim(),
+          logoUrl: tplLogoUrl,
+          isActive: tplActive,
+        });
+        showToast('success', 'Master payment method created');
+      }
+      resetTemplateForm();
+      await loadData();
+    } catch (e: any) {
+      showToast('error', e?.response?.data?.error || 'Failed to save template');
+    } finally {
+      setSavingTpl(false);
+    }
+  };
+
+  const handleToggleTemplate = async (tpl: PaymentTemplate) => {
+    try {
+      await adminApi.updatePaymentTemplate(tpl._id, { isActive: !tpl.isActive });
+      showToast('success', `${tpl.name} ${!tpl.isActive ? 'enabled' : 'disabled'} globally`);
+      await loadData();
+    } catch (e: any) {
+      showToast('error', e?.response?.data?.error || 'Failed to toggle template');
+    }
+  };
+
+  const handleDeleteTemplate = async (tpl: PaymentTemplate) => {
+    if (!window.confirm(`Delete "${tpl.name}"? This will also remove all Official and Agent bindings using it.`)) {
+      return;
+    }
+    try {
+      await adminApi.deletePaymentTemplate(tpl._id);
+      showToast('success', `${tpl.name} deleted`);
+      await loadData();
+    } catch (e: any) {
+      showToast('error', e?.response?.data?.error || 'Failed to delete template');
+    }
+  };
+
+  const resetBindingForm = () => {
+    setEditingBindingId(null);
+    setBindTemplateId('');
+    setBindAccountNumber('');
+    setBindAccountType('');
+    setBindInstructions('');
+    setBindActive(true);
+  };
+
+  const handleSaveBinding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bindTemplateId) {
+      showToast('error', 'Please select a Master Payment Method');
+      return;
+    }
+    if (!bindAccountNumber.trim()) {
+      showToast('error', 'Account number / wallet address is required');
+      return;
+    }
+    try {
+      setSavingBind(true);
+      if (editingBindingId) {
+        await adminApi.updateOfficialPaymentBinding(editingBindingId, {
+          templateId: bindTemplateId,
+          accountNumber: bindAccountNumber.trim(),
+          accountType: bindAccountType.trim(),
+          instructions: bindInstructions.trim(),
+          isActive: bindActive,
+        });
+        showToast('success', 'NevoLive Official binding updated');
+      } else {
+        await adminApi.createOfficialPaymentBinding({
+          templateId: bindTemplateId,
+          accountNumber: bindAccountNumber.trim(),
+          accountType: bindAccountType.trim(),
+          instructions: bindInstructions.trim(),
+          isActive: bindActive,
+        });
+        showToast('success', 'NevoLive Official payment method bound');
+      }
+      resetBindingForm();
+      await loadData();
+    } catch (e: any) {
+      showToast('error', e?.response?.data?.error || 'Failed to save official binding');
+    } finally {
+      setSavingBind(false);
+    }
+  };
+
+  const handleToggleBinding = async (b: OfficialBinding) => {
+    try {
+      await adminApi.updateOfficialPaymentBinding(b._id, { isActive: !b.isActive });
+      showToast('success', `Official binding ${!b.isActive ? 'enabled' : 'disabled'}`);
+      await loadData();
+    } catch (e: any) {
+      showToast('error', e?.response?.data?.error || 'Failed to toggle binding');
+    }
+  };
+
+  const handleDeleteBinding = async (id: string) => {
+    if (!window.confirm('Unbind this payment method from NevoLive Official?')) return;
+    try {
+      await adminApi.deleteOfficialPaymentBinding(id);
+      showToast('success', 'Official payment method unbound');
+      await loadData();
+    } catch (e: any) {
+      showToast('error', e?.response?.data?.error || 'Failed to unbind');
+    }
+  };
+
+  const activeTemplates = templates.filter((t) => t.isActive);
+
+  if (loading) return <div className="p-6 text-slate-400">Loading Payment Methods Management...</div>;
 
   return (
-    <div className="max-w-2xl">
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold">Nova Agent (Official) Payment Info</h2>
-        <p className="text-xs text-dark-400 mt-1">
-          Payment details displayed to users when they recharge via the official Nova agent. Orders submitted to this agent route directly to the Admin Portal.
-        </p>
+    <div className="space-y-6 max-w-5xl">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Payment Methods Management</h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Manage global Master Payment Methods and bind NevoLive Official receiving accounts.
+          </p>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex bg-slate-900 border border-slate-800 rounded-xl p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('templates')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors ${
+              activeTab === 'templates'
+                ? 'bg-purple-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            Master Payment Methods ({templates.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('official')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors ${
+              activeTab === 'official'
+                ? 'bg-cyan-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            NevoLive Official Binding ({bindings.length})
+          </button>
+        </div>
       </div>
 
-      <div className="bg-dark-800 rounded-xl p-6 space-y-4">
-        <QrBlock label="bKash (Personal / Merchant)" qr={bkashQr} setQr={setBkashQr} address={bkashNumber} setAddress={setBkashNumber} placeholder="e.g. 017XXXXXXXX" />
-        <QrBlock label="Nagad" qr={nagadQr} setQr={setNagadQr} address={nagadNumber} setAddress={setNagadNumber} placeholder="e.g. 018XXXXXXXX" />
-        <QrBlock label="Rocket" qr={rocketQr} setQr={setRocketQr} address={rocketNumber} setAddress={setRocketNumber} placeholder="e.g. 019XXXXXXXX" />
-        <QrBlock label="Binance Pay (Pay ID / USDT BEP20)" qr={binanceQr} setQr={setBinanceQr} address={binanceAddr} setAddress={setBinanceAddr} placeholder="e.g. Binance Pay ID or Address" />
-        <QrBlock label="Bybit Pay (UID / TRC20)" qr={bybitQr} setQr={setBybitQr} address={bybitAddr} setAddress={setBybitAddr} placeholder="e.g. Bybit UID or TRC20 Address" />
-        
-        {msg && <div className={`text-sm p-3 rounded-lg ${msg.includes('success') || msg.includes('saved') ? 'bg-green-600/20 text-green-400' : 'bg-red-600/20 text-red-400'}`}>{msg}</div>}
-        <button onClick={handleSave} disabled={saving} className="px-6 py-2.5 bg-primary-600 rounded-lg font-medium text-sm disabled:opacity-50">
-          {saving ? 'Saving...' : 'Save Payment Info'}
-        </button>
-      </div>
+      {msg && (
+        <div
+          className={`px-4 py-3 rounded-xl text-sm font-medium border ${
+            msg.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          {msg.text}
+        </div>
+      )}
+
+      {/* ── TAB 1: MASTER PAYMENT METHODS ───────────────────────────────── */}
+      {activeTab === 'templates' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Create / Edit Template Form */}
+          <form
+            onSubmit={handleSaveTemplate}
+            className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">
+                {editingTemplateId ? 'Edit Master Method' : 'Add Master Method'}
+              </h2>
+              {editingTemplateId && (
+                <button
+                  type="button"
+                  onClick={resetTemplateForm}
+                  className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> Cancel
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                Method Name *
+              </label>
+              <input
+                type="text"
+                value={tplName}
+                onChange={(e) => setTplName(e.target.value)}
+                placeholder="e.g. bKash, Nagad, Binance Pay"
+                className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-purple-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                Logo / Icon
+              </label>
+              <div className="flex items-center gap-3">
+                {tplLogoUrl ? (
+                  <img
+                    src={tplLogoUrl}
+                    alt="Logo"
+                    className="w-12 h-12 rounded-xl object-contain bg-white p-1 border border-slate-700"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs text-slate-500">
+                    No Logo
+                  </div>
+                )}
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingLogo ? 'Uploading...' : 'Upload Logo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleLogoUpload}
+                  />
+                </label>
+              </div>
+              <input
+                type="text"
+                value={tplLogoUrl}
+                onChange={(e) => setTplLogoUrl(e.target.value)}
+                placeholder="Or paste logo image URL"
+                className="w-full mt-2 px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs text-slate-300 placeholder-slate-500 focus:outline-none focus:border-purple-500"
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={tplActive}
+                onChange={(e) => setTplActive(e.target.checked)}
+                className="w-4 h-4 rounded accent-purple-600"
+              />
+              <span className="text-xs font-semibold text-slate-300">
+                Active (visible to Agents & Users)
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={savingTpl || uploadingLogo}
+              className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {editingTemplateId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {savingTpl ? 'Saving...' : editingTemplateId ? 'Update Method' : 'Create Method'}
+            </button>
+          </form>
+
+          {/* Templates List */}
+          <div className="lg:col-span-2 space-y-3">
+            {templates.length === 0 ? (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-sm">
+                No Master Payment Methods created yet. Create one on the left (e.g., bKash, Nagad, Binance Pay).
+              </div>
+            ) : (
+              templates.map((tpl) => (
+                <div
+                  key={tpl._id}
+                  className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {tpl.logoUrl ? (
+                      <img
+                        src={tpl.logoUrl}
+                        alt={tpl.name}
+                        className="w-11 h-11 rounded-xl object-contain bg-white p-1 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-xl bg-slate-800 flex items-center justify-center text-sm font-bold text-slate-400 shrink-0">
+                        {tpl.name.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-bold text-white text-sm truncate">{tpl.name}</h3>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            tpl.isActive
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-slate-700 text-slate-400'
+                          }`}
+                        >
+                          {tpl.isActive ? 'Active' : 'Disabled'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">
+                        Global Master Template
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTemplate(tpl)}
+                      title={tpl.isActive ? 'Disable Globally' : 'Enable Globally'}
+                      className={`p-2 rounded-xl border transition-colors ${
+                        tpl.isActive
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                          : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Power className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTemplateId(tpl._id);
+                        setTplName(tpl.name);
+                        setTplLogoUrl(tpl.logoUrl || '');
+                        setTplActive(tpl.isActive);
+                      }}
+                      className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:text-white"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTemplate(tpl)}
+                      className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── TAB 2: NEVOLIVE OFFICIAL BINDING ────────────────────────────── */}
+      {activeTab === 'official' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Bind Official Account Form */}
+          <form
+            onSubmit={handleSaveBinding}
+            className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">
+                {editingBindingId ? 'Edit Official Binding' : 'Bind Official Account'}
+              </h2>
+              {editingBindingId && (
+                <button
+                  type="button"
+                  onClick={resetBindingForm}
+                  className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" /> Cancel
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                Select Master Method *
+              </label>
+              <select
+                value={bindTemplateId}
+                onChange={(e) => setBindTemplateId(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-cyan-500"
+              >
+                <option value="">-- Choose Payment Method --</option>
+                {activeTemplates.map((t) => (
+                  <option key={t._id} value={t._id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                Account Number / Wallet Address *
+              </label>
+              <input
+                type="text"
+                value={bindAccountNumber}
+                onChange={(e) => setBindAccountNumber(e.target.value)}
+                placeholder="e.g. 017XXXXXXXX or 0x..."
+                className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                Account Type (Optional)
+              </label>
+              <input
+                type="text"
+                value={bindAccountType}
+                onChange={(e) => setBindAccountType(e.target.value)}
+                placeholder="e.g. Personal, Agent, Merchant, TRC20"
+                className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-400 mb-1.5">
+                Payment Instructions (Optional)
+              </label>
+              <textarea
+                rows={2}
+                value={bindInstructions}
+                onChange={(e) => setBindInstructions(e.target.value)}
+                placeholder="e.g. Send Money only. Do not use Cash Out."
+                className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bindActive}
+                onChange={(e) => setBindActive(e.target.checked)}
+                className="w-4 h-4 rounded accent-cyan-600"
+              />
+              <span className="text-xs font-semibold text-slate-300">
+                Active for NevoLive Official
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={savingBind}
+              className="w-full py-2.5 bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-sm rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {editingBindingId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {savingBind ? 'Saving...' : editingBindingId ? 'Update Binding' : 'Bind to Official'}
+            </button>
+          </form>
+
+          {/* Official Bindings List */}
+          <div className="lg:col-span-2 space-y-3">
+            {bindings.length === 0 ? (
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-400 text-sm">
+                No payment methods bound to NevoLive Official yet. Select a Master Method on the left to bind.
+              </div>
+            ) : (
+              bindings.map((b) => {
+                const tpl = typeof b.templateId === 'object' ? b.templateId : null;
+                return (
+                  <div
+                    key={b._id}
+                    className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-start justify-between gap-4"
+                  >
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      {tpl?.logoUrl ? (
+                        <img
+                          src={tpl.logoUrl}
+                          alt={tpl.name}
+                          className="w-11 h-11 rounded-xl object-contain bg-white p-1 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-xl bg-slate-800 flex items-center justify-center text-sm font-bold text-slate-400 shrink-0">
+                          {tpl?.name?.charAt(0)?.toUpperCase() || '?'}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-bold text-white text-sm">{tpl?.name || 'Unknown Method'}</h3>
+                          {b.accountType && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300">
+                              {b.accountType}
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              b.isActive && tpl?.isActive
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-slate-700 text-slate-400'
+                            }`}
+                          >
+                            {!tpl?.isActive ? 'Master Disabled' : b.isActive ? 'Active' : 'Disabled'}
+                          </span>
+                        </div>
+                        <p className="text-sm font-mono text-cyan-300 mt-1">{b.accountNumber}</p>
+                        {b.instructions && (
+                          <p className="text-xs text-slate-400 mt-1">{b.instructions}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBinding(b)}
+                        className={`p-2 rounded-xl border transition-colors ${
+                          b.isActive
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                            : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Power className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBindingId(b._id);
+                          setBindTemplateId(tpl?._id || '');
+                          setBindAccountNumber(b.accountNumber);
+                          setBindAccountType(b.accountType || '');
+                          setBindInstructions(b.instructions || '');
+                          setBindActive(b.isActive);
+                        }}
+                        className="p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:text-white"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBinding(b._id)}
+                        className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

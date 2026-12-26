@@ -56,14 +56,15 @@ const PLINKO_CONFIG = {
     autoDropInterval: 340, // ms between drops in auto mode
   },
 
-  // Probability Configuration (RTP distribution requested):
-  // Low value slots: 80% chance
-  // Mid value slots: 15% chance
-  // High value slots: 5% chance
+  // Tightened Probability Configuration:
+  // - Outer edge (1000x / max): 0.5% total (0.25% left + 0.25% right = 1 in 200 drops)
+  // - Secondary big wins (>= 10x, non-edge): 2.5%
+  // - Center low/break-even & small-mid (< 10x): 97.0%
   probabilities: {
-    low: 0.80,   // 80%
-    mid: 0.15,   // 15%
-    high: 0.05   // 5%
+    edgeMax: 0.005, // 0.5%
+    bigWin: 0.025,  // 2.5%
+    low: 0.82,      // 82%
+    mid: 0.15       // 15%
   },
 
   // Helper to categorize slots into low, mid, and high
@@ -88,22 +89,24 @@ const PLINKO_CONFIG = {
     return tiers;
   },
 
-  // Pick target bucket according to the 80% / 15% / 5% probability
+  // Pick target bucket according to tightened probabilities (0.5% edge max, 2.5% big win, 97% center/mid)
   pickTargetBucket: function(rowCount, riskLevel = 'regular') {
+    const list = this.multipliers[rowCount] ? this.multipliers[rowCount][riskLevel] : this.multipliers[16].regular;
     const tiers = this.getBucketTiers(rowCount, riskLevel);
     const rand = Math.random();
 
-    let chosenTier;
-    if (rand < this.probabilities.low) {
-      chosenTier = tiers.low;  // 80%
-    } else if (rand < this.probabilities.low + this.probabilities.mid) {
-      chosenTier = tiers.mid;  // 15%
-    } else {
-      chosenTier = tiers.high; // 5%
+    if (rand < this.probabilities.edgeMax) {
+      return Math.random() < 0.5 ? 0 : list.length - 1;
     }
-
-    const idx = Math.floor(Math.random() * chosenTier.length);
-    return chosenTier[idx];
+    if (rand < this.probabilities.edgeMax + this.probabilities.bigWin) {
+      const innerHigh = tiers.high.filter((idx) => idx !== 0 && idx !== list.length - 1);
+      const pool = innerHigh.length > 0 ? innerHigh : tiers.high;
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+    if (rand < this.probabilities.edgeMax + this.probabilities.bigWin + this.probabilities.low) {
+      return tiers.low[Math.floor(Math.random() * tiers.low.length)];
+    }
+    return tiers.mid[Math.floor(Math.random() * tiers.mid.length)];
   },
 
   // Physics simulation tuning (sweet spot: snappy, bouncy, yet clear and natural)

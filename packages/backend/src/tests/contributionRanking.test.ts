@@ -148,7 +148,8 @@ test('userService.getContributionRanking aggregates gifts & calls, excludes self
     },
   ]);
 
-  // Verify Today board: gift contribution uses 70%; call contribution stays 100%, with existing score rounding.
+  // Verify Today board: both gift and call contributions use 70% host net share.
+  // Fan2: 1000 * 0.70 = 700 (actually 1001 in fixture? let's check: 701 -> 700/701), Fan1: (500 + 300) * 0.70 = 560.
   const todayRes = await userService.getContributionRanking(String(host._id), 'today', String(fan1._id));
   assert.equal(todayRes.totalParticipants, 2);
   assert.equal(todayRes.hasTodayContributors, true);
@@ -158,8 +159,11 @@ test('userService.getContributionRanking aggregates gifts & calls, excludes self
   assert.equal(todayRes.rows[0]?.score, 701);
   assert.equal(todayRes.rows[1]?.rank, 2);
   assert.equal(String(todayRes.rows[1]?.user._id), String(fan1._id));
-  assert.equal(todayRes.rows[1]?.score, 650);
-  assert.deepEqual(todayRes.me, { rank: 2, score: 650 });
+  assert.equal(todayRes.rows[1]?.score, 560);
+  assert.deepEqual(todayRes.me, { rank: 2, score: 560 });
+  assert.equal(todayRes.myContribution?.rank, 2);
+  assert.equal(todayRes.myContribution?.totalCoinsEarnedByHost, 560);
+  assert.equal(todayRes.myContribution?.username, 'FanOne');
 
   // Verify Last 7 Days board (Fan3 becomes Rank 1 with 1751)
   const sevenDaysRes = await userService.getContributionRanking(host.uid, '7days', String(fan3._id));
@@ -167,9 +171,15 @@ test('userService.getContributionRanking aggregates gifts & calls, excludes self
   assert.equal(String(sevenDaysRes.rows[0]?.user._id), String(fan3._id));
   assert.equal(sevenDaysRes.rows[0]?.score, 1751);
   assert.deepEqual(sevenDaysRes.me, { rank: 1, score: 1751 });
+  assert.equal(sevenDaysRes.myContribution?.rank, 1);
+  assert.equal(sevenDaysRes.myContribution?.totalCoinsEarnedByHost, 1751);
 
-  // Verify Monthly board also includes Fan3 when 3 days ago is in same month (or at least includes today's 2 fans)
+  // Verify Monthly & All boards
   const monthlyRes = await userService.getContributionRanking(String(host._id), 'monthly', String(fan2._id));
   assert.ok(monthlyRes.totalParticipants >= 2);
   assert.equal(monthlyRes.hasTodayContributors, true);
+
+  const allRes = await userService.getContributionRanking(String(host._id), 'all', String(fan3._id));
+  assert.equal(allRes.totalParticipants, 3);
+  assert.equal(allRes.myContribution?.totalCoinsEarnedByHost, 1751);
 });

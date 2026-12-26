@@ -15,6 +15,7 @@ import {
   BinanceLogo,
   BybitLogo,
 } from '../components/payment/PaymentLogos';
+import { AgentBindPaymentMethods } from '../components/payment/AgentBindPaymentMethods';
 
 export const PaymentSettings = () => {
   const navigate = useNavigate();
@@ -138,6 +139,7 @@ export const PaymentSettings = () => {
       </header>
 
       <div className="max-w-lg mx-auto p-4 space-y-4">
+        <AgentBindPaymentMethods />
         {/* ── 1. bKash ────────────────────────────────────────────── */}
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
           <div className="flex items-center gap-3 border-b border-slate-100 pb-2.5">

@@ -22,6 +22,7 @@ import { PKModal } from './PKModal';
 import { PKRankModal } from './PKRankModal';
 import { PKBattleView } from './PKBattleView';
 import { RoomInviteSheet } from '../room-overlay/RoomInviteSheet';
+import { CoSpeakerInviteModal } from './CoSpeakerInviteModal';
 import { GiftGalleryModal } from './GiftGalleryModal';
 import { AudienceRewardModal } from './AudienceRewardModal';
 import { ShareModal } from './ShareModal';
@@ -129,6 +130,7 @@ export const LiveRoom = ({
   const [showAudience, setShowAudience] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [coSpeakerInviteOpen, setCoSpeakerInviteOpen] = useState(false);
   const [shared, setShared] = useState(false);
   const { hearts, burst } = useFloatingHearts();
   const { items: reactions, trigger: triggerReaction } = useReactions();
@@ -1114,6 +1116,18 @@ export const LiveRoom = ({
       )}
 
       {/* Live tools and features menu sheet */}
+      <CoSpeakerInviteModal
+        isOpen={coSpeakerInviteOpen}
+        onClose={() => setCoSpeakerInviteOpen(false)}
+        streamId={stream?._id || ''}
+        streamTitle={streamTitle || stream?.title || 'Live Room'}
+        hostId={host?._id || ''}
+        hostName={host?.nickname || 'Host'}
+        coverImage={stream?.cover || host?.avatar}
+        viewers={viewers}
+        speakers={speakers}
+        onInviteAudience={(targetUserId) => onInviteSpeaker?.(targetUserId)}
+      />
       <RoomInviteSheet
         isOpen={inviteOpen}
         onClose={() => setInviteOpen(false)}
@@ -1157,7 +1171,7 @@ export const LiveRoom = ({
         onToggleSpeakerCamera={onToggleSpeakerCamera}
         onMuteSpeaker={onMuteSpeaker}
         onKickSpeaker={onKickSpeaker}
-        onOpenInviteCall={() => { useLivePlayerStore.getState().setMinimized(true); navigate('/games'); }}
+        onOpenInviteCall={() => setCoSpeakerInviteOpen(true)}
         onToggleCamera={onToggleCamera}
         onToggleMic={onToggleMic}
         onSwitchCamera={handleSwitchCamera}
@@ -1479,7 +1493,7 @@ export const LiveRoom = ({
           onOpenPKRank={() => setShowPKRank(true)}
           onOpenGift={onOpenGift}
           onShare={() => setShowShareModal(true)}
-          onOpenInviteCall={() => { useLivePlayerStore.getState().setMinimized(true); navigate('/games'); }}
+          onOpenInviteCall={() => setCoSpeakerInviteOpen(true)}
           isMirrored={mirrorOn}
         />
       )}

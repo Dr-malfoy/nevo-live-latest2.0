@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { paymentService } from '../services/payment.service';
+import { paymentBindingService } from '../services/paymentBinding.service';
 import { extractDeviceContext } from '../services/deviceSecurity.service';
 import { authenticate, optionalAuth } from '../middleware/auth';
 import { requireFaceVerified } from '../middleware/roleGuard';
@@ -39,16 +40,26 @@ router.get('/admin-info', async (_req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Public — get active bound payment methods for Official or a specific Agent (with Global Master Cascade)
+router.get('/bound-methods', async (req, res, next) => {
+  try {
+    const ownerType = req.query.ownerType === 'agent' ? 'agent' : 'official';
+    const ownerId = req.query.ownerId as string | undefined;
+    const methods = await paymentBindingService.getActiveBoundMethodsForOwner(ownerType, ownerId);
+    sendSuccess(res, methods);
+  } catch (e) { next(e); }
+});
+
 // User — create a purchase order (buy diamonds/coins through an agent)
 router.post('/orders', authenticate, requireFaceVerified, async (req, res, next) => {
   try {
-    const { paymentMethod, amountBdt, amountUsd, amount, currencyMode, screenshot, transactionId, currency, agentId, accountNumber, isOfficial } = req.body;
-    if (!paymentMethod || (!amountBdt && !amountUsd && !amount) || !screenshot || !transactionId) {
+    const { paymentMethod, boundMethodId, amountBdt, amountUsd, amount, currencyMode, screenshot, transactionId, currency, agentId, accountNumber, isOfficial } = req.body;
+    if ((!paymentMethod && !boundMethodId) || (!amountBdt && !amountUsd && !amount) || !screenshot || !transactionId) {
       sendError(res, 'Missing required fields: paymentMethod, amount, screenshot, transactionId', 400);
       return;
     }
     const order = await paymentService.createOrder(req.user!.userId, {
-      paymentMethod, amountBdt, amountUsd, amount, currencyMode, screenshot, transactionId,
+      paymentMethod, boundMethodId, amountBdt, amountUsd, amount, currencyMode, screenshot, transactionId,
       currency: currency || 'diamond', agentId, accountNumber, isOfficial,
     });
     sendSuccess(res, order, 'Order created', 201);

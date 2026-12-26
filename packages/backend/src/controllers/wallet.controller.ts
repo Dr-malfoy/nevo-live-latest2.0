@@ -74,4 +74,38 @@ export const walletController = {
       next(error);
     }
   },
+
+  async transferCoins(req: Request, res: Response, next: NextFunction) {
+    try {
+      const senderId = req.user?.userId;
+      if (!senderId) {
+        res.status(401).json({ success: false, error: 'Unauthorized' });
+        return;
+      }
+
+      const { recipientUid, amount } = req.body;
+      if (!recipientUid || amount === undefined || amount === null) {
+        res.status(400).json({ success: false, error: 'recipientUid and amount are required' });
+        return;
+      }
+
+      const deviceId = (req.headers['x-device-id'] as string) || '';
+      const deviceName = (req.headers['x-device-name'] as string) || 'Web Browser';
+      const result = await walletService.transferCoinsToUid(
+        senderId,
+        String(recipientUid),
+        Number(amount),
+        {
+          deviceId,
+          deviceName,
+          ip: req.ip || '',
+          location: '',
+        }
+      );
+
+      sendSuccess(res, result, 'Coins transferred successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
 };

@@ -355,7 +355,7 @@ export const chatService = {
           if (category === 'strangers') {
             const [hasReplied, hasRoomInvite] = await Promise.all([
               ChatMessage.exists({ chatId: chat._id, senderId: userId }),
-              ChatMessage.exists({ chatId: chat._id, kind: { $in: ['room_invite', 'pk_battle_invite', 'pk_audience_invite'] } }),
+              ChatMessage.exists({ chatId: chat._id, kind: { $in: ['room_invite', 'pk_battle_invite', 'pk_audience_invite', 'live_mic_invite'] } }),
             ]);
             if (hasReplied || hasRoomInvite) {
               category = 'friends';
@@ -542,7 +542,7 @@ export const chatService = {
     senderId: string,
     message: string,
     extras: {
-      kind?: 'text' | 'gift' | 'voice' | 'image' | 'call' | 'room_invite' | 'pk_battle_invite' | 'pk_audience_invite';
+      kind?: 'text' | 'gift' | 'voice' | 'image' | 'call' | 'room_invite' | 'pk_battle_invite' | 'pk_audience_invite' | 'live_mic_invite';
       callType?: 'audio' | 'video';
       callDuration?: number;
       callStatus?: 'completed' | 'missed' | 'rejected' | 'cancelled';
@@ -569,7 +569,7 @@ export const chatService = {
     } = {}
   ) {
     if (!message || !message.trim()) throw new AppError('Message is required', 400);
-    if (extras.kind === 'room_invite' && (!extras.roomInvite?.roomId || !['live', 'party', 'pk'].includes(extras.roomInvite.roomType))) {
+    if ((extras.kind === 'room_invite' || extras.kind === 'live_mic_invite') && (!extras.roomInvite?.roomId || !['live', 'party', 'pk'].includes(extras.roomInvite.roomType))) {
       throw new AppError('Room invitation details are required', 400);
     }
     if (
@@ -662,6 +662,8 @@ export const chatService = {
         ? `PK Battle Challenge: ${extras.pkInvite?.title || 'Join PK'}`
         : extras.kind === 'pk_audience_invite'
         ? `Watch PK Live: ${extras.pkInvite?.title || 'Live PK'}`
+        : extras.kind === 'live_mic_invite'
+        ? `🎙️ Co-Speaker / Mic Invitation: ${extras.roomInvite?.title || 'Live Room'}`
         : extras.kind === 'room_invite'
         ? `Invited you to ${extras.roomInvite?.title || 'a room'}`
         : text;

@@ -38,7 +38,7 @@ import {
   PiInfoFill as InfoIcon,
 } from 'react-icons/pi';
 import { useAuthStore, useSocketStore, useAppUpdateStore } from '../stores';
-import { Avatar, EditProfileSheet, ProfileStatsRow, UserNameplate, LiveLevelPill, WealthLevelPill, VipCapsule, LevelDetailSheet, HostBadge, EquippedBadge, SellerBadge, RoleTags, AccountSwitcherSheet, FansContributionBanner } from '../components/user';
+import { Avatar, EditProfileSheet, ProfileStatsRow, UserNameplate, LiveLevelPill, WealthLevelPill, VipCapsule, LevelDetailSheet, HostBadge, EquippedBadge, SellerBadge, RoleTags, AccountSwitcherSheet, FansContributionBanner, TrustedDevicesCard } from '../components/user';
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import { ImageLightboxModal } from '../components/ui';
 import { CountryFlag } from '../components/ui/CountryFlag';
@@ -744,6 +744,11 @@ export const Profile = () => {
           }
           onClick={() => navigate('/about')}
         />
+      </div>
+
+      {/* ── Trusted Devices ── */}
+      <div className="mx-4 mt-3">
+        <TrustedDevicesCard />
       </div>
 
       <div className="mx-4 mt-3 mb-6 list-group">

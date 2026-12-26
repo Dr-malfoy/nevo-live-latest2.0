@@ -1217,7 +1217,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
       };
 
+      v.addEventListener('loadedmetadata', markActiveBacking);
       v.addEventListener('loadeddata', markActiveBacking);
+      v.addEventListener('canplay', markActiveBacking);
       v.addEventListener('playing', markActiveBacking);
       v.addEventListener('pause', () => {
         if (isCancelled || !v.isConnected) return;
@@ -1302,6 +1304,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           videoEl.muted = true;
           videoEl.play().catch(() => {});
         });
+      }
+      if (nextTrack && nextTrack.readyState === 'live' && !(kind === 'local' && isCurrentHostRef.current && !cameraOnRef.current)) {
+        container.classList.add('bg-black');
+        if (container.id === 'pk-video-left') setLeftVideoReady(true);
+        else if (container.id === 'pk-video-right') setRightVideoReady(true);
+        else if (container.id === 'pk-video-slot-2') setExtraVideoReady((prev) => ({ ...prev, 2: true }));
+        else if (container.id === 'pk-video-slot-3') setExtraVideoReady((prev) => ({ ...prev, 3: true }));
       }
 
       // Handle unmuted audio via a separate hidden audio element to strictly prevent browser video autoplay blocking
@@ -1596,38 +1605,57 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             user.videoTrack.play(targetContainer, { fit: 'cover' });
             activeVideoTracks.set(uidStr, user.videoTrack);
             isAgoraVideoActive = true;
+            // Immediately reveal the remote video container so WebView never traps it at opacity-0 waiting for loadeddata
+            targetContainer.classList.add('bg-black');
+            if (targetContainer.id === 'pk-video-left') setLeftVideoReady(true);
+            else if (targetContainer.id === 'pk-video-right') setRightVideoReady(true);
             console.log('[PK-DEBUG] track-play success:', { uid: uidStr, mediaType: 'video', source, channel: opponentChannel });
           } catch (playErr) {
             console.error('[PK-DEBUG] track-play failure:', { uid: uidStr, mediaType: 'video', source, err: playErr });
           }
 
           // Ensure WebView attributes prevent native play icon overlays & auto-resume if Android WebView pauses
-          const videos = targetContainer.querySelectorAll('video');
-          videos.forEach((v) => {
-            v.muted = true;
-            v.defaultMuted = true;
-            v.playsInline = true;
-            v.controls = false;
-            v.poster = TRANSPARENT_VIDEO_POSTER;
-            v.disablePictureInPicture = true;
-            (v as any).disableRemotePlayback = true;
-            v.removeAttribute('controls');
-            v.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
-            v.setAttribute('playsinline', 'true');
-            v.setAttribute('webkit-playsinline', 'true');
-            v.setAttribute('autoplay', 'true');
-            v.style.width = '100%';
-            v.style.height = '100%';
-            v.style.objectFit = 'cover';
-            v.style.pointerEvents = 'none';
-            v.style.backfaceVisibility = 'hidden';
-            attachVideoPlaybackGuards(v, targetContainer, 'remote');
-            setTimeout(() => {
+          const configureAgoraVideos = () => {
+            const videos = targetContainer.querySelectorAll('video');
+            videos.forEach((v) => {
+              v.muted = true;
+              v.defaultMuted = true;
+              v.playsInline = true;
+              v.controls = false;
+              v.poster = TRANSPARENT_VIDEO_POSTER;
+              v.disablePictureInPicture = true;
+              (v as any).disableRemotePlayback = true;
+              v.removeAttribute('controls');
+              v.setAttribute('controlsList', 'nodownload noplaybackrate noremoteplayback');
+              v.setAttribute('playsinline', 'true');
+              v.setAttribute('webkit-playsinline', 'true');
+              v.setAttribute('autoplay', 'true');
+              v.style.width = '100%';
+              v.style.height = '100%';
+              v.style.objectFit = 'cover';
+              v.style.pointerEvents = 'none';
+              v.style.backfaceVisibility = 'hidden';
+              attachVideoPlaybackGuards(v, targetContainer, 'remote');
               if (!isCancelled && v.isConnected && v.paused) {
                 v.play().catch(() => {});
               }
-            }, 150);
-          });
+            });
+          };
+          configureAgoraVideos();
+          setTimeout(() => {
+            if (!isCancelled) configureAgoraVideos();
+          }, 150);
+          if (typeof MutationObserver !== 'undefined') {
+            const obs = new MutationObserver(() => {
+              if (isCancelled) {
+                obs.disconnect();
+                return;
+              }
+              configureAgoraVideos();
+            });
+            obs.observe(targetContainer, { childList: true, subtree: true });
+            setTimeout(() => obs.disconnect(), 4000);
+          }
         }
 
         if (mediaType === 'audio' && user.audioTrack) {
@@ -1752,6 +1780,27 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             if (opponentSideRef.current === 'left') setLeftVideoReady(false);
             else setRightVideoReady(false);
             targetContainer?.querySelectorAll('.agora_video_player').forEach((el) => el.remove());
+          }
+        });
+
+        client.on('user-info-updated', (uid: any, msg: string) => {
+          const numUid = Number(uid);
+          if (Number.isFinite(numUid) && numUid >= 2000000 && numUid < 10000000) return;
+          if (msg === 'mute-video') {
+            const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+            targetContainer?.classList.remove('bg-black');
+            if (opponentSideRef.current === 'left') setLeftVideoReady(false);
+            else setRightVideoReady(false);
+          } else if (msg === 'unmute-video') {
+            const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+            if (activeVideoTracks.has(String(uid)) || targetContainer?.querySelector('video')) {
+              targetContainer?.classList.add('bg-black');
+              if (opponentSideRef.current === 'left') setLeftVideoReady(true);
+              else setRightVideoReady(true);
+              targetContainer?.querySelectorAll('video').forEach((v) => {
+                if (v.paused) v.play().catch(() => {});
+              });
+            }
           }
         });
 
@@ -2173,6 +2222,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         });
         client.on('user-left', () => {
           setSlotReady(false);
+        });
+        client.on('user-info-updated', (uid: any, msg: string) => {
+          const numUid = Number(uid);
+          if (Number.isFinite(numUid) && numUid >= 2000000 && numUid < 10000000) return;
+          if (msg === 'mute-video') setSlotReady(false);
+          else if (msg === 'unmute-video') setSlotReady(true);
         });
 
         const subUid = Math.floor(Math.random() * 2000000000) + 10000000;

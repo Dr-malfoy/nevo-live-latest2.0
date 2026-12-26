@@ -197,6 +197,10 @@ export interface IUserDocument extends Document {
     firstSeenAt: Date;
     lastLoginAt: Date;
   }[];
+  revokedDeviceSessions?: {
+    deviceId: string;
+    revokedAt: Date;
+  }[];
   hasLifetimeReferralCommission?: boolean;
   lifetimeReferralCommissionPercent?: number;
   totalWatchMinutes?: number;
@@ -294,6 +298,15 @@ const userSchema = new Schema<IUserDocument>(
         },
       ],
       default: undefined,
+    },
+    revokedDeviceSessions: {
+      type: [
+        {
+          deviceId: { type: String, required: true },
+          revokedAt: { type: Date, required: true },
+        },
+      ],
+      default: [],
     },
     hasLifetimeReferralCommission: { type: Boolean, default: false },
     lifetimeReferralCommissionPercent: { type: Number, default: 0 },

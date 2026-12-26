@@ -19,3 +19,4 @@ export { GenderSelectionModal } from './GenderSelectionModal';
 export { AccountSwitcherSheet } from './AccountSwitcherSheet';
 export { ContributionRankFrame } from './ContributionRankFrame';
 export { FansContributionBanner } from './FansContributionBanner';
+export { TrustedDevicesCard } from './TrustedDevicesCard';

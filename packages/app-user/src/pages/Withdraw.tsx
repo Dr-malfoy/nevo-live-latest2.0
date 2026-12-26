@@ -17,7 +17,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { paymentApi } from '../api/payment.api';
 import { agencyApi, securityApi } from '../api';
-import { useAuthStore } from '../stores';
+import client from '../api/client';
+import { useAuthStore, useSocketStore } from '../stores';
 import { DiamondIcon, CoinIcon } from '../components/ui/CurrencyIcon';
 import {
   BkashLogo,
@@ -78,6 +79,7 @@ export const Withdraw = () => {
   const { user, updateUser } = useAuthStore();
 
   const [rates, setRates] = useState<any>({ withdrawalRate: 130, diamondRate: 130, coinRate: 130 });
+  const [actionMode, setActionMode] = useState<'withdraw' | 'transfer-coins'>('withdraw');
   const [currency] = useState<'coin'>('coin');
   const [method, setMethod] = useState('bkash');
   const [accountNumber, setAccountNumber] = useState('');
@@ -99,6 +101,16 @@ export const Withdraw = () => {
   const [enteredPin, setEnteredPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [pinLoading, setPinLoading] = useState(false);
+
+  // Instant Direct UID Coin Transfer State
+  const [recipientUid, setRecipientUid] = useState('');
+  const [recipientPreview, setRecipientPreview] = useState<{ uid: string; nickname: string; avatar?: string } | null>(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState('');
+  const [coinTransferAmount, setCoinTransferAmount] = useState('');
+  const [coinTransferSubmitting, setCoinTransferSubmitting] = useState(false);
+  const [coinTransferError, setCoinTransferError] = useState('');
+  const [coinTransferSuccess, setCoinTransferSuccess] = useState<{ txId: string; amount: number; recipient: any } | null>(null);
 
   const linked = !!user?.agencyId;
 
@@ -135,6 +147,18 @@ export const Withdraw = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, linked]);
 
+  const socket = useSocketStore((s) => s.socket);
+  useEffect(() => {
+    if (!socket) return;
+    const onTrusted = () => {
+      loadDeviceTrustState();
+    };
+    socket.on('security:device_trusted', onTrusted);
+    return () => {
+      socket.off('security:device_trusted', onTrusted);
+    };
+  }, [socket]);
+
   const loadRequests = async () => {
     try {
       const { data } = await paymentApi.getWithdrawals({ status: tab });
@@ -146,6 +170,102 @@ export const Withdraw = () => {
   const parsedAmount = parseInt(amount) || 0;
   const bdtValue = parsedAmount / rate;
   const currentBalance = user?.coins || 0;
+
+  // Instant UID lookup for Transfer Coins
+  useEffect(() => {
+    const cleanUid = recipientUid.trim();
+    if (!cleanUid) {
+      setRecipientPreview(null);
+      setLookupError('');
+      return;
+    }
+    if (user?.uid && cleanUid === String(user.uid)) {
+      setRecipientPreview(null);
+      setLookupError('Cannot transfer coins to your own UID');
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setLookupLoading(true);
+      setLookupError('');
+      try {
+        const { data } = await client.get('/transfer/quote', { params: { receiverUid: cleanUid } });
+        if (data?.success && data?.data) {
+          setRecipientPreview({
+            uid: data.data.uid || cleanUid,
+            nickname: data.data.nickname || 'User',
+            avatar: data.data.avatar,
+          });
+          setLookupError('');
+        } else {
+          setRecipientPreview(null);
+          setLookupError('User not found with this UID');
+        }
+      } catch (err: any) {
+        setRecipientPreview(null);
+        setLookupError(err.response?.data?.error || 'User not found with this UID');
+      } finally {
+        setLookupLoading(false);
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [recipientUid, user?.uid]);
+
+  const parsedCoinTransferAmount = parseInt(coinTransferAmount, 10) || 0;
+
+  const handleCoinTransferSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCoinTransferError('');
+
+    if (isCurrentDeviceTrusted === false) {
+      setCoinTransferError('Coin transfer is blocked on untrusted devices. Please approve this device from your original trusted phone first.');
+      return;
+    }
+
+    const cleanUid = recipientUid.trim();
+    if (!cleanUid) {
+      setCoinTransferError('Please enter a recipient UID');
+      return;
+    }
+    if (user?.uid && cleanUid === String(user.uid)) {
+      setCoinTransferError('Cannot transfer coins to your own UID');
+      return;
+    }
+    if (!recipientPreview) {
+      setCoinTransferError('Please enter a valid recipient UID');
+      return;
+    }
+    if (!parsedCoinTransferAmount || parsedCoinTransferAmount <= 0) {
+      setCoinTransferError('Please enter a valid coin amount');
+      return;
+    }
+    if (parsedCoinTransferAmount > currentBalance) {
+      setCoinTransferError(`Insufficient coin balance. Available: ${currentBalance.toLocaleString()} coins`);
+      return;
+    }
+
+    setCoinTransferSubmitting(true);
+    try {
+      const { data } = await paymentApi.transferCoins({
+        recipientUid: cleanUid,
+        amount: parsedCoinTransferAmount,
+      });
+      if (data?.success && data?.data) {
+        updateUser({ coins: data.data.senderBalance } as any);
+        setCoinTransferSuccess({
+          txId: data.data.txId,
+          amount: data.data.amount,
+          recipient: data.data.recipient,
+        });
+        setCoinTransferAmount('');
+      }
+    } catch (err: any) {
+      setCoinTransferError(err.response?.data?.error || 'Failed to transfer coins');
+    } finally {
+      setCoinTransferSubmitting(false);
+    }
+  };
 
   const handlePresetClick = (preset: number) => {
     setAmount(preset.toString());
@@ -283,53 +403,6 @@ export const Withdraw = () => {
   const tabs = ['pending', 'approved', 'paid', 'rejected'] as const;
 
   // If user is not linked to any agency/agent
-  if (!linked) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans pb-16">
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 py-3.5 flex items-center gap-3 shadow-sm">
-          <button
-            onClick={() => navigate(-1)}
-            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition-colors"
-            aria-label="Go back"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <h1 className="text-base font-bold text-slate-900 leading-tight">Withdraw Earnings</h1>
-            <p className="text-[11px] font-medium text-slate-500">Agent Network Cashout</p>
-          </div>
-        </header>
-
-        <div className="max-w-md mx-auto p-6 pt-12 text-center space-y-5">
-          <div className="w-20 h-20 bg-amber-50 border-2 border-amber-200 rounded-full flex items-center justify-center mx-auto text-amber-500 shadow-sm">
-            <Unlink className="w-10 h-10" />
-          </div>
-          <div>
-            <h2 className="text-xl font-black text-slate-900 mb-1.5">Link an Agent First</h2>
-            <p className="text-sm text-slate-500 leading-relaxed max-w-sm mx-auto">
-              Withdrawals are processed exclusively through certified agency partners. Connect with an official agent to unlock direct payouts to bKash, Nagad, or Crypto.
-            </p>
-          </div>
-
-          <div className="pt-2 flex flex-col gap-3">
-            <button
-              onClick={() => navigate('/settings')}
-              className="w-full py-3.5 bg-slate-900 hover:bg-black text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-[0.99]"
-            >
-              Go to Link Agent
-            </button>
-            <button
-              onClick={() => navigate('/agencies')}
-              className="w-full py-3 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-semibold text-sm transition-all"
-            >
-              Browse Certified Agencies
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 pb-16 font-sans">
       {/* ── Top Header ────────────────────────────────────────────── */}
@@ -365,26 +438,252 @@ export const Withdraw = () => {
         </div>
       </header>
 
-      {/* ── Linked Agent Card ───────────────────────────────────────── */}
+      {/* ── Main Content ────────────────────────────────────────────── */}
       <div className="max-w-lg mx-auto p-4 space-y-5">
+        {/* ── 3-Button Action Bar (Withdraw Cash | Transfer Diamonds | Transfer Coins) ── */}
+        <div className="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1 rounded-2xl">
+          <button
+            type="button"
+            onClick={() => setActionMode('withdraw')}
+            className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
+              actionMode === 'withdraw'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>Withdraw Cash</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/transfer')}
+            className="py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap text-slate-600 hover:text-slate-900 hover:bg-white/60"
+          >
+            <DiamondIcon className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+            <span>Transfer Diamonds</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActionMode('transfer-coins');
+              setCoinTransferSuccess(null);
+              setCoinTransferError('');
+            }}
+            className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
+              actionMode === 'transfer-coins'
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CoinIcon className={`w-3.5 h-3.5 shrink-0 ${actionMode === 'transfer-coins' ? 'text-white' : 'text-amber-500'}`} />
+            <span>Transfer Coins</span>
+          </button>
+        </div>
+
         {isCurrentDeviceTrusted === false && (
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 shadow-sm flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="flex-1">
               <p className="text-xs font-extrabold text-amber-900">Untrusted Device — Withdrawals Locked</p>
               <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
-                This device is not trusted yet. Please log in from your original trusted phone and approve this device in Settings → Trusted Devices to unlock withdrawals.
+                Withdrawal is disabled on this device. Please confirm 'This is my device' from your primary trusted device first.
               </p>
               <button
                 type="button"
-                onClick={() => navigate('/settings')}
+                onClick={() => navigate('/profile')}
                 className="mt-2 text-[11px] font-bold text-amber-900 underline hover:text-amber-700"
               >
-                View Trusted Devices in Settings
+                View Trusted Devices on Profile
               </button>
             </div>
           </div>
         )}
+
+        {actionMode === 'transfer-coins' ? (
+          /* ── Instant Direct UID Coin Transfer Panel ──────────────── */
+          <div className="space-y-4">
+            {/* Current Coin Balance Display */}
+            <div className="bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between shadow-sm">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-300/60 flex items-center justify-center">
+                  <CoinIcon className="w-6 h-6 text-amber-500" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">Available Coin Balance</p>
+                  <p className="text-2xl font-black text-slate-900 tabular-nums">
+                    {currentBalance.toLocaleString()} <span className="text-xs font-bold text-amber-700">Coins</span>
+                  </p>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full">
+                Instant UID Transfer
+              </span>
+            </div>
+
+            {coinTransferSuccess ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm space-y-3">
+                <div className="w-16 h-16 bg-emerald-50 border-2 border-emerald-200 rounded-full flex items-center justify-center mx-auto text-emerald-500 shadow-sm">
+                  <CheckCircle className="w-10 h-10" />
+                </div>
+                <h2 className="text-xl font-black text-slate-900">Coins Transferred!</h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  <strong className="text-slate-900">{coinTransferSuccess.amount.toLocaleString()} Coins</strong> were sent instantly to{' '}
+                  <strong className="text-slate-900">{coinTransferSuccess.recipient?.nickname || coinTransferSuccess.recipient?.uid}</strong>{' '}
+                  (UID: <span className="font-mono">{coinTransferSuccess.recipient?.uid}</span>).
+                </p>
+                <p className="text-[11px] font-mono text-slate-400">TX ID: {coinTransferSuccess.txId}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCoinTransferSuccess(null);
+                    setRecipientUid('');
+                    setRecipientPreview(null);
+                  }}
+                  className="w-full py-3 bg-slate-900 hover:bg-black text-white rounded-xl font-bold text-xs shadow-md transition-all"
+                >
+                  Send Another Transfer
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleCoinTransferSubmit} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-4">
+                {/* Recipient UID Input */}
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                    Recipient UID <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={recipientUid}
+                    onChange={(e) => setRecipientUid(e.target.value)}
+                    placeholder="Enter any user's UID (e.g. 168001)"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono"
+                  />
+
+                  {/* Live Recipient Preview */}
+                  {lookupLoading && (
+                    <p className="text-[11px] text-slate-400 mt-2 font-medium">Looking up user UID...</p>
+                  )}
+                  {!lookupLoading && lookupError && (
+                    <p className="text-[11px] text-rose-600 mt-2 font-semibold">{lookupError}</p>
+                  )}
+                  {!lookupLoading && recipientPreview && (
+                    <div className="mt-2.5 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center gap-3">
+                      {recipientPreview.avatar ? (
+                        <img
+                          src={recipientPreview.avatar}
+                          alt={recipientPreview.nickname}
+                          className="w-10 h-10 rounded-full object-cover border border-emerald-300"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-sm">
+                          {recipientPreview.nickname?.charAt(0)?.toUpperCase() || 'U'}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-900 truncate">{recipientPreview.nickname}</p>
+                        <p className="text-[11px] font-mono text-emerald-700">UID: {recipientPreview.uid}</p>
+                      </div>
+                      <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />
+                    </div>
+                  )}
+                </div>
+
+                {/* Coin Amount Input */}
+                <div className="pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700">
+                      Coin Amount <span className="text-rose-500">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setCoinTransferAmount(currentBalance > 0 ? currentBalance.toString() : '')}
+                      className="text-xs font-bold text-amber-600 hover:text-amber-700"
+                    >
+                      Max ({currentBalance.toLocaleString()})
+                    </button>
+                  </div>
+
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={coinTransferAmount}
+                    onChange={(e) => setCoinTransferAmount(e.target.value)}
+                    placeholder="Enter coins to send"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 mb-2.5"
+                  />
+
+                  {/* Quick-Fill Preset Pills */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {[100, 500, 1000, 5000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCoinTransferAmount(preset.toString())}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                          coinTransferAmount === preset.toString()
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                        }`}
+                      >
+                        {preset.toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {coinTransferError && (
+                  <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold p-3 rounded-xl">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                    <span>{coinTransferError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={
+                    coinTransferSubmitting ||
+                    !recipientPreview ||
+                    parsedCoinTransferAmount <= 0 ||
+                    parsedCoinTransferAmount > currentBalance ||
+                    isCurrentDeviceTrusted === false
+                  }
+                  className="w-full py-3.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white rounded-xl font-black text-sm shadow-md shadow-amber-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.99] flex items-center justify-center gap-2"
+                >
+                  {coinTransferSubmitting ? 'Transferring...' : 'Transfer Coins'}
+                </button>
+              </form>
+            )}
+          </div>
+        ) : !linked ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-4 shadow-sm">
+            <div className="w-16 h-16 bg-amber-50 border-2 border-amber-200 rounded-full flex items-center justify-center mx-auto text-amber-500">
+              <Unlink className="w-8 h-8" />
+            </div>
+            <div>
+              <h2 className="text-lg font-black text-slate-900 mb-1">Link an Agent First</h2>
+              <p className="text-xs text-slate-500 leading-relaxed max-w-sm mx-auto">
+                Cash withdrawals are processed through certified agency partners. You can still use <strong>Transfer Coins</strong> or <strong>Transfer Diamonds</strong> anytime.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5 pt-1">
+              <button
+                onClick={() => navigate('/settings')}
+                className="w-full py-3 bg-slate-900 hover:bg-black text-white rounded-xl font-bold text-xs shadow-sm transition-all"
+              >
+                Go to Link Agent
+              </button>
+              <button
+                onClick={() => navigate('/agencies')}
+                className="w-full py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-semibold text-xs transition-all"
+              >
+                Browse Certified Agencies
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
         {myAgency && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -479,9 +778,10 @@ export const Withdraw = () => {
                     <button
                       key={m.key}
                       type="button"
+                      disabled={isCurrentDeviceTrusted === false}
                       onClick={() => setMethod(m.key)}
                       style={{ borderColor: isSelected ? m.color : undefined }}
-                      className={`relative p-3 rounded-2xl border-2 transition-all flex items-center gap-2.5 text-left ${
+                      className={`relative p-3 rounded-2xl border-2 transition-all flex items-center gap-2.5 text-left disabled:opacity-50 disabled:cursor-not-allowed ${
                         isSelected
                           ? `${m.bgActive} shadow-sm ring-2 ring-slate-900/10`
                           : 'border-slate-200 bg-white hover:border-slate-300'
@@ -515,10 +815,11 @@ export const Withdraw = () => {
                 </label>
                 <input
                   type="text"
+                  disabled={isCurrentDeviceTrusted === false}
                   value={accountNumber}
                   onChange={(e) => setAccountNumber(e.target.value)}
                   placeholder={method === 'usdt' ? 'T...' : '01XXXXXXXXX'}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900 disabled:opacity-50 disabled:cursor-not-allowed"
                 />
                 <p className="text-[11px] text-slate-400 mt-1 font-medium">
                   Ensure the number/address is accurate to avoid transfer delays.
@@ -533,8 +834,9 @@ export const Withdraw = () => {
                   </label>
                   <button
                     type="button"
+                    disabled={isCurrentDeviceTrusted === false}
                     onClick={handleMaxClick}
-                    className="text-xs font-bold text-indigo-600 hover:text-indigo-700"
+                    className="text-xs font-bold text-indigo-600 hover:text-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Cash Out All
                   </button>
@@ -543,11 +845,12 @@ export const Withdraw = () => {
                 <div className="relative mb-2.5">
                   <input
                     type="number"
+                    disabled={isCurrentDeviceTrusted === false}
                     min={MIN_WITHDRAWAL_COINS}
                     placeholder={`Minimum ${MIN_WITHDRAWAL_COINS.toLocaleString()} coins`}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/20 focus:border-slate-900 disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                   <p className={`mt-1 text-[11px] font-medium ${parsedAmount > 0 && parsedAmount < MIN_WITHDRAWAL_COINS ? 'text-rose-600' : 'text-slate-500'}`}>
                     Minimum withdrawal limit: {MIN_WITHDRAWAL_COINS.toLocaleString()} coins
@@ -560,8 +863,9 @@ export const Withdraw = () => {
                     <button
                       key={p}
                       type="button"
+                      disabled={isCurrentDeviceTrusted === false}
                       onClick={() => handlePresetClick(p)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                         amount === p.toString()
                           ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
@@ -715,6 +1019,8 @@ export const Withdraw = () => {
               )}
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
 

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { io, Socket } from 'socket.io-client';
 import { Capacitor } from '@capacitor/core';
-import { clearActiveAuthStorage } from '../api/client';
+import { clearActiveAuthStorage, getDeviceId } from '../api/client';
 import { useAuthStore } from './authStore';
 
 const isNative = Capacitor.isNativePlatform();
@@ -43,7 +43,7 @@ export const useSocketStore = create<SocketState>((set, get) => ({
     }
 
     const socket = io(SOCKET_URL, {
-      auth: { token },
+      auth: { token, deviceId: getDeviceId() },
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -67,6 +67,7 @@ export const useSocketStore = create<SocketState>((set, get) => ({
     socket.on('account:banned', handleForceLogout);
     socket.on('account:deleted', handleForceLogout);
     socket.on('account:session-revoked', handleForceLogout);
+    socket.on('force_logout', handleForceLogout);
     socket.on('balance:update', (payload: { diamonds?: number; coins?: number }) => {
       if (!payload || typeof payload !== 'object') return;
       const patch: { diamonds?: number; coins?: number } = {};

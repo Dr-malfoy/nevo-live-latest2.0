@@ -4,6 +4,7 @@ import {
   PurchaseOrder, User, Transaction, PaymentConfig,
   AdminPaymentInfo, WithdrawalRequest, AgentPurchaseOrder,
   PaymentMethod as PaymentMethodModel, WithdrawAccount,
+  BoundPaymentMethod,
 } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
@@ -340,21 +341,35 @@ export const paymentService = {
     return order;
   },
 
-  async createOrder(userId: string, body: { paymentMethod: string; amountBdt?: number; amountUsd?: number; amount?: number; currencyMode?: 'USD' | 'BDT'; screenshot: string; transactionId: string; currency?: string; agentId?: string; accountNumber?: string; isOfficial?: boolean }) {
+  async createOrder(userId: string, body: { paymentMethod?: string; boundMethodId?: string; amountBdt?: number; amountUsd?: number; amount?: number; currencyMode?: 'USD' | 'BDT'; screenshot: string; transactionId: string; currency?: string; agentId?: string; accountNumber?: string; isOfficial?: boolean }) {
     const config = await PaymentConfig.getConfig() as any;
-    const { paymentMethod, screenshot, transactionId, currency = 'diamond', agentId, accountNumber = '' } = body;
+    const { screenshot, transactionId, currency = 'diamond', agentId, accountNumber = '', boundMethodId } = body;
+    let resolvedPaymentMethod = (body.paymentMethod || '').trim();
 
-    // We will no longer strictly block non-standard methods here, as they could be dynamic.
-    // Assuming custom methods are valid if they are passed. We should ideally verify if they exist in DB.
-    if (!PAYMENT_METHODS.includes(paymentMethod as any)) {
-       const customMethod = await PaymentMethodModel.findOne({ key: paymentMethod, enabled: true });
-       if (!customMethod) throw new AppError('Invalid or disabled payment method', 400);
+    if (boundMethodId) {
+      if (!mongoose.Types.ObjectId.isValid(boundMethodId)) {
+        throw new AppError('Invalid bound payment method ID', 400);
+      }
+      const bound = await BoundPaymentMethod.findById(boundMethodId).populate('templateId').lean() as any;
+      if (!bound || !bound.isActive || !bound.templateId || !bound.templateId.isActive) {
+        throw new AppError('Selected payment method is no longer available', 400);
+      }
+      if (!resolvedPaymentMethod) {
+        resolvedPaymentMethod = bound.templateId.name;
+      }
+    } else if (resolvedPaymentMethod) {
+      if (!PAYMENT_METHODS.includes(resolvedPaymentMethod as any)) {
+        const customMethod = await PaymentMethodModel.findOne({ key: resolvedPaymentMethod, enabled: true });
+        if (!customMethod) throw new AppError('Invalid or disabled payment method', 400);
+      } else {
+        if (resolvedPaymentMethod === 'bybit' && !config.bybitEnabled) throw new AppError('Bybit payments are disabled', 400);
+        if (resolvedPaymentMethod === 'binance' && !config.binanceEnabled) throw new AppError('Binance payments are disabled', 400);
+        if (resolvedPaymentMethod === 'bkash' && !config.bkashEnabled) throw new AppError('bKash payments are disabled', 400);
+        if (resolvedPaymentMethod === 'nagad' && !config.nagadEnabled) throw new AppError('Nagad payments are disabled', 400);
+        if (resolvedPaymentMethod === 'rocket' && !config.rocketEnabled) throw new AppError('Rocket payments are disabled', 400);
+      }
     } else {
-      if (paymentMethod === 'bybit' && !config.bybitEnabled) throw new AppError('Bybit payments are disabled', 400);
-      if (paymentMethod === 'binance' && !config.binanceEnabled) throw new AppError('Binance payments are disabled', 400);
-      if (paymentMethod === 'bkash' && !config.bkashEnabled) throw new AppError('bKash payments are disabled', 400);
-      if (paymentMethod === 'nagad' && !config.nagadEnabled) throw new AppError('Nagad payments are disabled', 400);
-      if (paymentMethod === 'rocket' && !config.rocketEnabled) throw new AppError('Rocket payments are disabled', 400);
+      throw new AppError('Payment method is required', 400);
     }
 
     const user = await User.findById(userId);
@@ -441,8 +456,9 @@ export const paymentService = {
     const order = await PurchaseOrder.create({
       userId,
       agentId: targetAgentId,
+      boundMethodId: boundMethodId || undefined,
       isOfficial,
-      paymentMethod,
+      paymentMethod: resolvedPaymentMethod,
       amountBdt,
       amountUsd: isUsd ? amountUsd : undefined,
       currencyMode: isUsd ? 'USD' : 'BDT',
@@ -465,7 +481,7 @@ export const paymentService = {
           a._id.toString(),
           'recharge',
           'New Official Recharge Request',
-          `${user.nickname} submitted an official recharge request of ${amountLabel} via ${paymentMethod}`,
+          `${user.nickname} submitted an official recharge request of ${amountLabel} via ${resolvedPaymentMethod}`,
           { orderId: order._id, type: 'recharge', amountBdt, amountUsd, currency, isOfficial: true }
         );
       }
@@ -480,7 +496,7 @@ export const paymentService = {
           amountUsd,
           currencyMode: isUsd ? 'USD' : 'BDT',
           currency,
-          paymentMethod,
+          paymentMethod: resolvedPaymentMethod,
           diamonds: order.diamonds,
           isOfficial: true,
         });
@@ -491,7 +507,7 @@ export const paymentService = {
         userId: targetAgentId.toString(),
         type: 'recharge',
         title: 'New recharge request',
-        message: `${user.nickname} submitted a recharge request of ${amountLabel} via ${paymentMethod}`,
+        message: `${user.nickname} submitted a recharge request of ${amountLabel} via ${resolvedPaymentMethod}`,
         targetUrl: '/agent/requests?tab=recharge',
         data: { orderId: order._id.toString(), type: 'recharge', role: 'agent', amountBdt, amountUsd, currency },
       });
@@ -506,7 +522,7 @@ export const paymentService = {
           amountUsd,
           currencyMode: isUsd ? 'USD' : 'BDT',
           currency,
-          paymentMethod,
+          paymentMethod: resolvedPaymentMethod,
           diamonds: order.diamonds,
           coins: order.coins,
         });

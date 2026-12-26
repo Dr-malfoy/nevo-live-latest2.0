@@ -146,6 +146,7 @@ export const authService = {
       role: user.role,
       isAgent: user.isAgent,
       isAdmin: user.isAdmin,
+      deviceId: deviceCtx.deviceId || deviceId || undefined,
     });
 
     return { token, user: user.toObject(), isNewUntrustedDevice };
@@ -218,6 +219,7 @@ export const authService = {
       role: user.role,
       isAgent: user.isAgent,
       isAdmin: user.isAdmin,
+      deviceId: deviceCtx.deviceId || deviceId || undefined,
     });
 
     return { token, user: user.toObject(), isNewUntrustedDevice };
@@ -303,6 +305,7 @@ export const authService = {
       role: user.role,
       isAgent: user.isAgent,
       isAdmin: user.isAdmin,
+      deviceId: deviceCtx.deviceId || deviceId || undefined,
     });
 
     return { token, user: user.toObject(), isNewUntrustedDevice };
@@ -401,6 +404,7 @@ export const authService = {
       role: user.role,
       isAgent: user.isAgent,
       isAdmin: user.isAdmin,
+      deviceId: deviceCtx.deviceId || deviceId || undefined,
     });
 
     return { token, user: user.toObject(), isNewUntrustedDevice };
@@ -441,6 +445,7 @@ export const authService = {
       role: user.role,
       isAgent: user.isAgent,
       isAdmin: user.isAdmin,
+      deviceId: deviceCtx.deviceId || undefined,
     });
     return { token, user: user.toObject() };
   },
@@ -751,6 +756,7 @@ export const authService = {
       role: user.role,
       isAgent: user.isAgent,
       isAdmin: user.isAdmin,
+      deviceId: userDeviceId || undefined,
     });
 
     const userObj = user.toObject();

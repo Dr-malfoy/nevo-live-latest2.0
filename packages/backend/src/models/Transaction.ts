@@ -22,6 +22,7 @@ export type TransactionType =
   | 'store_purchase'
   | 'call_payment'
   | 'call_earning'
+  | 'inbox_call'
   | 'fanclub_join'
   | 'highlight'
   | 'creator_reward'
@@ -30,7 +31,9 @@ export type TransactionType =
   | 'referral_reward'
   | 'host_bonus'
   | 'host_game_reward'
-  | 'lucky_gift_win';
+  | 'lucky_gift_win'
+  | 'coin_transfer_sent'
+  | 'coin_transfer_received';
 
 export interface ITransactionDocument extends Document {
   txId?: string;
@@ -73,7 +76,7 @@ const TRANSACTION_TYPES: TransactionType[] = [
   'agent_recharge', 'commission', 'transfer', 'transfer_in', 'income_exchange',
   'game_bet', 'game_win', 'daily_reward', 'task_reward', 'signin_reward',
   'activity_reward', 'spin_reward', 'store_purchase', 'call_payment',
-  'call_earning', 'fanclub_join', 'highlight', 'creator_reward', 'ranking_prize', 'referral_bonus', 'referral_reward', 'host_bonus', 'host_game_reward', 'lucky_gift_win',
+  'call_earning', 'inbox_call', 'fanclub_join', 'highlight', 'creator_reward', 'ranking_prize', 'referral_bonus', 'referral_reward', 'host_bonus', 'host_game_reward', 'lucky_gift_win', 'coin_transfer_sent', 'coin_transfer_received',
 ];
 
 export function getTxPrefix(type: TransactionType | string): 'TRX' | 'TICKET' | 'DEP' | 'WTH' {

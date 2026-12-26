@@ -400,4 +400,162 @@ export const walletService = {
       .sort({ createdAt: -1 })
       .limit(100);
   },
+
+  async transferCoinsToUid(
+    senderId: string,
+    recipientUid: string,
+    amount: number,
+    deviceCtx?: { deviceId: string; deviceName?: string; ip?: string; location?: string }
+  ) {
+    const cleanUid = String(recipientUid || '').trim();
+    if (!cleanUid) {
+      throw new AppError('Recipient UID is required', 400);
+    }
+
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount <= 0 || !Number.isInteger(numAmount)) {
+      throw new AppError('Amount must be a positive whole number', 400);
+    }
+
+    const sender = await User.findById(senderId);
+    if (!sender) {
+      throw new AppError('Sender account not found', 404);
+    }
+
+    // Enforce Trusted Device check if enabled
+    const { deviceSecurityService } = await import('./deviceSecurity.service');
+    await deviceSecurityService.assertTrustedDeviceForWithdrawal(sender, {
+      deviceId: deviceCtx?.deviceId || '',
+      deviceName: deviceCtx?.deviceName || 'Unknown Device',
+      ip: deviceCtx?.ip || '',
+      location: deviceCtx?.location || '',
+    });
+
+    const recipient = await User.findOne({ uid: cleanUid });
+    if (!recipient) {
+      throw new AppError('Recipient user not found with this UID', 404);
+    }
+
+    if (String(recipient._id) === String(sender._id)) {
+      throw new AppError('Cannot transfer coins to your own UID', 400);
+    }
+
+    // Atomic deduction from sender with balance filter (prevents negative balances & race conditions)
+    const updatedSender = await User.findOneAndUpdate(
+      { _id: sender._id, coins: { $gte: numAmount } },
+      { $inc: { coins: -numAmount } },
+      { new: true }
+    );
+
+    if (!updatedSender) {
+      throw new AppError('Insufficient coin balance', 400);
+    }
+
+    // Atomic credit to recipient
+    const updatedRecipient = await User.findByIdAndUpdate(
+      recipient._id,
+      { $inc: { coins: numAmount } },
+      { new: true }
+    );
+
+    if (!updatedRecipient) {
+      // Rollback sender deduction if recipient update unexpectedly failed
+      await User.findByIdAndUpdate(sender._id, { $inc: { coins: numAmount } });
+      throw new AppError('Failed to credit recipient account', 500);
+    }
+
+    const { generateTransactionId } = await import('../models/Transaction');
+    const sentTxId = generateTransactionId('coin_transfer_sent');
+    const receivedTxId = generateTransactionId('coin_transfer_received');
+
+    // Record completed transaction history entries for both users
+    await Transaction.create([
+      {
+        txId: sentTxId,
+        userId: sender._id,
+        type: 'coin_transfer_sent',
+        amount: numAmount,
+        currency: 'coin',
+        targetId: recipient._id,
+        targetModel: 'User',
+        status: 'completed',
+        description: `Instant coin transfer to ${recipient.nickname || recipient.uid} (UID: ${recipient.uid})`,
+      },
+      {
+        txId: receivedTxId,
+        userId: recipient._id,
+        type: 'coin_transfer_received',
+        amount: numAmount,
+        currency: 'coin',
+        targetId: sender._id,
+        targetModel: 'User',
+        status: 'completed',
+        description: `Instant coin transfer received from ${sender.nickname || sender.uid} (UID: ${sender.uid})`,
+      },
+    ]);
+
+    // Real-time socket balance updates
+    try {
+      const { getIO } = await import('../socket');
+      const io = getIO();
+      io?.to(`user:${sender._id}`).emit('balance:update', {
+        coins: updatedSender.coins,
+        diamonds: updatedSender.diamonds,
+      });
+      io?.to(`user:${recipient._id}`).emit('balance:update', {
+        coins: updatedRecipient.coins,
+        diamonds: updatedRecipient.diamonds,
+      });
+    } catch {}
+
+    // Receipt notifications in Deposit & Withdraw channel
+    try {
+      await Promise.all([
+        notificationService.createNotification({
+          userId: String(sender._id),
+          type: 'withdrawal',
+          title: 'Coin Transfer Sent',
+          message: `You sent ${numAmount.toLocaleString()} Coins to ${recipient.nickname || recipient.uid} (UID: ${recipient.uid}).`,
+          targetUrl: '/wallet',
+          data: {
+            txId: sentTxId,
+            transactionType: 'withdraw',
+            receiptTitle: 'Coin Transfer Sent',
+            currency: 'coin',
+            amount: numAmount,
+            recipientUid: recipient.uid,
+            recipientName: recipient.nickname,
+          },
+        }),
+        notificationService.createNotification({
+          userId: String(recipient._id),
+          type: 'recharge',
+          title: 'Coins Received',
+          message: `You received ${numAmount.toLocaleString()} Coins from ${sender.nickname || sender.uid} (UID: ${sender.uid}).`,
+          targetUrl: '/wallet',
+          data: {
+            txId: receivedTxId,
+            transactionType: 'deposit',
+            receiptTitle: 'Coins Received',
+            currency: 'coin',
+            amount: numAmount,
+            senderUid: sender.uid,
+            senderName: sender.nickname,
+          },
+        }),
+      ]);
+    } catch {}
+
+    return {
+      txId: sentTxId,
+      amount: numAmount,
+      senderBalance: updatedSender.coins,
+      recipient: {
+        _id: updatedRecipient._id,
+        uid: updatedRecipient.uid,
+        nickname: updatedRecipient.nickname,
+        avatar: updatedRecipient.avatar,
+      },
+    };
+  },
 };

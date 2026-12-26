@@ -322,6 +322,27 @@ export const registerStreamHandlers = (socket: Socket): void => {
 
         socket.emit('pk:live:start', {
           battleId: activeBattle._id,
+          pkMode: activeBattle.pkMode || 'single',
+          maxParticipants: activeBattle.maxParticipants || 2,
+          participants: (activeBattle.participants || []).map((p: any) => {
+            const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
+            return {
+              userId: p.userId?.toString(),
+              streamId: p.streamId || '',
+              roomId: p.roomId || p.streamId || '',
+              roomType: p.roomType || 'live',
+              side: p.side || 'A',
+              slotIndex: p.slotIndex ?? 0,
+              nickname: p.nickname || 'Host',
+              avatar: p.avatar || '',
+              level: p.level || 1,
+              agoraChannel: ch,
+              agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+              score: p.score || 0,
+              type: p.type || 'video',
+              isCameraOn: (p.type || 'video') !== 'voice',
+            };
+          }),
           streamIdA: sA,
           streamIdB: sB,
           agoraChannelA: channelA,

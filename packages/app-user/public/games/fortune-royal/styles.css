@@ -1125,3 +1125,22 @@ dialog::backdrop {
 
 .pl-grid i.b { background: #1c5ed6; }
 .pl-grid i.y { background: #ffd426; }
+
+/* Single-viewport 100dvh mobile fit */
+html, body {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+.game-shell, .app-shell, .slot-wrapper {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  overflow: hidden !important;
+  padding-bottom: max(6px, env(safe-area-inset-bottom)) !important;
+}

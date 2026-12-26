@@ -1222,3 +1222,13 @@
   .slot19Position { animation: goToSlot19Position 0.13s linear; }
   .slot20Position { animation: goToSlot20Position 0.13s linear; }
 }
+
+/* Single-viewport 100dvh mobile fit */
+html, body {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}

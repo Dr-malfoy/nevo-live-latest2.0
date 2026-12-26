@@ -103,6 +103,31 @@ export const adminApi = {
   // Admin payment info (QR/wallet)
   getAdminPaymentInfo: () => client.get('/admin/payment-info'),
   updateAdminPaymentInfo: (data: any) => client.put('/admin/payment-info', data),
+  getPaymentTemplates: () => client.get('/admin/payment-templates'),
+  createPaymentTemplate: (data: { name: string; logoUrl?: string; isActive?: boolean }) =>
+    client.post('/admin/payment-templates', data),
+  updatePaymentTemplate: (id: string, data: { name?: string; logoUrl?: string; isActive?: boolean }) =>
+    client.put(`/admin/payment-templates/${id}`, data),
+  deletePaymentTemplate: (id: string) => client.delete(`/admin/payment-templates/${id}`),
+  getOfficialPaymentBindings: () => client.get('/admin/official-payment-bindings'),
+  createOfficialPaymentBinding: (data: {
+    templateId: string;
+    accountNumber: string;
+    accountType?: string;
+    instructions?: string;
+    isActive?: boolean;
+  }) => client.post('/admin/official-payment-bindings', data),
+  updateOfficialPaymentBinding: (
+    id: string,
+    data: {
+      templateId?: string;
+      accountNumber?: string;
+      accountType?: string;
+      instructions?: string;
+      isActive?: boolean;
+    }
+  ) => client.put(`/admin/official-payment-bindings/${id}`, data),
+  deleteOfficialPaymentBinding: (id: string) => client.delete(`/admin/official-payment-bindings/${id}`),
 
   // Agent → Admin orders (fix: previously missing)
   getAgentOrders: (params?: Record<string, any>) => client.get('/admin/agent-orders', { params }),

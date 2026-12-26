@@ -481,3 +481,18 @@ class PlinkoGame {
 window.addEventListener('DOMContentLoaded', () => {
   window.plinkoGame = new PlinkoGame();
 });
+
+if (typeof document !== 'undefined') {
+  const pInput = document.getElementById('plinko-custom-bet');
+  if (pInput) {
+    pInput.addEventListener('input', (e) => {
+      const raw = String(e.target.value || '').replace(/\D+/g, '');
+      e.target.value = raw;
+      const val = Math.floor(Number(raw));
+      if (val >= 1 && window.plinkoGame) {
+        window.plinkoGame.currentBet = val;
+        if (window.plinkoGame.betValueEl) window.plinkoGame.betValueEl.innerText = String(val);
+      }
+    });
+  }
+}

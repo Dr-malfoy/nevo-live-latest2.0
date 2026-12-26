@@ -177,4 +177,25 @@ export const agentApi = {
 
   getHostGroups: () => client.get<ApiResponse<HostGroup[]>>('/agent/host-groups'),
   createHostGroup: (name: string) => client.post<ApiResponse<HostGroup>>('/agent/host-groups', { name }),
+
+  /* ── Dynamic Payment Method Bindings ────────────────────────────── */
+  getPaymentTemplates: () => client.get<ApiResponse<any[]>>('/agent/payment-templates'),
+  getPaymentBindings: () => client.get<ApiResponse<any[]>>('/agent/payment-bindings'),
+  createPaymentBinding: (data: {
+    templateId: string;
+    accountNumber: string;
+    accountType?: string;
+    instructions?: string;
+    isActive?: boolean;
+  }) => client.post<ApiResponse<any>>('/agent/payment-bindings', data),
+  updatePaymentBinding: (
+    id: string,
+    data: {
+      accountNumber?: string;
+      accountType?: string;
+      instructions?: string;
+      isActive?: boolean;
+    }
+  ) => client.put<ApiResponse<any>>(`/agent/payment-bindings/${id}`, data),
+  deletePaymentBinding: (id: string) => client.delete<ApiResponse<any>>(`/agent/payment-bindings/${id}`),
 };

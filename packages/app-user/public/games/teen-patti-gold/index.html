@@ -253,8 +253,8 @@
             <div class="arch-frame">
               <div class="arch-inner"></div>
             </div>
-            <div class="cards-fan" id="cards-red" aria-label="Seat A cards"></div>
             <div class="hand-rank-badge" id="rank-red"></div>
+            <div class="cards-fan" id="cards-red" aria-label="Seat A cards"></div>
             <div class="chair-wrap seat-badge-wrap" aria-hidden="true">
               <svg class="royal-seat-badge royal-seat-badge--red" viewBox="0 0 140 140" aria-label="Seat A">
                 <defs>
@@ -294,8 +294,8 @@
             <div class="arch-frame">
               <div class="arch-inner"></div>
             </div>
-            <div class="cards-fan" id="cards-blue" aria-label="Seat B cards"></div>
             <div class="hand-rank-badge" id="rank-blue"></div>
+            <div class="cards-fan" id="cards-blue" aria-label="Seat B cards"></div>
             <div class="chair-wrap seat-badge-wrap" aria-hidden="true">
               <svg class="royal-seat-badge royal-seat-badge--blue" viewBox="0 0 140 140" aria-label="Seat B">
                 <defs>
@@ -335,8 +335,8 @@
             <div class="arch-frame">
               <div class="arch-inner"></div>
             </div>
-            <div class="cards-fan" id="cards-green" aria-label="Seat C cards"></div>
             <div class="hand-rank-badge" id="rank-green"></div>
+            <div class="cards-fan" id="cards-green" aria-label="Seat C cards"></div>
             <div class="chair-wrap seat-badge-wrap" aria-hidden="true">
               <svg class="royal-seat-badge royal-seat-badge--green" viewBox="0 0 140 140" aria-label="Seat C">
                 <defs>
@@ -437,7 +437,7 @@
               <polygon points="12,10 23,10 12,21" fill="#0d8ec9"/>
             </svg>
           </span>
-          <span id="player-balance" class="balance-text">26,870,000</span>
+          <span id="player-balance" class="balance-text">0</span>
           <span id="balance-delta" class="balance-delta" aria-hidden="true"></span>
         </div>
 
@@ -482,6 +482,16 @@
           >
             <span>100K</span>
           </button>
+          <input
+            id="custom-bet-input"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            step="1"
+            value="100"
+            aria-label="Custom bet amount"
+            style="width:74px;height:36px;border-radius:999px;background:rgba(0,0,0,0.65);border:1px solid rgba(251,191,36,0.6);color:#fcd34d;font-weight:800;font-size:13px;text-align:center;outline:none;padding:0 8px;flex-shrink:0;"
+          />
         </div>
 
         <button type="button" id="btn-repeat" class="repeat-btn" disabled>

@@ -2303,6 +2303,42 @@ export const ChatThread = () => {
                           </button>
                         </div>
                       </div>
+                    ) : item.kind === 'live_mic_invite' && item.roomInvite ? (
+                      <div className="w-60 rounded-2xl overflow-hidden bg-[#1D1631] border border-pink-500/35 shadow-lg">
+                        <div className="relative h-24 bg-gradient-to-br from-pink-600/40 to-fuchsia-900/60">
+                          {item.roomInvite.coverImage && (
+                            <img
+                              src={getMediaUrl(item.roomInvite.coverImage)}
+                              alt={item.roomInvite.title}
+                              className="w-full h-full object-cover opacity-80"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-pink-500 text-white">
+                            Co-Speaker / Mic Invitation
+                          </span>
+                        </div>
+                        <div className="p-2.5 space-y-2">
+                          <div>
+                            <p className="text-xs font-bold text-white truncate">
+                              {item.roomInvite.title || 'Live Call'}
+                            </p>
+                            <p className="text-[11px] text-white/60 truncate">
+                              Hosted by {item.roomInvite.hostName || 'Host'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const inv = item.roomInvite!;
+                              navigate(`/live/${inv.roomId}?autoJoinMic=true`);
+                            }}
+                            className="w-full py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-600 text-white text-xs font-bold active:scale-95 transition"
+                          >
+                            Join &amp; Go On Mic
+                          </button>
+                        </div>
+                      </div>
                     ) : item.kind === 'room_invite' && item.roomInvite ? (
                       <div
                         onClick={(e) => {

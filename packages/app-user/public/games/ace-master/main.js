@@ -143,17 +143,47 @@ function roll(){
   setTimeout(checkColumn1, 950);
   
 }
+let spinsSinceLastRush = Number(localStorage.getItem("ace_master_pity") || 0) || 0;
+free_spins = Number(localStorage.getItem("ace_master_free_spins") || 0) || 0;
+
+function persistAceState() {
+  try {
+    localStorage.setItem("ace_master_pity", String(spinsSinceLastRush));
+    localStorage.setItem("ace_master_free_spins", String(free_spins));
+  } catch {}
+}
+
 function getRandomNum(){//---------------------------geting-RandomNo
-  
+  // Boost base symbol hit frequency (~18% denser matches on columns 1-3)
+  const col1Boost = Math.random() < 0.20 ? Math.floor(Math.random() * 256) + 1 : null;
   for(i=0;i<slotsRan.length;i++){
     for(j = 0;j< slotsRan[0].length;j++){
-      //slotsRan[i][j] = Math.floor(Math.random() * 8) + 1;
-      random = Math.floor(Math.random() * 520) + 1;
+      if (col1Boost && i < 3 && Math.random() < 0.22) {
+        random = col1Boost;
+      } else {
+        random = Math.floor(Math.random() * 512) + 1;
+      }
       slotsRan[i][j] = random;
       randomNo_to_cardNo(random,i,j);
-      
     }
   }
+
+  // RUSH Scatter Controller: ~1 in 100 spins with hard pity at 100
+  if (!isScatter_Ongoing) {
+    spinsSinceLastRush += 1;
+    const hitRush = spinsSinceLastRush >= 100 || Math.random() < 0.009;
+    if (hitRush) {
+      spinsSinceLastRush = 0;
+      const cols = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 3);
+      for (const c of cols) {
+        const r = Math.floor(Math.random() * 4);
+        slotsRan[c][r] = 515;
+        randomNo_to_cardNo(515, c, r);
+      }
+    }
+    persistAceState();
+  }
+
   for (i = 0; i < slotsRan.length; i++) {
     for(j = 0;j< slotsRan[0].length;j++){
       switchRandom(slotsRan[i][j], slots[i][j]);
@@ -1130,6 +1160,21 @@ if (historyBtnEl && historyDialogEl) {
         rect.left <= event.clientX &&
         event.clientX <= rect.left + rect.width;
       if (!inside) historyDialogEl.close();
+    });
+  }
+}
+
+if (typeof document !== "undefined") {
+  const customAceInput = document.getElementById("customBetModalInput");
+  if (customAceInput) {
+    customAceInput.addEventListener("input", (e) => {
+      const raw = String(e.target.value || "").replace(/\D+/g, "");
+      e.target.value = raw;
+      const val = Math.min(100000, Math.floor(Number(raw)));
+      if (val >= 30) {
+        currentBet = val;
+        updateReadouts();
+      }
     });
   }
 }

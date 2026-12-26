@@ -9,7 +9,8 @@ import {
   PiCaretRightBold as ChevronRight,
 } from 'react-icons/pi';
 import { chatApi, type OfficialChatKey } from '../api/chat.api';
-import { useAuthStore, useSocketStore } from '../stores';
+import { securityApi } from '../api/economy.api';
+import { useAuthStore, useSocketStore, useUIStore } from '../stores';
 
 interface OfficialItem {
   _id: string;
@@ -41,6 +42,7 @@ const CHANNEL_META: Record<string, { title: string; emptyText: string }> = {
 
 export const OfficialNotifications = () => {
   const navigate = useNavigate();
+  const showToast = useUIStore((s) => s.showToast);
   const { key } = useParams<{ key?: string }>();
   const channelKey = (key || 'system') as OfficialChatKey;
   const meta = CHANNEL_META[channelKey] || CHANNEL_META.system;
@@ -51,6 +53,36 @@ export const OfficialNotifications = () => {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+
+  const handleSecurityDeviceAction = async (
+    notifId: string,
+    deviceId: string,
+    action: 'trusted' | 'logged_out'
+  ) => {
+    if (!deviceId) return;
+    setActionLoadingId(notifId);
+    try {
+      if (action === 'trusted') {
+        await securityApi.trustDevice(deviceId);
+        showToast('Device approved and marked as trusted.', 'success');
+      } else {
+        await securityApi.removeDevice(deviceId);
+        showToast('Device logged out immediately.', 'success');
+      }
+      setItems((prev) =>
+        prev.map((item) =>
+          item._id === notifId
+            ? { ...item, data: { ...(item.data || {}), actionTaken: action } }
+            : item
+        )
+      );
+    } catch (err: any) {
+      showToast(err?.response?.data?.error || 'Action failed', 'error');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
 
   const load = useCallback(async (p: number) => {
     setLoading(true);
@@ -259,6 +291,48 @@ export const OfficialNotifications = () => {
 
               {channelKey === 'wallet_transactions' ? (
                 renderReceiptCard(n)
+              ) : channelKey === 'security_alerts' && n.data?.event === 'untrusted_device_login' ? (
+                <div className="bg-white rounded-xl p-4 shadow-sm border border-amber-200/80">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <p className="font-bold text-sm text-[#111827]">{n.title}</p>
+                    {!n.read && !n.seen && (
+                      <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" aria-label="Unread" />
+                    )}
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-2.5 text-xs text-gray-600 space-y-1 mb-2.5 border border-gray-100">
+                    <p><span className="font-semibold text-gray-800">Device:</span> {n.data.device || 'Unknown'}</p>
+                    <p><span className="font-semibold text-gray-800">Location:</span> {n.data.ip || 'Unknown'} / {n.data.location || 'Unknown'}</p>
+                    <p><span className="font-semibold text-gray-800">Time:</span> {[n.data.date, n.data.time].filter(Boolean).join(' • ') || 'Unknown'}</p>
+                  </div>
+                  {n.data.actionTaken === 'trusted' ? (
+                    <span className="inline-block px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                      ✓ Approved as Trusted Device
+                    </span>
+                  ) : n.data.actionTaken === 'logged_out' ? (
+                    <span className="inline-block px-2.5 py-1 rounded-full bg-red-50 text-red-600 border border-red-200 text-[11px] font-bold">
+                      Device Logged Out
+                    </span>
+                  ) : n.data.deviceId ? (
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={actionLoadingId === n._id}
+                        onClick={() => handleSecurityDeviceAction(n._id, n.data!.deviceId, 'trusted')}
+                        className="flex-1 py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+                      >
+                        {actionLoadingId === n._id ? 'Processing...' : 'This is my device'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionLoadingId === n._id}
+                        onClick={() => handleSecurityDeviceAction(n._id, n.data!.deviceId, 'logged_out')}
+                        className="py-2 px-3 rounded-lg bg-red-50 hover:bg-red-100 disabled:opacity-50 text-red-600 border border-red-200 text-xs font-bold transition-colors"
+                      >
+                        Logout
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               ) : (
                 <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
                   <div className="flex items-center justify-between gap-2 mb-1.5">

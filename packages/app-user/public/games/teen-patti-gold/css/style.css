@@ -983,21 +983,37 @@ body {
 /* Hand Rank Pill */
 .hand-rank-badge {
   position: relative;
-  z-index: 4;
-  min-height: 18px;
-  margin-bottom: 2px;
-  padding: 2px 7px;
+  z-index: 5;
+  min-height: 24px;
+  margin-bottom: 6px;
+  padding: 4px 12px;
   border-radius: 999px;
-  font-size: clamp(0.56rem, 2.2cqi, 0.68rem);
+  font-size: clamp(0.75rem, 2.8cqi, 0.92rem);
   font-weight: 800;
-  letter-spacing: 0.03em;
-  color: #fff;
-  background: rgb(25 10 38 / 0.85);
-  border: 1px solid #ffd56b;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fcd34d;
+  background: rgb(0 0 0 / 0.78);
+  border: 1px solid rgb(251 191 36 / 0.65);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.5);
   opacity: 0;
   transform: translateY(4px) scale(0.92);
   transition: opacity 220ms ease-out, transform 220ms ease-out;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.throne-column.is-winner .cards-fan {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 14px rgb(251 191 36 / 0.8));
+  transition: transform 250ms ease-out, filter 250ms ease-out;
+}
+
+.throne-column.is-loser .cards-fan {
+  opacity: 0.6;
+  transition: opacity 250ms ease-out;
 }
 
 .hand-rank-badge.is-visible {
@@ -2049,6 +2065,9 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .history-item {
@@ -2229,4 +2248,20 @@ dialog::backdrop {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Single-viewport 100dvh mobile fit */
+html, body {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+.game-stage {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  padding-bottom: max(6px, env(safe-area-inset-bottom)) !important;
 }

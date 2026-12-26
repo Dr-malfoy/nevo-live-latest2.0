@@ -334,7 +334,7 @@ export interface RewardStatus {
   giftAdminShare: number;
 }
 
-export type ContributionPeriod = 'today' | '7days' | 'monthly';
+export type ContributionPeriod = 'today' | '7days' | 'monthly' | 'all';
 
 export interface ContributionRankRow {
   rank: number;
@@ -356,6 +356,12 @@ export interface ContributionRankingResponse {
   me: {
     rank: number | null;
     score: number;
+  };
+  myContribution?: {
+    rank: number | null;
+    totalCoinsEarnedByHost: number;
+    username: string | null;
+    avatar: string | null;
   };
   hasTodayContributors?: boolean;
 }

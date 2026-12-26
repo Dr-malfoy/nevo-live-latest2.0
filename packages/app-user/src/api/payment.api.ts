@@ -44,9 +44,12 @@ export const paymentApi = {
 
   getMethods: () => client.get('/payment/methods'),
   getCustomMethods: () => client.get('/payment/custom-methods'),
+  getBoundMethods: (ownerType: 'official' | 'agent', ownerId?: string) =>
+    client.get('/payment/bound-methods', { params: { ownerType, ...(ownerId ? { ownerId } : {}) } }),
   getAgents: () => client.get('/payment/agents'),
   createOrder: (data: {
     paymentMethod: string;
+    boundMethodId?: string;
     amountBdt?: number;
     amountUsd?: number;
     amount?: number;
@@ -68,6 +71,8 @@ export const paymentApi = {
 
   createWithdrawal: (data: { currency: string; amount: number; method: string; accountNumber: string; assetPassword?: string }) =>
     client.post('/payment/withdraw', data),
+  transferCoins: (data: { recipientUid: string; amount: number }) =>
+    client.post('/wallet/transfer-coins', data),
   getWithdrawals: (params?: any) => client.get('/payment/withdrawals', { params }),
 
   getAdminPaymentInfo: () => client.get('/payment/admin-info'),

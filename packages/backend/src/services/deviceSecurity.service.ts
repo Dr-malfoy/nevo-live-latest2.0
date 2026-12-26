@@ -1,7 +1,8 @@
 import type { Request } from 'express';
-import { User, type IUserDocument } from '../models';
+import { Notification, User, type IUserDocument } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { notificationService } from './notification.service';
+import { getIO } from '../socket';
 import { parseDeviceInfo, extractClientIp, formatIpLocation } from '../utils/requestInfo';
 
 export interface DeviceContext {
@@ -127,13 +128,14 @@ export const deviceSecurityService = {
       minute: '2-digit',
     });
 
+    const loginTimestamp = new Date().toISOString();
     notificationService
       .createNotification({
         userId: user._id.toString(),
         type: 'security_alerts',
         title: 'New Unrecognized Device Login',
         message: `Your account was accessed from an untrusted device via ${method} on ${dateStr} at ${timeStr}.\nDevice: ${ctx.deviceName}\nLocation: ${ctx.location || 'Unknown'}\nWithdrawals are blocked on this device until approved from your primary trusted device.`,
-        targetUrl: '/settings',
+        targetUrl: '/messages/official/security_alerts',
         data: {
           event: 'untrusted_device_login',
           method,
@@ -143,9 +145,33 @@ export const deviceSecurityService = {
           location: ctx.location,
           date: dateStr,
           time: timeStr,
+          actionTaken: null,
         },
       })
       .catch(() => {});
+
+    try {
+      const io = getIO();
+      const trustedTargets = (user.devices || []).filter(
+        (d) => d.isTrusted === true && d.deviceId && d.deviceId !== ctx.deviceId
+      );
+      const alertPayload = {
+        deviceId: ctx.deviceId,
+        deviceName: ctx.deviceName,
+        ip: ctx.ip,
+        location: ctx.location || 'Unknown',
+        method,
+        date: dateStr,
+        time: timeStr,
+        lastLoginAt: loginTimestamp,
+      };
+      for (const td of trustedTargets) {
+        io.to(`device:${user._id.toString()}:${td.deviceId}`).emit(
+          'security:new_device_login',
+          alertPayload
+        );
+      }
+    } catch {}
 
     return { isNewUntrustedDevice: true };
   },
@@ -160,7 +186,7 @@ export const deviceSecurityService = {
   ): Promise<void> {
     if (!ctx.deviceId) {
       throw new AppError(
-        'Withdrawal is blocked on untrusted devices. Please approve this device from your primary trusted device first.',
+        "Withdrawal is disabled on this device. Please confirm 'This is my device' from your primary trusted device first.",
         403,
         'UNTRUSTED_DEVICE'
       );
@@ -179,7 +205,7 @@ export const deviceSecurityService = {
     const device = user.devices.find((d) => d.deviceId === ctx.deviceId);
     if (!device || device.isTrusted !== true) {
       throw new AppError(
-        'Withdrawal is blocked on untrusted devices. Please approve this device from your primary trusted device first.',
+        "Withdrawal is disabled on this device. Please confirm 'This is my device' from your primary trusted device first.",
         403,
         'UNTRUSTED_DEVICE'
       );
@@ -246,7 +272,33 @@ export const deviceSecurityService = {
     }
 
     target.isTrusted = true;
+    if (Array.isArray(user.revokedDeviceSessions)) {
+      user.revokedDeviceSessions = user.revokedDeviceSessions.filter(
+        (s) => s.deviceId !== targetDeviceId
+      );
+    }
     await user.save();
+
+    await Notification.updateMany(
+      {
+        userId,
+        type: 'security_alerts',
+        'data.event': 'untrusted_device_login',
+        'data.deviceId': targetDeviceId,
+        'data.actionTaken': null,
+      },
+      { $set: { 'data.actionTaken': 'trusted' } }
+    ).catch(() => {});
+
+    try {
+      const io = getIO();
+      io.to(`device:${userId}:${targetDeviceId}`).emit('security:device_trusted', {
+        deviceId: targetDeviceId,
+      });
+      io.to(`user:${userId}`).emit('security:device_trusted', {
+        deviceId: targetDeviceId,
+      });
+    } catch {}
 
     return this.getDevices(userId, ctx);
   },
@@ -277,7 +329,36 @@ export const deviceSecurityService = {
     }
 
     user.devices = list.filter((d) => d.deviceId !== targetDeviceId);
+    const prevRevoked = Array.isArray(user.revokedDeviceSessions)
+      ? user.revokedDeviceSessions.filter((s) => s.deviceId !== targetDeviceId)
+      : [];
+    prevRevoked.push({ deviceId: targetDeviceId, revokedAt: new Date() });
+    user.revokedDeviceSessions = prevRevoked;
     await user.save();
+
+    await Notification.updateMany(
+      {
+        userId,
+        type: 'security_alerts',
+        'data.event': 'untrusted_device_login',
+        'data.deviceId': targetDeviceId,
+        'data.actionTaken': null,
+      },
+      { $set: { 'data.actionTaken': 'logged_out' } }
+    ).catch(() => {});
+
+    try {
+      const io = getIO();
+      const revokePayload = {
+        reason: 'Device session was logged out from a trusted device.',
+        deviceId: targetDeviceId,
+      };
+      io.to(`device:${userId}:${targetDeviceId}`).emit('force_logout', revokePayload);
+      io.to(`device:${userId}:${targetDeviceId}`).emit('account:session-revoked', revokePayload);
+      io.to(`user:${userId}`).emit('security:device_revoked', {
+        deviceId: targetDeviceId,
+      });
+    } catch {}
 
     return this.getDevices(userId, ctx);
   },

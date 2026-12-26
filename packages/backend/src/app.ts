@@ -38,6 +38,7 @@ import {
   referralRoutes,
   incomeRoutes,
   transferRoutes,
+  walletRoutes,
   pkRoutes,
   levelRoutes,
   fanclubRoutes,
@@ -182,6 +183,7 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/referral', referralRoutes);
 app.use('/api/income', incomeRoutes);
 app.use('/api/transfer', transferRoutes);
+app.use('/api/wallet', walletRoutes);
 app.use('/api/pk', pkRoutes);
 app.use('/api/levels', levelRoutes);
 app.use('/api/fanclub', fanclubRoutes);

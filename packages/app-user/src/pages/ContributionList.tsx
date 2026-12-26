@@ -12,10 +12,13 @@ const PERIOD_TABS: { key: ContributionPeriod; label: string }[] = [
   { key: 'today', label: 'Today' },
   { key: '7days', label: 'Last 7 Days' },
   { key: 'monthly', label: 'Monthly' },
+  { key: 'all', label: 'All' },
 ];
 
 const parsePeriod = (raw: string | null): ContributionPeriod => {
-  if (raw === '7days' || raw === 'monthly') return raw;
+  if (raw === '7days' || raw === 'weekly') return '7days';
+  if (raw === 'monthly') return 'monthly';
+  if (raw === 'all') return 'all';
   return 'today';
 };
 
@@ -133,6 +136,8 @@ export const ContributionList = () => {
   const top3: ContributionRankRow | undefined = rows[2];
   const restRows = rows.slice(3);
   const me = data?.me ?? { rank: null, score: 0 };
+  const myRank = data?.myContribution?.rank ?? me.rank;
+  const myCoins = data?.myContribution?.totalCoinsEarnedByHost ?? me.score ?? 0;
 
   const renderPodiumSlot = (
     rank: 1 | 2 | 3,
@@ -289,16 +294,16 @@ export const ContributionList = () => {
       <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-[#2C2D44] border-t border-white/10 px-4 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm font-medium">
           <span className="text-white/90">My Rank :</span>
-          {me.rank != null ? (
-            <span className="text-amber-300 font-bold tabular-nums">{me.rank}</span>
+          {myRank != null ? (
+            <span className="text-amber-300 font-bold tabular-nums">#{myRank}</span>
           ) : (
-            <span className="text-[#D96B6B] font-bold">-</span>
+            <span className="text-[#D96B6B] font-bold">Unranked</span>
           )}
         </div>
         <div className="flex items-center gap-1.5">
           <GoldCoinMark className="w-4 h-4" />
           <span className="text-sm font-bold text-white tabular-nums">
-            {(me.score || 0).toLocaleString()}
+            {myCoins.toLocaleString()}
           </span>
         </div>
       </div>

@@ -610,21 +610,19 @@ export const LiveStreamPage = ({
     };
   }, [location.search, id, pkBattle]);
 
-  // If friend accepted a live call invite from outside the room, auto-enable mic once joined
+  // If friend accepted a live call invite from outside the room (?autoJoinMic=true or sessionStorage),
+  // request backend auto-join so seat capacity is checked and they go on mic immediately.
   useEffect(() => {
-    if (!joined || !id || isHost) return;
+    if (!joined || !id || isHost || !socket) return;
     try {
+      const urlAutoJoin = new URLSearchParams(window.location.search).get('autoJoinMic') === 'true';
       const pendingStreamId = sessionStorage.getItem('nevo:autoJoinMicStream');
-      if (pendingStreamId && pendingStreamId === id) {
-        sessionStorage.removeItem('nevo:autoJoinMicStream');
-        setIsSpeaker(true);
-        const t = setTimeout(() => {
-          toggleMic(true).catch(() => {});
-        }, 350);
-        return () => clearTimeout(t);
+      if (urlAutoJoin || (pendingStreamId && pendingStreamId === id)) {
+        if (pendingStreamId === id) sessionStorage.removeItem('nevo:autoJoinMicStream');
+        socket.emit('stream:mic:auto-join', { streamId: id, agoraUid: agoraUidRef.current });
       }
     } catch {}
-  }, [joined, id, isHost, toggleMic]);
+  }, [joined, id, isHost, socket]);
 
   // When window transitions between minimized and full-screen, or speakers/remote video updates, refresh video tracks
   const prevMinimizedRef = useRef(isMinimized);
@@ -1311,6 +1309,7 @@ export const LiveStreamPage = ({
     socket.on('stream:camera:response', onCameraResponse);
     socket.on('stream:camera:force-toggle', onForceCameraToggle);
     socket.on('stream:mic:invited', onMicInvited);
+    socket.on('live:mic_invite', onMicInvited);
     socket.on('stream:mic:invite-sent', onMicInviteSent);
     socket.on('stream:mic:invite-declined', onMicInviteDeclined);
 
@@ -1422,6 +1421,7 @@ export const LiveStreamPage = ({
       socket.off('stream:camera:response', onCameraResponse);
       socket.off('stream:camera:force-toggle', onForceCameraToggle);
       socket.off('stream:mic:invited', onMicInvited);
+      socket.off('live:mic_invite', onMicInvited);
       socket.off('stream:mic:invite-sent', onMicInviteSent);
       socket.off('stream:mic:invite-declined', onMicInviteDeclined);
       socket.off('pk:live:invite', onPkInvite);

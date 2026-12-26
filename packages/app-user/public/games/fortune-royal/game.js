@@ -940,3 +940,20 @@
   updateBetDisplay();
   updateSpinButtonUI();
 })();
+
+if (typeof document !== "undefined") {
+  const frInput = document.getElementById("customBetInput");
+  const frVal = document.getElementById("betValue");
+  if (frInput) {
+    frInput.addEventListener("input", (e) => {
+      const raw = String(e.target.value || "").replace(/\D+/g, "");
+      e.target.value = raw;
+      const val = Math.floor(Number(raw));
+      if (val >= 1 && window.FortuneRoyalAPI?.setBet) {
+        window.FortuneRoyalAPI.setBet(val);
+      } else if (frVal && val >= 1) {
+        frVal.textContent = String(val);
+      }
+    });
+  }
+}
