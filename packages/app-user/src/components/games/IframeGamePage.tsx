@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PiCaretLeftBold as ArrowLeft } from 'react-icons/pi';
-import { useAuthStore, useUIStore } from '../../stores';
+import { useAuthStore, useSocketStore, useUIStore } from '../../stores';
 import { gamesApi } from '../../api/economy.api';
 
 interface IframeGamePageProps {
@@ -13,6 +13,7 @@ interface IframeGamePageProps {
 export const IframeGamePage = ({ gameKey, title, src }: IframeGamePageProps) => {
   const navigate = useNavigate();
   const { user, fetchProfile, updateUser } = useAuthStore();
+  const socket = useSocketStore((s) => s.socket);
   const showToast = useUIStore((s) => s.showToast);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
@@ -29,6 +30,24 @@ export const IframeGamePage = ({ gameKey, title, src }: IframeGamePageProps) => 
   useEffect(() => {
     postToGame({ type: 'WALLET_UPDATE', balance });
   }, [balance]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onGameFeed = (data: any) => {
+      if (!data || data.gameKey !== gameKey) return;
+      postToGame({
+        type: 'GAME_FEED',
+        item: {
+          ...data,
+          isMine: Boolean(user?._id && String(data.userId) === String(user._id)),
+        },
+      });
+    };
+    socket.on('game:feed', onGameFeed);
+    return () => {
+      socket.off('game:feed', onGameFeed);
+    };
+  }, [socket, gameKey, user?._id]);
 
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {

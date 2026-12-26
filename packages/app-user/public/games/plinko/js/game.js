@@ -365,26 +365,19 @@ class PlinkoGame {
   }
 
   startLiveFeedSimulation() {
-    // Generates occasional simulated drops from other players for lively arcade feel
-    const sampleUsers = ['Alex', 'Leo', 'Nova', 'VIP_88', 'Luna', 'Lucky7', 'Dragon', 'Mia'];
-    setInterval(() => {
-      if (Math.random() > 0.4) {
-        const randUser = sampleUsers[Math.floor(Math.random() * sampleUsers.length)];
-        const list = PLINKO_CONFIG.multipliers[16].regular;
-        // Weighted random multiplier
-        const randMult = list[Math.floor(Math.random() * list.length)];
-        this.playerHistory.unshift({
-          user: randUser,
-          multiplier: randMult,
-          winAmount: randMult * 1000,
-          isMine: false
-        });
-        if (this.playerHistory.length > 25) this.playerHistory.pop();
-        if (this.currentFeedTab === 'Multiple') {
-          this.renderPlayerFeed();
-        }
-      }
-    }, 2800);
+    // Listen for real-time multiplayer drops from the host app
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (!data || typeof data !== 'object' || data.type !== 'GAME_FEED') return;
+      const item = data.item;
+      if (!item || item.isMine) return;
+      this.addPlayerFeedItem({
+        user: item.nickname || 'Player',
+        multiplier: Number(item.multiplier) || 0,
+        winAmount: Number(item.winAmount) || 0,
+        isMine: false,
+      });
+    });
   }
 
   startPingSimulation() {

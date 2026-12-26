@@ -1,6 +1,7 @@
 import { User, Transaction } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { hostGameRewardService } from './hostGameReward.service';
+import { getIO } from '../socket';
 
 const GAME_CONFIG: Record<string, { name: string; minBet: number; maxBet: number; maxWin: number }> = {
   'fortune-royal': { name: 'Fortune Royal', minBet: 1, maxBet: 100000, maxWin: 5000000 },
@@ -84,14 +85,25 @@ export const gameWalletService = {
       await hostGameRewardService
         .rewardHostForCompletedRound({ playerId: userId, gameKey, roundId })
         .catch((err) => console.error('[GameWallet] host reward error:', err));
-      const user = await User.findById(userId).select('diamonds').lean();
+      const user = await User.findById(userId).select('diamonds nickname').lean();
+      try {
+        getIO().emit('game:feed', {
+          gameKey,
+          userId,
+          nickname: user?.nickname || 'Player',
+          multiplier: 0,
+          winAmount: 0,
+          betAmount: betTx.amount,
+          timestamp: Date.now(),
+        });
+      } catch {}
       return { balance: Math.floor(user?.diamonds ?? 0), winAmount: 0, duplicate: false };
     }
 
     const updatedUser = await User.findByIdAndUpdate(
       userId,
       { $inc: { diamonds: payout } },
-      { new: true, select: 'diamonds' }
+      { new: true, select: 'diamonds nickname' }
     ).lean();
 
     if (!updatedUser) {
@@ -112,6 +124,19 @@ export const gameWalletService = {
     await hostGameRewardService
       .rewardHostForCompletedRound({ playerId: userId, gameKey, roundId })
       .catch((err) => console.error('[GameWallet] host reward error:', err));
+
+    try {
+      const mult = betTx.amount > 0 ? Math.round((payout / betTx.amount) * 100) / 100 : 0;
+      getIO().emit('game:feed', {
+        gameKey,
+        userId,
+        nickname: updatedUser.nickname || 'Player',
+        multiplier: mult,
+        winAmount: payout,
+        betAmount: betTx.amount,
+        timestamp: Date.now(),
+      });
+    } catch {}
 
     return { balance: Math.floor(updatedUser.diamonds ?? 0), winAmount: payout, duplicate: false };
   },

@@ -12,7 +12,7 @@ interface ChipPickerProps {
 }
 
 const PickerInner = ({ value, onChange, disabled }: ChipPickerProps) => (
-  <div className="flex justify-center gap-2 py-2">
+  <div className="flex flex-wrap justify-center gap-1.5 sm:gap-2.5 py-1.5 sm:py-2">
     {CHIP_VALUES.map((v) => {
       const active = value === v;
       return (

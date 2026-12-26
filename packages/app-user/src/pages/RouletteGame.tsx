@@ -216,27 +216,27 @@ const RouletteScreen = () => {
       <ToastContainer theme="dark" position="top-center" />
 
       {/* Top bar */}
-      <div className="flex items-center gap-3 p-4 border-b border-dark-800 sticky top-0 z-20 bg-dark-950/90 backdrop-blur-xl">
-        <button onClick={() => { game.leave(); navigate(-1); }} aria-label="Back"><ArrowLeft className="w-6 h-6" /></button>
-        <h1 className="text-lg font-bold flex-1">Roulette</h1>
-        <button onClick={() => setShowHistory(!showHistory)} aria-label="History" className="text-dark-300 hover:text-white"><History size={20} /></button>
-        <button onClick={() => setShowSettings(true)} aria-label="Settings" className="text-dark-300 hover:text-white"><Settings size={20} /></button>
+      <div className="flex items-center gap-1.5 sm:gap-3 px-2.5 py-2.5 sm:p-4 border-b border-dark-800 sticky top-0 z-20 bg-dark-950/90 backdrop-blur-xl">
+        <button onClick={() => { game.leave(); navigate(-1); }} aria-label="Back" className="shrink-0 p-1"><ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" /></button>
+        <h1 className="text-base sm:text-lg font-bold flex-1 min-w-0 truncate">Roulette</h1>
+        <button onClick={() => setShowHistory(!showHistory)} aria-label="History" className="shrink-0 p-1 text-dark-300 hover:text-white"><History size={18} /></button>
+        <button onClick={() => setShowSettings(true)} aria-label="Settings" className="shrink-0 p-1 text-dark-300 hover:text-white"><Settings size={18} /></button>
         {/* Balance Badge with dynamic Diamond (Cyan) and Coin (Gold) color */}
-        <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all duration-300 ${
+        <div className={`shrink-0 flex items-center gap-1 px-2 py-1 sm:px-3 sm:py-1.5 rounded-full border transition-all duration-300 ${
           currency === 'diamond'
             ? 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300 shadow-sm shadow-cyan-900/30'
             : 'bg-amber-950/60 border-amber-500/40 text-amber-300 shadow-sm shadow-amber-900/30'
         }`}>
-          <span className="text-base leading-none">{currency === 'diamond' ? '💎' : '🪙'}</span>
-          <span className="text-sm font-black tracking-tight">{balance?.toLocaleString() ?? 0}</span>
-          <span className="text-[10px] font-bold uppercase opacity-80 hidden xs:inline">{currency === 'diamond' ? 'Diamond' : 'Coin'}</span>
+          <span className="text-xs sm:text-base leading-none">{currency === 'diamond' ? '💎' : '🪙'}</span>
+          <span className="text-xs sm:text-sm font-black tracking-tight">{balance?.toLocaleString() ?? 0}</span>
+          <span className="text-[10px] font-bold uppercase opacity-80 hidden sm:inline">{currency === 'diamond' ? 'Diamond' : 'Coin'}</span>
         </div>
 
         {/* Currency Switcher */}
-        <div className="flex bg-dark-900/90 p-1 rounded-full border border-dark-700/80 shadow-inner">
+        <div className="shrink-0 flex bg-dark-900/90 p-0.5 sm:p-1 rounded-full border border-dark-700/80 shadow-inner">
           <button
             onClick={() => setCurrency('diamond')}
-            className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all ${
+            className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all ${
               currency === 'diamond'
                 ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/30'
                 : 'text-dark-400 hover:text-cyan-300'
@@ -248,7 +248,7 @@ const RouletteScreen = () => {
           </button>
           <button
             onClick={() => setCurrency('coin')}
-            className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all ${
+            className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-xs font-bold flex items-center gap-1 transition-all ${
               currency === 'coin'
                 ? 'bg-gradient-to-r from-amber-500 to-yellow-600 text-white shadow-md shadow-amber-500/30'
                 : 'text-dark-400 hover:text-amber-300'
@@ -262,8 +262,8 @@ const RouletteScreen = () => {
       </div>
 
       {/* Round status + countdown */}
-      <div className="px-4 pt-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="px-3 sm:px-4 pt-2 sm:pt-3 flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-dark-300 flex items-center gap-1">
             <Users size={12} /> Round #{roundNumber || '—'} · {state?.liveBetCount ?? 0} bets
           </span>
@@ -277,7 +277,7 @@ const RouletteScreen = () => {
       </div>
 
       {/* Wheel + ball + effects */}
-      <div className="roulette-stage relative w-full max-w-[420px] mx-auto aspect-square mt-2">
+      <div className="roulette-stage relative w-full max-w-[min(82vw,360px)] sm:max-w-[420px] mx-auto aspect-square mt-1 sm:mt-2">
         <div className={`roulette-wheel-wrap absolute inset-0 ${wheelSpinning ? 'spinning' : ''}`}>
           <Wheel rotation={rotation} spinning={wheelSpinning} winningIndex={effectiveWinningIndex} />
         </div>
@@ -292,7 +292,7 @@ const RouletteScreen = () => {
       </div>
 
       {/* Main column: board + chips + bets */}
-      <div className="px-3 space-y-3">
+      <div className="px-2.5 sm:px-3 space-y-2.5 sm:space-y-3 max-w-full">
         <div className="lg:grid lg:grid-cols-[1fr_320px] lg:gap-4">
           <div className="space-y-3">
             <RecentNumbers />
