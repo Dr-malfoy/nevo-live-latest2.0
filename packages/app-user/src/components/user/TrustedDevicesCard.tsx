@@ -101,6 +101,12 @@ export function TrustedDevicesCard() {
         </span>
       </div>
 
+      {!loading && !isCurrentDeviceTrusted && (
+        <div className="mb-3 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-[11px] font-medium text-amber-800">
+          Log in from your original trusted device to approve this device and unlock withdrawals.
+        </div>
+      )}
+
       {loading ? (
         <div className="bg-gray-50 rounded-xl p-3.5 text-xs text-ink-3">Loading devices...</div>
       ) : devices.length === 0 ? (
@@ -167,13 +173,13 @@ export function TrustedDevicesCard() {
                       className="flex-1 py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Check className="w-3.5 h-3.5" />
-                      {busy ? 'Processing...' : 'This is my device'}
+                      {busy ? 'Processing...' : 'Accept'}
                     </button>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => handleLogoutDevice(dev.deviceId)}
-                      className="py-2 px-3 rounded-lg bg-red-50 hover:bg-red-100 disabled:opacity-50 text-red-600 border border-red-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      className="py-2 px-3 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       Logout

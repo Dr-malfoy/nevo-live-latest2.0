@@ -276,17 +276,13 @@ export interface TrustedDevicesResponse {
 export const securityApi = {
   getAssetPasswordState: () => client.get<ApiResponse<AssetPasswordState>>('/security/asset-password'),
 
-  getDevices: () => client.get<ApiResponse<TrustedDevicesResponse>>('/security/devices'),
+  getDevices: () => client.get<ApiResponse<TrustedDevicesResponse>>('/auth/devices'),
 
-  trustDevice: (deviceId: string) =>
-    client.post<ApiResponse<TrustedDevicesResponse>>(
-      `/security/devices/${encodeURIComponent(deviceId)}/trust`
-    ),
+  trustDevice: (targetDeviceId: string) =>
+    client.post<ApiResponse<TrustedDevicesResponse>>('/auth/devices/trust', { targetDeviceId }),
 
-  removeDevice: (deviceId: string) =>
-    client.delete<ApiResponse<TrustedDevicesResponse>>(
-      `/security/devices/${encodeURIComponent(deviceId)}`
-    ),
+  removeDevice: (targetDeviceId: string) =>
+    client.post<ApiResponse<TrustedDevicesResponse>>('/auth/devices/logout', { targetDeviceId }),
 
   setAssetPassword: (password: string) =>
     client.post<ApiResponse>('/security/asset-password', { password }),

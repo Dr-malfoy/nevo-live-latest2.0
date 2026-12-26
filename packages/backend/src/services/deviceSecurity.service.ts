@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { Request } from 'express';
 import { Notification, User, type IUserDocument } from '../models';
 import { AppError } from '../middleware/errorHandler';
@@ -22,7 +23,16 @@ export function extractDeviceContext(
     (req?.body?.deviceId as string | undefined) ||
     (req?.headers?.['x-device-id'] as string | undefined) ||
     '';
-  const deviceId = String(rawId || '').trim();
+  const ip = extractClientIp(req);
+  const ua = String(req?.headers?.['user-agent'] || '');
+  let deviceId = String(rawId || '').trim();
+  if (!deviceId && req) {
+    deviceId = `ua_${crypto
+      .createHash('sha256')
+      .update(`${ua}|${ip}`)
+      .digest('hex')
+      .slice(0, 24)}`;
+  }
 
   const rawName =
     explicitDeviceName ||
@@ -31,7 +41,6 @@ export function extractDeviceContext(
     '';
   const deviceName = String(rawName || '').trim() || parseDeviceInfo(req?.headers?.['user-agent']);
 
-  const ip = extractClientIp(req);
   const location = formatIpLocation(ip);
 
   return { deviceId, deviceName, ip, location };
@@ -138,13 +147,17 @@ export const deviceSecurityService = {
         targetUrl: '/messages/official/security_alerts',
         data: {
           event: 'untrusted_device_login',
+          type: 'new_device_login',
           method,
           deviceId: ctx.deviceId,
+          newDeviceId: ctx.deviceId,
           device: ctx.deviceName,
+          deviceName: ctx.deviceName,
           ip: ctx.ip,
           location: ctx.location,
           date: dateStr,
           time: timeStr,
+          timestamp: loginTimestamp,
           actionTaken: null,
         },
       })
@@ -152,25 +165,22 @@ export const deviceSecurityService = {
 
     try {
       const io = getIO();
-      const trustedTargets = (user.devices || []).filter(
-        (d) => d.isTrusted === true && d.deviceId && d.deviceId !== ctx.deviceId
-      );
+      const userIdStr = user._id.toString();
       const alertPayload = {
+        type: 'new_device_login',
         deviceId: ctx.deviceId,
+        newDeviceId: ctx.deviceId,
         deviceName: ctx.deviceName,
         ip: ctx.ip,
         location: ctx.location || 'Unknown',
         method,
         date: dateStr,
         time: timeStr,
+        timestamp: loginTimestamp,
         lastLoginAt: loginTimestamp,
       };
-      for (const td of trustedTargets) {
-        io.to(`device:${user._id.toString()}:${td.deviceId}`).emit(
-          'security:new_device_login',
-          alertPayload
-        );
-      }
+      io.to(`user:${userIdStr}`).emit('security:new_device_login', alertPayload);
+      io.to(userIdStr).emit('security:new_device_login', alertPayload);
     } catch {}
 
     return { isNewUntrustedDevice: true };
@@ -352,11 +362,16 @@ export const deviceSecurityService = {
       const revokePayload = {
         reason: 'Device session was logged out from a trusted device.',
         deviceId: targetDeviceId,
+        targetDeviceId,
       };
       io.to(`device:${userId}:${targetDeviceId}`).emit('force_logout', revokePayload);
       io.to(`device:${userId}:${targetDeviceId}`).emit('account:session-revoked', revokePayload);
+      io.to(`device:${userId}:${targetDeviceId}`).emit('security:force_logout', revokePayload);
+      io.to(`user:${userId}`).emit('security:force_logout', revokePayload);
+      io.to(userId).emit('security:force_logout', revokePayload);
       io.to(`user:${userId}`).emit('security:device_revoked', {
         deviceId: targetDeviceId,
+        targetDeviceId,
       });
     } catch {}
 

@@ -68,6 +68,12 @@ export const useSocketStore = create<SocketState>((set, get) => ({
     socket.on('account:deleted', handleForceLogout);
     socket.on('account:session-revoked', handleForceLogout);
     socket.on('force_logout', handleForceLogout);
+    socket.on('security:force_logout', (payload?: { targetDeviceId?: string; deviceId?: string }) => {
+      const targetId = payload?.targetDeviceId || payload?.deviceId;
+      if (!targetId || targetId === getDeviceId()) {
+        handleForceLogout();
+      }
+    });
     socket.on('balance:update', (payload: { diamonds?: number; coins?: number }) => {
       if (!payload || typeof payload !== 'object') return;
       const patch: { diamonds?: number; coins?: number } = {};

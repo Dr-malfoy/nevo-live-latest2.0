@@ -109,6 +109,7 @@ export const initSocket = (httpServer: HTTPServer): Server => {
     // Join per-user room for notifications
     if (socket.data.user?.userId) {
       socket.join(`user:${socket.data.user.userId}`);
+      socket.join(String(socket.data.user.userId));
       if (socket.data.deviceId) {
         socket.join(`device:${socket.data.user.userId}:${socket.data.deviceId}`);
       }

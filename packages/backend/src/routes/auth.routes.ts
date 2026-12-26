@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { authController } from '../controllers/auth.controller';
+import { securityController } from '../controllers/security.controller';
+import { authenticate } from '../middleware/auth';
 import { validate } from '../middleware/validate';
 import { loginRateLimiter } from '../middleware/rateLimiter';
 import {
@@ -57,5 +59,10 @@ router.post('/signup', handleFaceUpload, validate(registerSchema), authControlle
 router.post('/register', handleFaceUpload, validate(registerSchema), authController.register);
 router.post('/reset-password', validate(resetPasswordSchema), authController.resetPassword);
 router.post('/dev', authController.devLogin);
+
+// Trusted Device management endpoints
+router.get('/devices', authenticate, securityController.getDevices);
+router.post('/devices/trust', authenticate, securityController.trustDevice);
+router.post('/devices/logout', authenticate, securityController.removeDevice);
 
 export default router;

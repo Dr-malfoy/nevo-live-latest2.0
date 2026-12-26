@@ -90,13 +90,20 @@ export const securityController = {
     }
   },
 
-  /** POST /api/security/devices/:deviceId/trust */
+  /** POST /api/security/devices/:deviceId/trust or POST /api/auth/devices/trust */
   async trustDevice(req: Request, res: Response, next: NextFunction) {
     try {
+      const targetDeviceId = String(
+        req.params.deviceId || req.body?.targetDeviceId || req.body?.deviceId || ''
+      ).trim();
+      if (!targetDeviceId) {
+        sendError(res, 'targetDeviceId is required', 400);
+        return;
+      }
       const ctx = extractDeviceContext(req);
       const result = await deviceSecurityService.trustDevice(
         req.user!.userId,
-        req.params.deviceId,
+        targetDeviceId,
         ctx
       );
       sendSuccess(res, result, 'Device approved as trusted');
@@ -105,13 +112,20 @@ export const securityController = {
     }
   },
 
-  /** DELETE /api/security/devices/:deviceId */
+  /** DELETE /api/security/devices/:deviceId or POST /api/auth/devices/logout */
   async removeDevice(req: Request, res: Response, next: NextFunction) {
     try {
+      const targetDeviceId = String(
+        req.params.deviceId || req.body?.targetDeviceId || req.body?.deviceId || ''
+      ).trim();
+      if (!targetDeviceId) {
+        sendError(res, 'targetDeviceId is required', 400);
+        return;
+      }
       const ctx = extractDeviceContext(req);
       const result = await deviceSecurityService.removeDevice(
         req.user!.userId,
-        req.params.deviceId,
+        targetDeviceId,
         ctx
       );
       sendSuccess(res, result, 'Device removed');

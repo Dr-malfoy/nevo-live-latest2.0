@@ -287,13 +287,17 @@ const AuthListener = ({ children }: { children: React.ReactNode }) => {
     const onNewDeviceLogin = (payload: any) => {
       if (!payload?.deviceId) return;
       if (payload.deviceId === getDeviceId()) return;
+      showToast(
+        `New login detected from ${payload.deviceName || 'Unrecognized Device'}`,
+        'warning'
+      );
       setNewDeviceAlert(payload);
     };
     socket.on('security:new_device_login', onNewDeviceLogin);
     return () => {
       socket.off('security:new_device_login', onNewDeviceLogin);
     };
-  }, [socket]);
+  }, [socket, showToast]);
 
   // Real-time verification sync — admin approve/reject updates profile state instantly
   useEffect(() => {
