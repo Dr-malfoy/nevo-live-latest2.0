@@ -22,9 +22,11 @@ const isMediaUrl = (val?: string) => {
 };
 
 export interface GiftRecipientInfo {
+  userId?: string;
   nickname?: string;
   avatar?: string;
   isHost?: boolean;
+  seatIndex?: number;
 }
 
 export interface GiftSendMeta {
@@ -40,6 +42,8 @@ interface GiftBottomSheetProps {
   onClose: () => void;
   receiverId: string;
   recipient?: GiftRecipientInfo;
+  recipients?: GiftRecipientInfo[];
+  onSelectRecipient?: (recipient: GiftRecipientInfo) => void;
   roomType?: 'live' | 'party' | 'pk' | 'other';
   roomId?: string;
   pkBattleId?: string;
@@ -62,6 +66,8 @@ export const GiftBottomSheet = ({
   onClose,
   receiverId,
   recipient,
+  recipients,
+  onSelectRecipient,
   roomType = 'live',
   roomId,
   pkBattleId,
@@ -81,13 +87,11 @@ export const GiftBottomSheet = ({
   const [activeTab, setActiveTab] = useState<string>(initialTab || 'gift');
   const [selected, setSelected] = useState<CatalogGiftItem | null>(null);
   const [quantity, setQuantity] = useState(1);
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
 
   // Combo burst state
   const [comboCount, setComboCount] = useState(0);
   const comboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastSendTsRef = useRef(0);
 
   useEffect(() => {
     if (!isOpen) {
@@ -209,7 +213,7 @@ export const GiftBottomSheet = ({
   const wealthLevel = user?.wealthLevel || 1;
   const wealthExp = user?.wealthExp || 0;
   const nextLevelXp = Math.max(1000, Math.round(1000 * Math.pow(wealthLevel, 2.2)));
-  const xpPercent = Math.min(100, Math.max(4, Math.round((wealthExp % nextLevelXp) / nextLevelXp * 100)));
+  const xpPercent = Math.min(100, Math.max(4, Math.round(((wealthExp % nextLevelXp) / nextLevelXp) * 100)));
 
   const triggerSend = (isComboTap: boolean) => {
     if (!selected || !canSend) return;
@@ -247,7 +251,12 @@ export const GiftBottomSheet = ({
     });
   };
 
+  const stopScrollPropagation = (e: React.TouchEvent | React.WheelEvent) => {
+    e.stopPropagation();
+  };
+
   const recipientInitial = (recipient?.nickname || 'H').charAt(0).toUpperCase();
+  const hasMultipleRecipients = Boolean(recipients && recipients.length > 1);
 
   return (
     <AnimatePresence>
@@ -262,30 +271,63 @@ export const GiftBottomSheet = ({
             onClick={onClose}
           />
 
-          {/* Half-page dark bottom sheet */}
+          {/* Responsive half-page dark bottom sheet */}
           <motion.div
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 200 }}
-            dragElastic={0.15}
-            onDragEnd={(_e, info) => {
-              if (info.offset.y > 90 || info.velocity.y > 450) {
-                onClose();
-              }
-            }}
-            className="relative w-full max-w-md h-[56dvh] max-h-[60vh] min-h-[340px] bg-[#12131A]/96 backdrop-blur-xl rounded-t-[24px] border-t border-white/10 shadow-[0_-12px_40px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden text-white safe-bottom"
+            onTouchStart={stopScrollPropagation}
+            onTouchMove={stopScrollPropagation}
+            onWheel={stopScrollPropagation}
+            className="relative w-full max-w-full sm:max-w-md max-h-[55dvh] sm:max-h-[50dvh] flex flex-col overflow-hidden rounded-t-2xl bg-gray-950/95 backdrop-blur-md border-t border-white/15 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_rgba(0,0,0,0.7)] text-white"
           >
-            {/* Drag handle + Top Banner */}
-            <div className="shrink-0 pt-1.5 pb-1 px-3 bg-gradient-to-r from-[#231942]/80 via-[#1b1b2f]/80 to-[#231942]/80 border-b border-white/10">
-              <div className="w-9 h-1 rounded-full bg-white/25 mx-auto mb-1.5" />
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] text-amber-200/90 truncate flex-1">{bannerMessage}</p>
-                <div className="flex items-center gap-2 shrink-0">
-                  {recipient && (
-                    <div className="flex items-center gap-1.5 bg-white/5 rounded-full pr-2 pl-0.5 py-0.5">
+            {/* ZONE 1: Fixed Top Header & Category Tabs (shrink-0) */}
+            <div className="shrink-0">
+              {/* Recipient Selector / Badge + Diamond Balance + Close */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10">
+                <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {hasMultipleRecipients ? (
+                    recipients!.map((r, idx) => {
+                      const isSelectedRec =
+                        (r.userId && r.userId === receiverId) ||
+                        (!r.userId && idx === 0 && !receiverId);
+                      const initialChar = (r.nickname || 'U').charAt(0).toUpperCase();
+                      return (
+                        <button
+                          key={r.userId || `${r.nickname}-${idx}`}
+                          type="button"
+                          onClick={() => onSelectRecipient?.(r)}
+                          className={`shrink-0 flex items-center gap-1.5 rounded-full pr-2 pl-0.5 py-0.5 border transition-colors ${
+                            isSelectedRec
+                              ? 'bg-[#6C63FF]/25 border-[#6C63FF] text-white'
+                              : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'
+                          }`}
+                        >
+                          <div className="relative w-5 h-5 rounded-full overflow-hidden bg-white/10 flex items-center justify-center text-[10px] font-bold">
+                            {r.avatar ? (
+                              <img
+                                src={getMediaUrl(r.avatar)}
+                                alt={r.nickname || 'User'}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              initialChar
+                            )}
+                            {r.isHost && (
+                              <HomeIcon className="w-2 h-2 text-[#6C63FF] absolute bottom-0 right-0" />
+                            )}
+                          </div>
+                          <span className="text-[10px] font-medium max-w-[64px] truncate">
+                            {r.nickname || (r.seatIndex ? `Seat ${r.seatIndex}` : 'Host')}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : recipient ? (
+                    <div className="flex items-center gap-1.5 bg-white/5 rounded-full pr-2.5 pl-0.5 py-0.5 border border-white/10">
+                      <span className="text-[10px] text-white/55 pl-1.5">To</span>
                       <div className="relative w-5 h-5 rounded-full overflow-hidden bg-white/10 flex items-center justify-center text-[10px] font-bold">
                         {recipient.avatar ? (
                           <img
@@ -301,75 +343,101 @@ export const GiftBottomSheet = ({
                           <HomeIcon className="w-2 h-2 text-[#6C63FF] absolute bottom-0 right-0" />
                         )}
                       </div>
-                      <span className="text-[10px] text-white/80 max-w-[72px] truncate">
+                      <span className="text-[11px] font-semibold text-white/90 max-w-[110px] truncate">
                         {recipient.nickname || 'Host'}
                       </span>
                     </div>
+                  ) : (
+                    <span className="text-xs font-bold text-white">Send Gift</span>
                   )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate('/recharge');
+                    }}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/10 hover:bg-white/15"
+                    title="Diamond balance"
+                  >
+                    <DiamondIcon className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span className="text-[11px] font-bold text-cyan-300 tabular-nums">
+                      {diamonds.toLocaleString()}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={onClose}
                     aria-label="Close"
-                    className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70"
+                    className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/75"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
-            </div>
 
-            {/* Category Tabs */}
-            <div className="shrink-0 flex items-center gap-1 px-3 py-1.5 border-b border-white/10 overflow-x-auto no-scrollbar">
-              {tabs.map((tab) => {
-                const isActive = activeTab === tab.slug;
-                return (
-                  <button
-                    key={tab.slug}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(tab.slug);
-                      setComboCount(0);
-                    }}
-                    className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-                      isActive
-                        ? tab.isLucky
-                          ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-sm'
-                          : 'bg-white/15 text-white font-bold'
-                        : 'text-white/55 hover:text-white/85'
-                    }`}
-                  >
-                    {tab.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Level / XP bar */}
-            <div className="shrink-0 px-3 py-1.5 flex items-center gap-2 border-b border-white/5 bg-white/[0.02]">
-              <span className="px-1.5 py-0.5 rounded bg-gradient-to-r from-rose-500 to-pink-500 text-[10px] font-black text-white shrink-0">
-                Lv.{wealthLevel}
-              </span>
-              <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-pink-500 to-violet-500 transition-all duration-300"
-                  style={{ width: `${xpPercent}%` }}
-                />
+              {/* Category Tabs */}
+              <div className="flex items-center gap-1 px-2.5 py-1.5 border-b border-white/10 overflow-x-auto no-scrollbar">
+                {tabs.map((tab) => {
+                  const isActive = activeTab === tab.slug;
+                  return (
+                    <button
+                      key={tab.slug}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(tab.slug);
+                        setComboCount(0);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all shrink-0 ${
+                        isActive
+                          ? tab.isLucky
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold shadow-sm'
+                            : 'bg-white/15 text-white font-bold'
+                          : 'text-white/55 hover:text-white/85'
+                      }`}
+                    >
+                      {tab.name}
+                    </button>
+                  );
+                })}
               </div>
-              <span className="text-[10px] text-white/50 tabular-nums shrink-0">{xpPercent}%</span>
+
+              {/* Compact Banner + Wealth Level XP strip */}
+              <div className="px-3 py-1 flex items-center justify-between gap-2 border-b border-white/5 bg-white/[0.02]">
+                <p className="text-[10px] text-amber-200/90 truncate flex-1">{bannerMessage}</p>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="px-1.5 py-0.2 rounded bg-gradient-to-r from-rose-500 to-pink-500 text-[9px] font-black text-white">
+                    Lv.{wealthLevel}
+                  </span>
+                  <div className="w-14 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-pink-500 to-violet-500 transition-all duration-300"
+                      style={{ width: `${xpPercent}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
-            {/* Scrollable 4-column gift grid */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2">
+            {/* ZONE 2: Vertically Scrollable Gift Grid (flex-1 min-h-0 overflow-y-auto) */}
+            <div
+              onTouchStart={stopScrollPropagation}
+              onTouchMove={stopScrollPropagation}
+              onWheel={stopScrollPropagation}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-2.5 py-2"
+            >
               {loadingGifts && gifts.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-white/50">
+                <div className="h-32 flex items-center justify-center text-xs text-white/50">
                   Loading gifts...
                 </div>
               ) : visibleGifts.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-white/45">
+                <div className="h-32 flex items-center justify-center text-xs text-white/45">
                   No gifts in this category yet
                 </div>
               ) : (
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
                   {visibleGifts.map((gift) => {
                     const isSelected = selected?._id === gift._id;
                     const disabled = gift.isActive === false || (gift.isLucky && !luckyEnabled);
@@ -383,7 +451,7 @@ export const GiftBottomSheet = ({
                           setError('');
                           setComboCount(0);
                         }}
-                        className={`relative flex flex-col items-center gap-1 p-2 rounded-xl transition-all disabled:opacity-40 ${
+                        className={`relative p-1.5 rounded-xl flex flex-col items-center justify-between transition-all disabled:opacity-40 ${
                           isSelected
                             ? 'bg-white/[0.14] border border-[#6C63FF] ring-1 ring-[#6C63FF]/60 shadow-[0_0_12px_rgba(108,99,255,0.28)]'
                             : 'bg-white/[0.04] hover:bg-white/[0.08] border border-transparent'
@@ -404,24 +472,24 @@ export const GiftBottomSheet = ({
                           </span>
                         )}
 
-                        <span className="w-10 h-10 flex items-center justify-center text-2xl">
+                        <span className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center text-2xl">
                           {isMediaUrl(gift.icon) ? (
                             <img
                               src={getMediaUrl(gift.icon)}
                               alt={gift.name}
                               loading="lazy"
-                              className="w-9 h-9 object-contain"
+                              className="w-10 h-10 sm:w-12 sm:h-12 object-contain"
                               referrerPolicy="no-referrer"
                             />
                           ) : (
                             gift.icon || '🎁'
                           )}
                         </span>
-                        <span className="text-[11px] font-medium text-white/90 truncate w-full text-center">
+                        <span className="text-[11px] font-medium text-white/90 truncate w-full text-center mt-0.5">
                           {gift.name}
                         </span>
                         <span className="text-[10px] text-cyan-400 font-semibold inline-flex items-center gap-0.5 tabular-nums">
-                          <DiamondIcon className="w-3 h-3 text-cyan-400" />
+                          <DiamondIcon className="w-2.5 h-2.5 text-cyan-400" />
                           {gift.priceDiamonds.toLocaleString()}
                         </span>
                       </button>
@@ -433,7 +501,7 @@ export const GiftBottomSheet = ({
 
             {/* Inline status / warning strip */}
             {(!receiverId || isLuckyKillSwitched || (selected && !canAfford) || error) && (
-              <div className="shrink-0 px-3 py-1 bg-black/50 flex items-center justify-center gap-2">
+              <div className="shrink-0 px-3 py-1 bg-black/50 flex items-center justify-center gap-2 border-t border-white/5">
                 {!receiverId ? (
                   <p className="text-[11px] text-yellow-400">Host unavailable — cannot send gifts</p>
                 ) : isLuckyKillSwitched ? (
@@ -458,25 +526,23 @@ export const GiftBottomSheet = ({
               </div>
             )}
 
-            {/* Docked bottom bar: Balance + Quantity pills + Send action */}
-            <div className="shrink-0 px-3 py-2 border-t border-white/10 bg-[#0D0E14]/95 flex items-center justify-between gap-2">
+            {/* ZONE 3: Pinned Bottom Action Bar (shrink-0) */}
+            <div className="shrink-0 px-2.5 sm:px-3 py-2 border-t border-white/10 bg-gray-950/95 flex items-center justify-between gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => {
                   onClose();
                   navigate('/recharge');
                 }}
-                className="flex items-center gap-1 min-w-0 hover:opacity-80"
+                className="flex items-center gap-1 min-w-0 px-2 py-1 rounded-full bg-white/[0.06] hover:bg-white/10 transition-colors"
                 title="Recharge diamonds"
               >
-                <DiamondIcon className="w-4 h-4 text-cyan-400 shrink-0" />
-                <span className="text-xs font-bold text-white tabular-nums truncate">
-                  {diamonds.toLocaleString()}
-                </span>
+                <DiamondIcon className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="text-[11px] font-semibold text-amber-300 truncate">Recharge</span>
                 <CaretRight className="w-3 h-3 text-white/50 shrink-0" />
               </button>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <div className="flex items-center bg-white/[0.08] rounded-full p-0.5 border border-white/10">
                   {quantityPresets.map((q) => (
                     <button
@@ -513,7 +579,7 @@ export const GiftBottomSheet = ({
                       type="button"
                       disabled={!canSend}
                       onClick={() => triggerSend(Boolean(selected && selected.comboEnabled !== false))}
-                      className="w-12 h-12 rounded-full bg-gradient-to-br from-amber-400 via-pink-500 to-purple-600 p-[2px] shadow-[0_0_16px_rgba(236,72,153,0.55)] disabled:opacity-40 active:scale-90 transition-transform"
+                      className="w-11 h-11 rounded-full bg-gradient-to-br from-amber-400 via-pink-500 to-purple-600 p-[2px] shadow-[0_0_16px_rgba(236,72,153,0.55)] disabled:opacity-40 active:scale-90 transition-transform"
                     >
                       <span className="w-full h-full rounded-full bg-gradient-to-b from-pink-500 to-purple-700 flex flex-col items-center justify-center text-[10px] font-black leading-tight text-white">
                         Combo
@@ -525,7 +591,7 @@ export const GiftBottomSheet = ({
                     type="button"
                     disabled={!canSend}
                     onClick={() => triggerSend(false)}
-                    className="px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-sm font-bold text-black disabled:opacity-40 active:scale-95 transition-transform"
+                    className="px-4 sm:px-5 py-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-xs sm:text-sm font-bold text-black disabled:opacity-40 active:scale-95 transition-transform"
                   >
                     Send
                   </button>

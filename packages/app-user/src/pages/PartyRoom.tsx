@@ -2113,18 +2113,65 @@ export const PartyRoom = ({
         recipient={
           pkGiftRecipient
             ? {
+                userId: pkGiftRecipient.userId,
                 nickname: pkGiftRecipient.nickname,
                 avatar: pkGiftRecipient.avatar,
                 isHost: Boolean(pkGiftRecipient.isHost),
               }
             : room?.ownerId
             ? {
+                userId: room.ownerId._id,
                 nickname: room.ownerId.nickname,
                 avatar: room.ownerId.avatar,
                 isHost: true,
               }
             : undefined
         }
+        recipients={(() => {
+          const list: Array<{
+            userId?: string;
+            nickname?: string;
+            avatar?: string;
+            isHost?: boolean;
+            seatIndex?: number;
+          }> = [];
+          const seen = new Set<string>();
+          if (room?.ownerId?._id) {
+            seen.add(String(room.ownerId._id));
+            list.push({
+              userId: String(room.ownerId._id),
+              nickname: room.ownerId.nickname,
+              avatar: room.ownerId.avatar,
+              isHost: true,
+            });
+          }
+          for (const s of room?.seats || []) {
+            if (!s.userId) continue;
+            const uObj = typeof s.userId === 'object' ? (s.userId as any) : null;
+            const uid = String(uObj?._id || uObj?.id || s.userId || '');
+            if (!uid || seen.has(uid)) continue;
+            seen.add(uid);
+            list.push({
+              userId: uid,
+              nickname: uObj?.nickname || `Seat ${s.index}`,
+              avatar: uObj?.avatar,
+              isHost: false,
+              seatIndex: s.index,
+            });
+          }
+          return list.length > 0 ? list : undefined;
+        })()}
+        onSelectRecipient={(r) => {
+          if (!r.userId) return;
+          setPkGiftRecipient({
+            userId: r.userId,
+            nickname: r.nickname || 'User',
+            avatar: r.avatar,
+            seatIndex: r.seatIndex,
+            isHost: r.isHost,
+            side: 'mine',
+          });
+        }}
         roomType="party"
         roomId={id}
         pkBattleId={pkBattle && !pkBattle.isFinished ? pkBattle.battleId : undefined}
