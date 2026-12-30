@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { PkBattle, User, LiveStream, Room, Chat } from '../models';
 import { AppError } from '../middleware/errorHandler';
-import { getIO } from '../socket';
+import { getIO, isUserSocketOnline } from '../socket';
 import { generateAgoraToken } from '../config/agora';
 import { chatService } from './chat.service';
 
@@ -22,22 +22,33 @@ const getBattleMaxParticipants = (battle: any): number =>
 
 const buildLobbyPayload = (battle: any, participantsWithTokens?: any[]) => {
   const maxP = getBattleMaxParticipants(battle);
+  const pkChannelName =
+    maxP >= 3 ? (battle.pkChannelName || `team_pk_${battle._id.toString()}`) : undefined;
+  const pkViewerToken = pkChannelName ? generateAgoraToken(pkChannelName, 0, 'subscriber') : undefined;
   const parts =
     participantsWithTokens ||
-    (battle.participants || []).map((p: any) => ({
-      userId: p.userId?.toString(),
-      streamId: p.streamId || '',
-      roomId: p.roomId || p.streamId || '',
-      roomType: p.roomType || 'live',
-      side: p.side || 'A',
-      slotIndex: p.slotIndex ?? 0,
-      nickname: p.nickname || 'Host',
-      avatar: p.avatar || '',
-      level: p.level || 1,
-      agoraChannel: p.agoraChannel || '',
-      score: p.score || 0,
-      type: p.type || 'video',
-    }));
+    (battle.participants || []).map((p: any, idx: number) => {
+      const slotIdx = p.slotIndex ?? idx;
+      const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
+      return {
+        userId: p.userId?.toString(),
+        streamId: p.streamId || '',
+        roomId: p.roomId || p.streamId || '',
+        roomType: p.roomType || 'live',
+        side: p.side || 'A',
+        slotIndex: slotIdx,
+        nickname: p.nickname || 'Host',
+        avatar: p.avatar || '',
+        level: p.level || 1,
+        agoraChannel: p.agoraChannel || '',
+        rtcUid,
+        rtcToken: pkChannelName ? generateAgoraToken(pkChannelName, rtcUid, 'publisher') : undefined,
+        isMuted: Boolean(p.isMuted),
+        score: p.score || 0,
+        type: p.type || 'video',
+        isCameraOn: (p.type || 'video') !== 'voice',
+      };
+    });
   const sortedParts = [...parts].sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0));
   const pending = (battle.pendingInvitees || [])
     .filter((pi: any) => pi.status === 'pending')
@@ -55,6 +66,8 @@ const buildLobbyPayload = (battle: any, participantsWithTokens?: any[]) => {
     battleId: battle._id.toString(),
     pkMode: battle.pkMode || (maxP === 4 ? 'team_4' : maxP === 3 ? 'team_3' : 'single'),
     maxParticipants: maxP,
+    pkChannelName,
+    pkViewerToken,
     status: battle.status,
     filledSlots: sortedParts.length,
     totalSlots: maxP,
@@ -258,6 +271,7 @@ export const pkService = {
           cover: (pRoom as any).cover || host.avatar || '',
           viewerCount: pRoom.viewerCount || 0,
           isLive: true,
+          isOnline: isUserSocketOnline(hId),
         };
 
         if (followingIds.includes(hId)) {
@@ -298,6 +312,7 @@ export const pkService = {
           cover: stream.cover || host.avatar || '',
           viewerCount: stream.viewerCount || 0,
           isLive: true,
+          isOnline: isUserSocketOnline(hId),
         };
 
         if (followingIds.includes(hId)) {
@@ -358,6 +373,8 @@ export const pkService = {
     targetHostId,
     targetStreamId,
     durationMinutes = 3,
+    durationSeconds: providedDurationSeconds,
+    isUnlimitedTime = false,
     pkMode = 'single',
     maxParticipants,
     roomType = 'live',
@@ -369,6 +386,8 @@ export const pkService = {
     targetHostId: string;
     targetStreamId?: string;
     durationMinutes?: number;
+    durationSeconds?: number | null;
+    isUnlimitedTime?: boolean;
     pkMode?: 'single' | 'team_3' | 'team_4';
     maxParticipants?: number;
     roomType?: 'live' | 'party';
@@ -454,8 +473,11 @@ export const pkService = {
       streamBId = activeB?._id ? activeB._id.toString() : '';
     }
 
-    const durationSeconds = Math.max(60, Math.min(600, durationMinutes * 60));
-    const endsAt = new Date(Date.now() + durationSeconds * 1000);
+    const unlimited = Boolean(isUnlimitedTime || providedDurationSeconds === null);
+    const durationSeconds = unlimited
+      ? 0
+      : Math.max(60, Math.min(600, providedDurationSeconds ? Number(providedDurationSeconds) : durationMinutes * 60));
+    const endsAt = unlimited ? null : new Date(Date.now() + durationSeconds * 1000);
 
     const inviter = await User.findById(inviterId).select('nickname avatar level uid').lean();
     const targetDoc = await User.findById(targetHostId).select('nickname avatar level uid').lean();
@@ -552,8 +574,10 @@ export const pkService = {
         scoreA: 0,
         scoreB: 0,
         durationSeconds,
+        isUnlimitedTime: unlimited,
         status: 'pending',
         endsAt,
+        expiresAt: endsAt,
       });
     } else if (resolvedMax > 2) {
       // Multi-slot Team PK: add targetHost to pendingInvitees if not already participating or pending
@@ -598,8 +622,9 @@ export const pkService = {
       pkMode: resolvedMode,
       maxParticipants: resolvedMax,
       roomType,
-      durationSeconds,
-      durationMinutes,
+      isUnlimitedTime: unlimited,
+      durationSeconds: unlimited ? null : durationSeconds,
+      durationMinutes: unlimited ? 0 : durationMinutes,
     };
 
     // Emit to target host's personal socket room, stream room, and party room
@@ -649,6 +674,8 @@ export const pkService = {
     inviterId,
     inviterStreamId,
     durationMinutes = 3,
+    durationSeconds: providedDurationSeconds,
+    isUnlimitedTime = false,
     pkMode = 'team_3',
     maxParticipants,
     roomType = 'live',
@@ -658,6 +685,8 @@ export const pkService = {
     inviterId: string;
     inviterStreamId: string;
     durationMinutes?: number;
+    durationSeconds?: number | null;
+    isUnlimitedTime?: boolean;
     pkMode?: 'single' | 'team_3' | 'team_4';
     maxParticipants?: number;
     roomType?: 'live' | 'party';
@@ -757,8 +786,11 @@ export const pkService = {
       };
     }
 
-    const durationSeconds = Math.max(60, Math.min(600, durationMinutes * 60));
-    const endsAt = new Date(Date.now() + durationSeconds * 1000);
+    const unlimited = Boolean(isUnlimitedTime || providedDurationSeconds === null);
+    const durationSeconds = unlimited
+      ? 0
+      : Math.max(60, Math.min(600, providedDurationSeconds ? Number(providedDurationSeconds) : durationMinutes * 60));
+    const endsAt = unlimited ? null : new Date(Date.now() + durationSeconds * 1000);
 
     const pendingEntries = await Promise.all(
       selectedCandidates.slice(0, neededOpponents).map(async (cand) => {
@@ -818,8 +850,10 @@ export const pkService = {
       scoreA: 0,
       scoreB: 0,
       durationSeconds,
+      isUnlimitedTime: unlimited,
       status: 'pending',
       endsAt,
+      expiresAt: endsAt,
     });
 
     const io = getIO();
@@ -833,8 +867,9 @@ export const pkService = {
       pkMode: resolvedMode,
       maxParticipants: resolvedMax,
       roomType,
-      durationSeconds,
-      durationMinutes,
+      isUnlimitedTime: unlimited,
+      durationSeconds: unlimited ? null : durationSeconds,
+      durationMinutes: unlimited ? 0 : durationMinutes,
     };
 
     for (const pi of pendingEntries) {
@@ -959,8 +994,9 @@ export const pkService = {
       return;
     }
 
-    const durationSeconds = battle.durationSeconds || 180;
-    const durationMinutes = Math.round(durationSeconds / 60);
+    const unlimited = Boolean(battle.isUnlimitedTime);
+    const durationSeconds = unlimited ? 0 : (battle.durationSeconds || 180);
+    const durationMinutes = unlimited ? 0 : Math.round(durationSeconds / 60);
     const streamAId = battle.partyRoomId?.toString() || battle.streamIdA?.toString() || participants[0]?.streamId || '';
     const io = getIO();
 
@@ -974,7 +1010,8 @@ export const pkService = {
       pkMode: battle.pkMode || (maxP === 4 ? 'team_4' : 'team_3'),
       maxParticipants: maxP,
       roomType: battle.roomType || 'live',
-      durationSeconds,
+      isUnlimitedTime: unlimited,
+      durationSeconds: unlimited ? null : durationSeconds,
       durationMinutes,
     };
 
@@ -1172,6 +1209,8 @@ export const pkService = {
           avatar: responderDoc?.avatar || '',
           level: responderDoc?.level || 1,
           agoraChannel: rChannel,
+          rtcUid: 100001 + slotIndex,
+          isMuted: false,
           score: 0,
           type: rMediaType,
         });
@@ -1204,11 +1243,13 @@ export const pkService = {
     }
 
     // Accept battle -> make active!
-    const durationSeconds = battle.durationSeconds || 180;
+    const unlimited = Boolean(battle.isUnlimitedTime);
+    const durationSeconds = unlimited ? 0 : (battle.durationSeconds || 180);
     if (wasPending) {
       battle.status = 'active';
       battle.startedAt = new Date();
-      battle.endsAt = new Date(Date.now() + durationSeconds * 1000);
+      battle.endsAt = unlimited ? null : new Date(Date.now() + durationSeconds * 1000);
+      battle.expiresAt = battle.endsAt;
     }
     await battle.save();
 
@@ -1241,23 +1282,40 @@ export const pkService = {
     const channelB = streamBDoc?.agoraChannel || (streamB ? `stream_${streamB}` : `stream_${battle.teamB[0] || 'hostB'}_${Date.now()}`);
     const tokenB = channelB ? generateAgoraToken(channelB, 0, 'subscriber') : '';
 
+    const sharedPkChannel = isTeamMulti
+      ? (battle.pkChannelName || `team_pk_${battle._id.toString()}`)
+      : undefined;
+    if (sharedPkChannel && !battle.pkChannelName) {
+      battle.pkChannelName = sharedPkChannel;
+      await battle.save();
+    }
+    const pkViewerToken = sharedPkChannel
+      ? generateAgoraToken(sharedPkChannel, 0, 'subscriber')
+      : undefined;
+
     const participantsWithTokens = (battle.participants && battle.participants.length > 0
-      ? battle.participants.map((p: any) => {
+      ? battle.participants.map((p: any, idx: number) => {
           const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : channelA);
+          const slotIdx = p.slotIndex ?? idx;
+          const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
           return {
             userId: p.userId?.toString(),
             streamId: p.streamId || '',
             roomId: p.roomId || p.streamId || '',
             roomType: p.roomType || 'live',
             side: p.side || 'A',
-            slotIndex: p.slotIndex ?? 0,
+            slotIndex: slotIdx,
             nickname: p.nickname || 'Host',
             avatar: p.avatar || '',
             level: p.level || 1,
             agoraChannel: ch,
             agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+            rtcUid,
+            rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
+            isMuted: Boolean(p.isMuted),
             score: p.score || 0,
             type: p.type || 'video',
+            isCameraOn: (p.type || 'video') !== 'voice',
           };
         })
       : [
@@ -1339,6 +1397,8 @@ export const pkService = {
       battleId: battle._id,
       pkMode: battle.pkMode || 'single',
       maxParticipants: maxP,
+      pkChannelName: sharedPkChannel,
+      pkViewerToken,
       filledSlots: participantsWithTokens.length,
       totalSlots: maxP,
       pendingInvitees: pendingSnapshot,
@@ -1350,8 +1410,10 @@ export const pkService = {
       agoraTokenA: tokenA,
       agoraChannelB: channelB,
       agoraTokenB: tokenB,
-      durationSeconds,
-      endsAt: battle.endsAt,
+      isUnlimitedTime: unlimited,
+      durationSeconds: unlimited ? null : durationSeconds,
+      endsAt: unlimited ? null : battle.endsAt,
+      expiresAt: unlimited ? null : battle.expiresAt ?? battle.endsAt,
       scoreA: battle.scoreA,
       scoreB: battle.scoreB,
       participants: participantsWithTokens,
@@ -1416,8 +1478,8 @@ export const pkService = {
       io.to(`user:${userB}`).emit('pk:live:start', startPayload);
     }
 
-    // Guaranteed backend auto-end when time expires (schedule once when transitioning from pending -> active)
-    if (wasPending) {
+    // Guaranteed backend auto-end when time expires (schedule once for timed battles only; never auto-end No Time battles)
+    if (wasPending && !unlimited && durationSeconds > 0) {
       setTimeout(async () => {
         try {
           await pkService.endLivePk(battle._id.toString());
@@ -1485,6 +1547,8 @@ export const pkService = {
     pkMode = 'single',
     maxParticipants,
     durationMinutes = 3,
+    durationSeconds: providedDurationSeconds,
+    isUnlimitedTime = false,
     battleId: existingBattleId,
   }: {
     inviterId: string;
@@ -1494,6 +1558,8 @@ export const pkService = {
     pkMode?: 'single' | 'team_3' | 'team_4';
     maxParticipants?: number;
     durationMinutes?: number;
+    durationSeconds?: number | null;
+    isUnlimitedTime?: boolean;
     battleId?: string;
   }) {
     if (!targetUserId || targetUserId === inviterId) {
@@ -1550,8 +1616,12 @@ export const pkService = {
       battle = null;
     }
 
+    const unlimited = Boolean(isUnlimitedTime || providedDurationSeconds === null);
     if (!battle) {
-      const durationSeconds = Math.max(60, Math.min(600, durationMinutes * 60));
+      const durationSeconds = unlimited
+        ? 0
+        : Math.max(60, Math.min(600, providedDurationSeconds ? Number(providedDurationSeconds) : durationMinutes * 60));
+      const endsAt = unlimited ? null : new Date(Date.now() + durationSeconds * 1000);
       battle = await PkBattle.create({
         type: resolvedMax > 2 ? 'team' : 'friend',
         pkMode: resolvedMode,
@@ -1580,8 +1650,10 @@ export const pkService = {
         scoreA: 0,
         scoreB: 0,
         durationSeconds,
+        isUnlimitedTime: unlimited,
         status: 'pending',
-        endsAt: new Date(Date.now() + durationSeconds * 1000),
+        endsAt,
+        expiresAt: endsAt,
       });
     } else if ((battle.participants?.length || 1) >= (battle.maxParticipants || 2)) {
       throw new AppError('This PK battle is already full or has ended', 400);
@@ -1605,6 +1677,8 @@ export const pkService = {
           roomType,
           pkMode: resolvedMode,
           maxParticipants: resolvedMax,
+          isUnlimitedTime: Boolean(battle.isUnlimitedTime || unlimited),
+          durationSeconds: Boolean(battle.isUnlimitedTime || unlimited) ? null : (battle.durationSeconds || 180),
           hostName: inviter.nickname || 'Host',
           title: roomTitle,
           thumbnail: coverImage,
@@ -1625,8 +1699,9 @@ export const pkService = {
         pkMode: resolvedMode,
         maxParticipants: resolvedMax,
         roomType,
-        durationSeconds: battle.durationSeconds || 180,
-        durationMinutes,
+        isUnlimitedTime: Boolean(battle.isUnlimitedTime || unlimited),
+        durationSeconds: Boolean(battle.isUnlimitedTime || unlimited) ? null : (battle.durationSeconds || 180),
+        durationMinutes: Boolean(battle.isUnlimitedTime || unlimited) ? 0 : durationMinutes,
       };
       io.to(targetUserId.toString()).emit('pk:live:invite', invitePayload);
       io.to(`user:${targetUserId}`).emit('pk:live:invite', invitePayload);
@@ -1725,11 +1800,13 @@ export const pkService = {
       }
     }
 
-    const durationSeconds = battle.durationSeconds || 180;
+    const unlimited = Boolean(battle.isUnlimitedTime);
+    const durationSeconds = unlimited ? 0 : (battle.durationSeconds || 180);
     if (battle.status === 'pending') {
       battle.status = 'active';
       battle.startedAt = new Date();
-      battle.endsAt = new Date(Date.now() + durationSeconds * 1000);
+      battle.endsAt = unlimited ? null : new Date(Date.now() + durationSeconds * 1000);
+      battle.expiresAt = battle.endsAt;
     }
     const pendingList = Array.isArray(battle.pendingInvitees) ? [...battle.pendingInvitees] : [];
     for (const pi of pendingList as any[]) {
@@ -1740,24 +1817,40 @@ export const pkService = {
       }
     }
     battle.pendingInvitees = pendingList as any;
+    const sharedPkChannel = maxP >= 3
+      ? (battle.pkChannelName || `team_pk_${battle._id.toString()}`)
+      : undefined;
+    if (sharedPkChannel && !battle.pkChannelName) {
+      battle.pkChannelName = sharedPkChannel;
+    }
+    const pkViewerToken = sharedPkChannel
+      ? generateAgoraToken(sharedPkChannel, 0, 'subscriber')
+      : undefined;
+
     await battle.save();
 
-    const participantsWithTokens = (battle.participants || []).map((p: any) => {
+    const participantsWithTokens = (battle.participants || []).map((p: any, idx: number) => {
       const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
+      const slotIdx = p.slotIndex ?? idx;
+      const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
       return {
         userId: p.userId?.toString(),
         streamId: p.streamId || '',
         roomId: p.roomId || p.streamId || '',
         roomType: p.roomType || 'live',
         side: p.side || 'A',
-        slotIndex: p.slotIndex ?? 0,
+        slotIndex: slotIdx,
         nickname: p.nickname || 'Host',
         avatar: p.avatar || '',
         level: p.level || 1,
         agoraChannel: ch,
         agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+        rtcUid,
+        rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
+        isMuted: Boolean(p.isMuted),
         score: p.score || 0,
         type: p.type || 'video',
+        isCameraOn: (p.type || 'video') !== 'voice',
       };
     });
 
@@ -1768,6 +1861,8 @@ export const pkService = {
       battleId: battle._id,
       pkMode: battle.pkMode || 'single',
       maxParticipants: maxP,
+      pkChannelName: sharedPkChannel,
+      pkViewerToken,
       roomType: battle.roomType || 'live',
       partyRoomId: battle.partyRoomId?.toString(),
       streamIdA: battle.streamIdA?.toString() || p0?.streamId || '',
@@ -1776,8 +1871,10 @@ export const pkService = {
       agoraTokenA: p0?.agoraToken || '',
       agoraChannelB: p1?.agoraChannel || '',
       agoraTokenB: p1?.agoraToken || '',
-      durationSeconds,
-      endsAt: battle.endsAt,
+      isUnlimitedTime: unlimited,
+      durationSeconds: unlimited ? null : durationSeconds,
+      endsAt: unlimited ? null : battle.endsAt,
+      expiresAt: unlimited ? null : battle.expiresAt ?? battle.endsAt,
       scoreA: battle.scoreA,
       scoreB: battle.scoreB,
       participants: participantsWithTokens,
@@ -1837,22 +1934,34 @@ export const pkService = {
     const battle = await PkBattle.findById(battleId).lean();
     if (!battle) throw new AppError('PK battle not found', 404);
     const maxP = getBattleMaxParticipants(battle);
-    const participantsWithTokens = (battle.participants || []).map((p: any) => {
+    const sharedPkChannel = maxP >= 3
+      ? ((battle as any).pkChannelName || `team_pk_${battle._id.toString()}`)
+      : undefined;
+    const pkViewerToken = sharedPkChannel
+      ? generateAgoraToken(sharedPkChannel, 0, 'subscriber')
+      : undefined;
+    const participantsWithTokens = (battle.participants || []).map((p: any, idx: number) => {
       const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
+      const slotIdx = p.slotIndex ?? idx;
+      const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
       return {
         userId: p.userId?.toString(),
         streamId: p.streamId || '',
         roomId: p.roomId || p.streamId || '',
         roomType: p.roomType || 'live',
         side: p.side || 'A',
-        slotIndex: p.slotIndex ?? 0,
+        slotIndex: slotIdx,
         nickname: p.nickname || 'Host',
         avatar: p.avatar || '',
         level: p.level || 1,
         agoraChannel: ch,
         agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+        rtcUid,
+        rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
+        isMuted: Boolean(p.isMuted),
         score: p.score || 0,
         type: p.type || 'video',
+        isCameraOn: (p.type || 'video') !== 'voice',
       };
     });
     const pendingInvitees = (battle.pendingInvitees || [])
@@ -1870,6 +1979,8 @@ export const pkService = {
       battleId: battle._id.toString(),
       pkMode: battle.pkMode || 'single',
       maxParticipants: maxP,
+      pkChannelName: sharedPkChannel,
+      pkViewerToken,
       filledSlots: participantsWithTokens.length,
       totalSlots: maxP,
       participants: participantsWithTokens,
@@ -1877,9 +1988,11 @@ export const pkService = {
       streamIdA: battle.streamIdA?.toString() || '',
       streamIdB: battle.streamIdB?.toString() || '',
       status: battle.status,
-      durationSeconds: battle.durationSeconds || 180,
+      isUnlimitedTime: Boolean(battle.isUnlimitedTime),
+      durationSeconds: battle.isUnlimitedTime ? null : (battle.durationSeconds || 180),
       startedAt: battle.startedAt,
-      endsAt: battle.endsAt,
+      endsAt: battle.isUnlimitedTime ? null : battle.endsAt,
+      expiresAt: battle.isUnlimitedTime ? null : (battle.expiresAt ?? battle.endsAt),
       scoreA: Math.max(0, battle.scoreA || 0),
       scoreB: Math.max(0, battle.scoreB || 0),
       winnerSide: battle.winnerSide || null,

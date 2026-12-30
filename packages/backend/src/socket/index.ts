@@ -106,12 +106,21 @@ export const initSocket = (httpServer: HTTPServer): Server => {
     // Join global feed room for app-wide "All" tab announcements
     socket.join('global:feed');
 
-    // Join per-user room for notifications
+    // Join per-user room for notifications & broadcast live online status
     if (socket.data.user?.userId) {
-      socket.join(`user:${socket.data.user.userId}`);
-      socket.join(String(socket.data.user.userId));
+      const uidStr = String(socket.data.user.userId);
+      const wasAlreadyOnline = isUserSocketOnline(uidStr);
+      socket.join(`user:${uidStr}`);
+      socket.join(uidStr);
       if (socket.data.deviceId) {
-        socket.join(`device:${socket.data.user.userId}:${socket.data.deviceId}`);
+        socket.join(`device:${uidStr}:${socket.data.deviceId}`);
+      }
+      if (!wasAlreadyOnline) {
+        User.updateOne(
+          { _id: uidStr },
+          { $set: { online: true, isOnline: true, lastActiveAt: new Date() } }
+        ).catch(() => {});
+        io.emit('user:status_changed', { userId: uidStr, isOnline: true, online: true });
       }
     }
 
@@ -164,6 +173,19 @@ export const initSocket = (httpServer: HTTPServer): Server => {
         }
       }
     });
+
+    socket.on('disconnect', () => {
+      const uidStr = socket.data.user?.userId ? String(socket.data.user.userId) : '';
+      if (!uidStr) return;
+      // Only mark offline & broadcast when the user's last active socket has disconnected
+      if (!isUserSocketOnline(uidStr)) {
+        User.updateOne(
+          { _id: uidStr },
+          { $set: { online: false, isOnline: false, lastActiveAt: new Date() } }
+        ).catch(() => {});
+        io.emit('user:status_changed', { userId: uidStr, isOnline: false, online: false });
+      }
+    });
   });
 
   registerTeenPattiHandlers(io);
@@ -180,4 +202,14 @@ export const initSocket = (httpServer: HTTPServer): Server => {
 export const getIO = (): Server => {
   if (!io) throw new Error('Socket.io not initialized');
   return io;
+};
+
+/** Live Socket.IO presence check — true only if the user has >= 1 active connected socket */
+export const isUserSocketOnline = (userId: string): boolean => {
+  if (!io || !userId) return false;
+  const uidStr = String(userId).trim();
+  if (!uidStr) return false;
+  const directRoom = io.sockets.adapter.rooms.get(uidStr);
+  const prefixedRoom = io.sockets.adapter.rooms.get(`user:${uidStr}`);
+  return Boolean((directRoom && directRoom.size > 0) || (prefixedRoom && prefixedRoom.size > 0));
 };

@@ -9,7 +9,7 @@ import { notificationService } from './notification.service';
 
 import { calculateWealthLevel, calculateLiveLevel } from '../utils/userLevels';
 import { getBangladeshDayBounds, getBangladeshMonthBounds } from '../utils/date';
-import { getIO } from '../socket';
+import { getIO, isUserSocketOnline } from '../socket';
 import { countryCodeToFlagEmoji, resolveCountryName } from '../utils/countryDetection';
 
 const HEARTBEAT_STALE_MS = 180_000;
@@ -520,21 +520,25 @@ export const userService = {
 
     const friends = await User.find({ _id: { $in: pageIds } }).select(CARD_FIELDS);
     const { liveMap, partyMap } = await getActiveRoomStatusMap(friends.map((f) => f._id.toString()));
+    const mapped = friends.map((f) => {
+      const uidStr = f._id.toString();
+      const activeStream = liveMap.get(uidStr) || null;
+      const activeParty = partyMap.get(uidStr) || null;
+      const base = decorate(f.toObject());
+      const isActuallyOnline = isUserSocketOnline(uidStr);
+      return {
+        ...base,
+        online: isActuallyOnline,
+        isOnline: isActuallyOnline,
+        isLive: Boolean(activeStream),
+        liveStreamId: activeStream ? activeStream._id.toString() : null,
+        isInParty: Boolean(activeParty),
+        partyRoomId: activeParty ? activeParty._id.toString() : null,
+      };
+    });
+    mapped.sort((a, b) => Number(b.isOnline) - Number(a.isOnline));
     return {
-      data: friends.map((f) => {
-        const uidStr = f._id.toString();
-        const activeStream = liveMap.get(uidStr) || null;
-        const activeParty = partyMap.get(uidStr) || null;
-        const base = decorate(f.toObject());
-        return {
-          ...base,
-          online: Boolean(base.online || activeStream || activeParty),
-          isLive: Boolean(activeStream),
-          liveStreamId: activeStream ? activeStream._id.toString() : null,
-          isInParty: Boolean(activeParty),
-          partyRoomId: activeParty ? activeParty._id.toString() : null,
-        };
-      }),
+      data: mapped,
       total,
     };
   },

@@ -455,7 +455,31 @@
     renderBetHistory();
 
     betCards[winnerType].classList.add('is-winner');
-    renderHistory();
+    // Sync persistent 25-round history from server on load + live socket updates
+  fetch('/api/games/lucky-99/state')
+    .then((r) => r.json())
+    .then((res) => {
+      const list = res?.data?.history;
+      if (Array.isArray(list) && list.length > 0) {
+        state.history = list.map((h) => h.winningSlot).slice(0, 25);
+        try { localStorage.setItem('lucky99_result_history', JSON.stringify(state.history)); } catch {}
+        renderHistory();
+      }
+    })
+    .catch(() => {});
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'LUCKY99_ROUND_RESULT' && msg.item?.winningSlot) {
+      state.history.unshift(msg.item.winningSlot);
+      if (state.history.length > 25) state.history.length = 25;
+      try { localStorage.setItem('lucky99_result_history', JSON.stringify(state.history)); } catch {}
+      renderHistory();
+    }
+  });
+
+  renderHistory();
 
     if (payout > 0) {
       winBannerLabel.textContent = winnerType === '99' ? 'LUCKY 99!' : 'YOU WIN!';
@@ -661,6 +685,30 @@
 
   // Initialize
   buildWheel();
+  // Sync persistent 25-round history from server on load + live socket updates
+  fetch('/api/games/lucky-99/state')
+    .then((r) => r.json())
+    .then((res) => {
+      const list = res?.data?.history;
+      if (Array.isArray(list) && list.length > 0) {
+        state.history = list.map((h) => h.winningSlot).slice(0, 25);
+        try { localStorage.setItem('lucky99_result_history', JSON.stringify(state.history)); } catch {}
+        renderHistory();
+      }
+    })
+    .catch(() => {});
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'LUCKY99_ROUND_RESULT' && msg.item?.winningSlot) {
+      state.history.unshift(msg.item.winningSlot);
+      if (state.history.length > 25) state.history.length = 25;
+      try { localStorage.setItem('lucky99_result_history', JSON.stringify(state.history)); } catch {}
+      renderHistory();
+    }
+  });
+
   renderHistory();
   renderBetHistory();
   updateUI();

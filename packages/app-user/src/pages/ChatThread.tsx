@@ -2246,6 +2246,7 @@ export const ChatThread = () => {
                               : item.pkInvite?.pkMode === 'team_3'
                               ? '3-Player Team PK'
                               : '1v1 Single PK'}
+                            {item.pkInvite?.isUnlimitedTime ? ' • No Time (Unlimited)' : ''}
                           </span>
                         </div>
                         <div className="p-3 space-y-2">

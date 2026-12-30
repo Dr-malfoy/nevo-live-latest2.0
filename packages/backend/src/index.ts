@@ -7,6 +7,7 @@ import { initSocket, getIO } from './socket';
 import { teenPattiService } from './services/teenpatti.service';
 import { rouletteService } from './services/roulette.service';
 import { aviatorService } from './services/aviator.service';
+import { lucky99Service } from './services/lucky99.service';
 import { startStreamReaper } from './services/stream.service';
 import { matchService } from './services/match.service';
 import { startRankingEngine } from './services/ranking.service';
@@ -50,6 +51,9 @@ const start = async (): Promise<void> => {
   // Start the Aviator crash-game engine
   aviatorService.start().catch((e) => console.error('Aviator engine start failed:', e));
 
+  // Start the Lucky 99 continuous engine
+  lucky99Service.start().catch((e) => console.error('Lucky 99 engine start failed:', e));
+
   // Periodic check for Host 1H+ "On Fire" live milestones
   setInterval(() => {
     roomFeedService.scanActiveHostsForMilestones().catch(() => {});
@@ -66,6 +70,7 @@ const shutdown = (signal: string) => {
   console.log(`\n${signal} received — shutting down game engines...`);
   rouletteService.stop();
   aviatorService.stop();
+  lucky99Service.stop();
   process.exit(0);
 };
 

@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { gamesHubService } from '../services/gamesHub.service';
 import { gameWalletService } from '../services/gameWallet.service';
+import { lucky99Service } from '../services/lucky99.service';
+import { rouletteService } from '../services/roulette.service';
+import { PlinkoRoundHistory } from '../models';
 import { sendSuccess } from '../utils/response';
 
 export const gamesHubController = {
@@ -121,5 +124,33 @@ export const gamesHubController = {
       await gamesHubService.recordLiveActivity(req.user!.userId, metric || 'live_watch_minutes', Number(increment) || 1);
       sendSuccess(res, { recorded: true });
     } catch (error) { next(error); }
+  },
+  async getLucky99State(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await lucky99Service.getState();
+      sendSuccess(res, data);
+    } catch (error) {
+      next(error);
+    }
+  },
+  async getPlinkoHistory(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const history = await PlinkoRoundHistory.find()
+        .sort({ createdAt: -1 })
+        .limit(25)
+        .select('userId username avatar betAmount multiplier winAmount createdAt')
+        .lean();
+      sendSuccess(res, history);
+    } catch (error) {
+      next(error);
+    }
+  },
+  async getRouletteState(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const history = await rouletteService.getHistoryNumbers();
+      sendSuccess(res, { ...rouletteService.getState(), history });
+    } catch (error) {
+      next(error);
+    }
   },
 };

@@ -10,6 +10,9 @@ router.get('/', gamesHubController.getGames);
 router.get('/home', gamesHubController.getHome);
 // GET /api/games/winners -> winners
 router.get('/winners', gamesHubController.getWinners);
+router.get('/lucky-99/state', gamesHubController.getLucky99State);
+router.get('/plinko/history', gamesHubController.getPlinkoHistory);
+router.get('/roulette/state', gamesHubController.getRouletteState);
 
 // GET /api/games/:gameKey/winners -> top real winners for a game
 router.get('/:gameKey/winners', gamesHubController.getGameWinners);

@@ -644,13 +644,13 @@ html, body {
 }
 
 .balance-pill {
-  flex: 1 1 102px;
-  min-width: 0;
+  flex: 0 0 auto;
+  width: auto;
   height: 36px;
   background: rgba(15, 10, 8, 0.88);
   border: 1.5px solid #8a642e;
   border-radius: 8px;
-  padding: 0 7px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -665,12 +665,10 @@ html, body {
 }
 
 .balance-value {
-  font-size: 13px;
+  font-size: clamp(11px, 3.2vw, 13px);
   font-weight: 700;
   color: #ffffff;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
 
@@ -764,6 +762,62 @@ html, body {
   z-index: 1;
   pointer-events: none;
 }
+
+.bet-pill-btn {
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1.5px solid rgba(251, 191, 36, 0.65);
+  color: #fcd34d;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.bet-pill-btn:active { transform: scale(0.95); }
+.bet-pill-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.bet-modal-body { display: flex; flex-direction: column; gap: 12px; }
+.bet-modal-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(251, 191, 36, 0.6);
+  background: rgba(15, 10, 8, 0.9);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+  box-sizing: border-box;
+}
+.bet-preset-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bet-preset-btn {
+  padding: 8px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bet-preset-max { background: rgba(245, 158, 11, 0.25); color: #fff; }
+.bet-modal-actions { display: flex; gap: 8px; }
+.bet-modal-cancel, .bet-modal-confirm {
+  flex: 1;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  border: none;
+}
+.bet-modal-cancel { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.bet-modal-confirm { background: linear-gradient(135deg, #f59e0b, #d97706); color: #111; }
 
 .bet-control {
   flex: 1 1 112px;

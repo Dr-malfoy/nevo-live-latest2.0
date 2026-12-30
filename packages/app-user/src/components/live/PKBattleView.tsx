@@ -222,7 +222,8 @@ export interface PKBattleViewProps {
   socket?: any;
   localMediaStream?: MediaStream | null;
   initialDurationSeconds?: number;
-  endsAt?: string | Date;
+  isUnlimitedTime?: boolean;
+  endsAt?: string | Date | null;
   isBattleFinished?: boolean;
   leftHost: PKHostData;
   rightHost: PKHostData;
@@ -295,6 +296,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   socket,
   localMediaStream,
   initialDurationSeconds = 180,
+  isUnlimitedTime,
   endsAt,
   isBattleFinished = false,
   leftHost,
@@ -358,13 +360,27 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   roomUid,
 }) => {
   const navigate = useNavigate();
+  const [snapshotUnlimited, setSnapshotUnlimited] = useState(false);
+  const unlimitedTimeMode = Boolean(
+    isUnlimitedTime ||
+      pkBattle?.isUnlimitedTime ||
+      (liveLobbyState as any)?.isUnlimitedTime ||
+      snapshotUnlimited
+  );
   // Resilient target end time calculated from endsAt timestamp or initial duration
   const targetEndTimeRef = useRef<number>(
     endsAt ? new Date(endsAt).getTime() : Date.now() + (initialDurationSeconds || 180) * 1000
   );
+  const startTimeRef = useRef<number>(
+    pkBattle?.startedAt ? new Date(pkBattle.startedAt).getTime() : Date.now()
+  );
 
   const [timeLeft, setTimeLeft] = useState<number>(() => {
+    if (unlimitedTimeMode) return 0;
     return Math.max(0, Math.ceil((targetEndTimeRef.current - Date.now()) / 1000));
+  });
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(() => {
+    return Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000));
   });
   const [isFinished, setIsFinished] = useState(Boolean(isBattleFinished));
   const [autoCloseCountdown, setAutoCloseCountdown] = useState<number | null>(null);
@@ -558,7 +574,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const [leftVideoReady, setLeftVideoReady] = useState(false);
   const [rightVideoReady, setRightVideoReady] = useState(false);
   const [extraVideoReady, setExtraVideoReady] = useState<Record<number, boolean>>({});
+  const [remoteTracksMap, setRemoteTracksMap] = useState<Record<string, any>>({});
+  const [remoteMicMutedMap, setRemoteMicMutedMap] = useState<Record<string, boolean>>({});
   const [liveLobbyState, setLiveLobbyState] = useState<{
+    pkChannelName?: string;
+    pkViewerToken?: string;
     participants?: any[];
     pendingInvitees?: any[];
     filledSlots?: number;
@@ -572,6 +592,20 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       ? 'team_3'
       : 'single';
   const maxParticipants = pkMode === 'team_4' ? 4 : pkMode === 'team_3' ? 3 : 2;
+  const pkChannelName: string =
+    liveLobbyState?.pkChannelName ||
+    pkBattle?.pkChannelName ||
+    (maxParticipants >= 3 && battleId ? `team_pk_${battleId}` : '');
+  const pkViewerToken: string =
+    liveLobbyState?.pkViewerToken || pkBattle?.pkViewerToken || '';
+  const useUnifiedTeamRtc = Boolean(maxParticipants >= 3 && pkChannelName && AGORA_APP_ID);
+  const useUnifiedTeamRtcRef = useRef(useUnifiedTeamRtc);
+  useUnifiedTeamRtcRef.current = useUnifiedTeamRtc;
+  const teamLocalAudioRef = useRef<any>(null);
+  const teamLocalVideoRef = useRef<any>(null);
+  const micOnRef = useRef(micOn);
+  micOnRef.current = micOn;
+
   const rawParticipants: any[] = useMemo(() => {
     const src =
       Array.isArray(liveLobbyState?.participants) && liveLobbyState!.participants.length > 0
@@ -581,6 +615,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         : [];
     return [...src].sort((a, b) => Number(a?.slotIndex ?? 0) - Number(b?.slotIndex ?? 0));
   }, [liveLobbyState, pkBattle?.participants]);
+  const rawParticipantsRef = useRef(rawParticipants);
+  rawParticipantsRef.current = rawParticipants;
 
   const slot0Participant = rawParticipants.find((p) => Number(p?.slotIndex) === 0) || rawParticipants[0] || null;
   const slot1Participant = rawParticipants.find((p) => Number(p?.slotIndex) === 1) || rawParticipants[1] || null;
@@ -661,11 +697,17 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         if (!snapshot) return;
         if (typeof snapshot.scoreA === 'number') setLiveScoreA((prev) => Math.max(prev, snapshot.scoreA));
         if (typeof snapshot.scoreB === 'number') setLiveScoreB((prev) => Math.max(prev, snapshot.scoreB));
-        if (snapshot.endsAt) targetEndTimeRef.current = new Date(snapshot.endsAt).getTime();
+        if (snapshot.isUnlimitedTime) {
+          setSnapshotUnlimited(true);
+        } else if (snapshot.endsAt) {
+          targetEndTimeRef.current = new Date(snapshot.endsAt).getTime();
+        }
         if (snapshot.status === 'ended') setIsFinished(true);
         if (snapshot.winnerSide) setServerWinnerSide(snapshot.winnerSide);
         if (Array.isArray(snapshot.participants) && snapshot.participants.length > 0) {
           setLiveLobbyState({
+            pkChannelName: snapshot.pkChannelName,
+            pkViewerToken: snapshot.pkViewerToken,
             participants: snapshot.participants,
             pendingInvitees: snapshot.pendingInvitees,
             filledSlots: snapshot.filledSlots,
@@ -681,34 +723,95 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const onLobbyUpdated = (data: any) => {
       if (data?.battleId && String(data.battleId) !== String(battleId)) return;
       setLiveLobbyState({
+        pkChannelName: data?.pkChannelName,
+        pkViewerToken: data?.pkViewerToken,
         participants: Array.isArray(data?.participants) ? data.participants : undefined,
         pendingInvitees: Array.isArray(data?.pendingInvitees) ? data.pendingInvitees : undefined,
         filledSlots: typeof data?.filledSlots === 'number' ? data.filledSlots : undefined,
         totalSlots: typeof data?.totalSlots === 'number' ? data.totalSlots : undefined,
       });
     };
+    const onTeamMicToggle = (data: any) => {
+      if (data?.battleId && String(data.battleId) !== String(battleId)) return;
+      if (data?.userId) {
+        setRemoteMicMutedMap((prev) => ({ ...prev, [String(data.userId)]: Boolean(data.isMuted) }));
+      }
+    };
     socket.on('connect', onReconnect);
     socket.on('pk:lobby_updated', onLobbyUpdated);
+    socket.on('pk:team:mic_toggle', onTeamMicToggle);
     return () => {
       socket.off('connect', onReconnect);
       socket.off('pk:lobby_updated', onLobbyUpdated);
+      socket.off('pk:team:mic_toggle', onTeamMicToggle);
     };
   }, [socket, battleId]);
   // Score computation: monotonically accumulating scores that ONLY INCREASE, never decrease!
   const [liveScoreA, setLiveScoreA] = useState<number>(() => Math.max(0, Number(leftHost.score) || 0));
   const [liveScoreB, setLiveScoreB] = useState<number>(() => Math.max(0, Number(rightHost.score) || 0));
 
-  // Quick-tap Flower (left) & Egg (right) floating +1 particle bursts
+  const MAX_PK_TAPS = 200;
+  const isParticipatingPkHost = useMemo(() => {
+    if (isCurrentHost) return true;
+    if (!currentUidStr) return false;
+    if (rawParticipants.some((p) => String(p?.userId) === currentUidStr)) return true;
+    const teamA = Array.isArray(pkBattle?.teamA) ? pkBattle.teamA : [];
+    const teamB = Array.isArray(pkBattle?.teamB) ? pkBattle.teamB : [];
+    return [...teamA, ...teamB].some((id: any) => String(id) === currentUidStr);
+  }, [isCurrentHost, currentUidStr, rawParticipants, pkBattle?.teamA, pkBattle?.teamB]);
+
+  // Quick-tap Flower (left) & Egg (right) floating +1 particle bursts + strict 200-tap cap
+  const [myTapCount, setMyTapCount] = useState(0);
+  const [maxTapsReached, setMaxTapsReached] = useState(false);
   const [tapParticles, setTapParticles] = useState<
     Array<{ id: number; side: 'left' | 'right'; offsetX: number }>
   >([]);
   const tapParticleIdRef = useRef(0);
   const tapRateRef = useRef<{ windowStart: number; count: number }>({ windowStart: 0, count: 0 });
+  const lastCapToastAtRef = useRef(0);
+
+  useEffect(() => {
+    setMyTapCount(0);
+    setMaxTapsReached(false);
+  }, [battleId]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onTapCap = (data: any) => {
+      if (data?.battleId && battleId && String(data.battleId) !== String(battleId)) return;
+      if (data?.maxTapsReached) {
+        setMaxTapsReached(true);
+        setMyTapCount(MAX_PK_TAPS);
+      }
+    };
+    const onTapRejected = (data: any) => {
+      if (data?.battleId && battleId && String(data.battleId) !== String(battleId)) return;
+      if (data?.reason === 'host_blocked') {
+        showToast(data?.message || 'Hosts cannot tap to boost their own PK score', 'info');
+      }
+    };
+    socket.on('pk:tap_boost:cap', onTapCap);
+    socket.on('pk:tap_boost:rejected', onTapRejected);
+    return () => {
+      socket.off('pk:tap_boost:cap', onTapCap);
+      socket.off('pk:tap_boost:rejected', onTapRejected);
+    };
+  }, [socket, battleId]);
 
   const handleQuickTapBoost = useCallback(
     (e: React.MouseEvent, targetSide: 'left' | 'right') => {
       e.stopPropagation();
-      if (isFinished || isMinimized || isInPip || !battleId) return;
+      if (isFinished || isMinimized || isInPip || !battleId || isParticipatingPkHost) return;
+
+      if (maxTapsReached || myTapCount >= MAX_PK_TAPS) {
+        setMaxTapsReached(true);
+        const now = Date.now();
+        if (now - lastCapToastAtRef.current > 2500) {
+          lastCapToastAtRef.current = now;
+          showToast('Max 200 tap points reached for this PK', 'info');
+        }
+        return;
+      }
 
       const now = Date.now();
       if (now - tapRateRef.current.windowStart >= 1000) {
@@ -716,6 +819,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       } else {
         if (tapRateRef.current.count >= 10) return;
         tapRateRef.current.count += 1;
+      }
+
+      const nextCount = myTapCount + 1;
+      setMyTapCount(nextCount);
+      if (nextCount >= MAX_PK_TAPS) {
+        setMaxTapsReached(true);
+        lastCapToastAtRef.current = now;
+        showToast('Max 200 tap points reached for this PK', 'info');
       }
 
       const backendSide: 'A' | 'B' =
@@ -741,7 +852,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         setTapParticles((prev) => prev.filter((p) => p.id !== id));
       }, 700);
     },
-    [battleId, isFinished, isMinimized, isInPip, isSideA, socket]
+    [battleId, isFinished, isMinimized, isInPip, isParticipatingPkHost, isSideA, maxTapsReached, myTapCount, socket]
   );
 
   useEffect(() => {
@@ -911,8 +1022,21 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     }
   }, [isBattleFinished]);
 
-  // Main countdown timer: computes exact wall-clock remaining time
+  // Main countdown timer (timed mode) or upward elapsed timer (No Time / unlimited mode)
   useEffect(() => {
+    if (unlimitedTimeMode) {
+      if (pkBattle?.startedAt) {
+        const parsedStart = new Date(pkBattle.startedAt).getTime();
+        if (!isNaN(parsedStart)) startTimeRef.current = parsedStart;
+      }
+      const tickElapsed = () => {
+        setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startTimeRef.current) / 1000)));
+      };
+      tickElapsed();
+      const interval = setInterval(tickElapsed, 1000);
+      return () => clearInterval(interval);
+    }
+
     if (endsAt) {
       const parsed = new Date(endsAt).getTime();
       if (!isNaN(parsed) && parsed > Date.now()) {
@@ -935,7 +1059,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [battleId, endsAt]);
+  }, [battleId, endsAt, unlimitedTimeMode, pkBattle?.startedAt]);
 
   // Auto-close countdown when finished (closes back to normal live after 5s)
   useEffect(() => {
@@ -1848,17 +1972,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       }
     };
 
-    setupAgoraSub(1);
+    if (!useUnifiedTeamRtcRef.current) {
+      setupAgoraSub(1);
 
-    // Watchdog: only trigger WebRTC fallback if Agora fails to deliver video within 6 seconds (skip if opponent is audio-only)
-    fallbackWatchdogTimer = setTimeout(() => {
-      if (isCancelled || fallbackStarted || isAgoraVideoActive || isOpponentVoiceOnlyRef.current) return;
-      const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-      const agoraVid = targetContainer?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
-      if (!agoraVid || agoraVid.readyState < 2) {
-        startWebRtcFallback('agora-video-timeout-6s');
-      }
-    }, 6000);
+      // Watchdog: only trigger WebRTC fallback if Agora fails to deliver video within 6 seconds (skip if opponent is audio-only)
+      fallbackWatchdogTimer = setTimeout(() => {
+        if (isCancelled || fallbackStarted || isAgoraVideoActive || isOpponentVoiceOnlyRef.current) return;
+        const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
+        const agoraVid = targetContainer?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+        if (!agoraVid || agoraVid.readyState < 2) {
+          startWebRtcFallback('agora-video-timeout-6s');
+        }
+      }, 6000);
+    }
 
     // Register WebRTC signaling listeners (used ONLY if Agora fails/falls back or if peer requests fallback stream)
     let cleanupSocketSignaling: (() => void) | null = null;
@@ -2155,7 +2281,271 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     };
   }, [isMinimized, isInPip, isAudioOnlyHidden]);
 
-  // Subscribe to extra Team PK participants (slots 2 & 3, plus slots 0 & 1 if current host IS slot 2/3)
+  // Unified Shared Team PK RTC Client (3 & 4 Players) — all hosts publish audio+video to one shared pkChannelName
+  useEffect(() => {
+    if (!useUnifiedTeamRtc || !pkChannelName || !AGORA_APP_ID) return;
+    let cancelled = false;
+    let teamClient: any = null;
+    let localAudioTrack: any = null;
+    let localVideoTrack: any = null;
+
+    const getContainerIdForSlot = (slotIdx: number) => {
+      if (slotIdx === 0) return 'pk-video-left';
+      if (slotIdx === 1) return 'pk-video-right';
+      return `pk-video-slot-${slotIdx}`;
+    };
+
+    const setSlotVideoReady = (slotIdx: number, ready: boolean) => {
+      if (slotIdx === 0) setLeftVideoReady(ready);
+      else if (slotIdx === 1) setRightVideoReady(ready);
+      else setExtraVideoReady((prev) => ({ ...prev, [slotIdx]: ready }));
+    };
+
+    const resolveSlotForUid = (uidNum: number): number => {
+      const found = rawParticipantsRef.current.find((p) => Number(p?.rtcUid) === uidNum);
+      if (found && typeof found.slotIndex === 'number') return found.slotIndex;
+      if (uidNum >= 100001 && uidNum <= 100004) return uidNum - 100001;
+      return -1;
+    };
+
+    const resolveUserIdForUid = (uidNum: number): string => {
+      const found = rawParticipantsRef.current.find((p) => Number(p?.rtcUid) === uidNum);
+      return found?.userId ? String(found.userId) : '';
+    };
+
+    const subscribeTeamUser = async (remoteUser: any, mediaType: 'video' | 'audio') => {
+      if (cancelled || !teamClient) return;
+      try {
+        await teamClient.subscribe(remoteUser, mediaType);
+        if (cancelled) return;
+        const uidNum = Number(remoteUser.uid);
+        const slotIdx = resolveSlotForUid(uidNum);
+        const remoteUidStr = String(remoteUser.uid);
+        const pUserId = resolveUserIdForUid(uidNum);
+
+        if (mediaType === 'audio' && remoteUser.audioTrack) {
+          remoteUser.audioTrack.play();
+          if (typeof remoteUser.audioTrack.setVolume === 'function') {
+            remoteUser.audioTrack.setVolume(isOpponentMutedRef.current ? 0 : 100);
+          }
+          if (pUserId) {
+            setRemoteMicMutedMap((prev) => ({ ...prev, [pUserId]: false }));
+          }
+        }
+
+        if (mediaType === 'video' && remoteUser.videoTrack && slotIdx >= 0) {
+          const containerId = getContainerIdForSlot(slotIdx);
+          const container = document.getElementById(containerId);
+          if (container) {
+            container.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+            remoteUser.videoTrack.play(container, { fit: 'cover' });
+            container.classList.add('bg-black');
+            setSlotVideoReady(slotIdx, true);
+            setRemoteTracksMap((prev) => ({ ...prev, [remoteUidStr]: remoteUser.videoTrack }));
+            container.querySelectorAll('video').forEach((v) => {
+              v.muted = true;
+              v.defaultMuted = true;
+              v.playsInline = true;
+              v.setAttribute('playsinline', 'true');
+              v.setAttribute('autoplay', 'true');
+              v.style.width = '100%';
+              v.style.height = '100%';
+              v.style.objectFit = 'cover';
+              v.style.pointerEvents = 'none';
+              if (v.paused) v.play().catch(() => {});
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('[TeamPK RTC] subscribe error:', err);
+      }
+    };
+
+    const startUnifiedTeamRtc = async () => {
+      try {
+        teamClient = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
+        const myPart = rawParticipantsRef.current.find(
+          (p) => currentUidStr && String(p?.userId) === currentUidStr
+        );
+        const isHostParticipant = Boolean(myPart);
+        await teamClient.setClientRole(isHostParticipant ? 'host' : 'audience');
+
+        teamClient.on('user-published', async (user: any, mediaType: 'video' | 'audio') => {
+          await subscribeTeamUser(user, mediaType);
+        });
+
+        teamClient.on('user-unpublished', (user: any, mediaType: string) => {
+          const uidNum = Number(user.uid);
+          const slotIdx = resolveSlotForUid(uidNum);
+          const pUserId = resolveUserIdForUid(uidNum);
+          if (mediaType === 'audio' && pUserId) {
+            setRemoteMicMutedMap((prev) => ({ ...prev, [pUserId]: true }));
+          }
+          if (mediaType === 'video' && slotIdx >= 0) {
+            setSlotVideoReady(slotIdx, false);
+            const container = document.getElementById(getContainerIdForSlot(slotIdx));
+            container?.classList.remove('bg-black');
+            container?.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+            setRemoteTracksMap((prev) => {
+              const next = { ...prev };
+              delete next[String(user.uid)];
+              return next;
+            });
+          }
+        });
+
+        teamClient.on('user-left', (user: any) => {
+          const uidNum = Number(user.uid);
+          const slotIdx = resolveSlotForUid(uidNum);
+          if (slotIdx >= 0) {
+            setSlotVideoReady(slotIdx, false);
+            const container = document.getElementById(getContainerIdForSlot(slotIdx));
+            container?.classList.remove('bg-black');
+            container?.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+          }
+        });
+
+        teamClient.on('user-info-updated', (uid: any, msg: string) => {
+          const uidNum = Number(uid);
+          const slotIdx = resolveSlotForUid(uidNum);
+          const pUserId = resolveUserIdForUid(uidNum);
+          if (msg === 'mute-audio' && pUserId) {
+            setRemoteMicMutedMap((prev) => ({ ...prev, [pUserId]: true }));
+          } else if (msg === 'unmute-audio' && pUserId) {
+            setRemoteMicMutedMap((prev) => ({ ...prev, [pUserId]: false }));
+          } else if (msg === 'mute-video' && slotIdx >= 0) {
+            setSlotVideoReady(slotIdx, false);
+          } else if (msg === 'unmute-video' && slotIdx >= 0) {
+            setSlotVideoReady(slotIdx, true);
+          }
+        });
+
+        const joinUid = isHostParticipant
+          ? Number(myPart.rtcUid || 100001 + Math.max(0, mySlotIdx))
+          : Math.floor(Math.random() * 2000000000) + 10000000;
+        const joinToken = isHostParticipant
+          ? myPart.rtcToken || null
+          : pkViewerToken || null;
+
+        await teamClient.join(AGORA_APP_ID, pkChannelName, joinToken, joinUid);
+        if (cancelled) {
+          await teamClient.leave().catch(() => {});
+          return;
+        }
+
+        // Catch-up loop: subscribe immediately to any hosts already publishing in the shared channel
+        for (const u of teamClient.remoteUsers) {
+          if (cancelled) break;
+          if (u.hasVideo) await subscribeTeamUser(u, 'video');
+          if (u.hasAudio) await subscribeTeamUser(u, 'audio');
+        }
+
+        // If this client is one of the 4 Team PK hosts, publish BOTH localAudioTrack and localVideoTrack
+        if (isHostParticipant && !cancelled) {
+          const tracksToPublish: any[] = [];
+          const baseStream = localMediaStreamRef.current;
+          const liveAudioMediaTrack = baseStream?.getAudioTracks?.().find((t: any) => t.readyState === 'live');
+          const liveVideoMediaTrack = baseStream?.getVideoTracks?.().find((t: any) => t.readyState === 'live');
+
+          try {
+            if (liveAudioMediaTrack) {
+              localAudioTrack = AgoraRTC.createCustomAudioTrack({
+                mediaStreamTrack: liveAudioMediaTrack.clone ? liveAudioMediaTrack.clone() : liveAudioMediaTrack,
+              });
+            } else {
+              localAudioTrack = await AgoraRTC.createMicrophoneAudioTrack();
+            }
+            if (localAudioTrack) {
+              await localAudioTrack.setEnabled(true).catch(() => {});
+              if (typeof localAudioTrack.setMuted === 'function') {
+                await localAudioTrack.setMuted(!micOnRef.current).catch(() => {});
+              }
+              teamLocalAudioRef.current = localAudioTrack;
+              tracksToPublish.push(localAudioTrack);
+            }
+          } catch (audErr) {
+            console.warn('[TeamPK RTC] localAudioTrack error:', audErr);
+          }
+
+          try {
+            if (liveVideoMediaTrack) {
+              localVideoTrack = AgoraRTC.createCustomVideoTrack({
+                mediaStreamTrack: liveVideoMediaTrack.clone ? liveVideoMediaTrack.clone() : liveVideoMediaTrack,
+              });
+            } else if (cameraOnRef.current) {
+              localVideoTrack = await AgoraRTC.createCameraVideoTrack();
+            }
+            if (localVideoTrack) {
+              await localVideoTrack.setEnabled(Boolean(cameraOnRef.current)).catch(() => {});
+              teamLocalVideoRef.current = localVideoTrack;
+              tracksToPublish.push(localVideoTrack);
+            }
+          } catch (vidErr) {
+            console.warn('[TeamPK RTC] localVideoTrack error:', vidErr);
+          }
+
+          if (tracksToPublish.length > 0 && !cancelled) {
+            await teamClient.publish(tracksToPublish);
+          }
+        }
+      } catch (err) {
+        console.warn('[TeamPK RTC] unified channel error:', err);
+      }
+    };
+
+    startUnifiedTeamRtc();
+
+    return () => {
+      cancelled = true;
+      teamLocalAudioRef.current = null;
+      teamLocalVideoRef.current = null;
+      setRemoteTracksMap({});
+      if (localAudioTrack) {
+        try {
+          localAudioTrack.stop();
+          localAudioTrack.close();
+        } catch {}
+      }
+      if (localVideoTrack) {
+        try {
+          localVideoTrack.stop();
+          localVideoTrack.close();
+        } catch {}
+      }
+      if (teamClient) {
+        try {
+          teamClient.removeAllListeners();
+          teamClient.leave().catch(() => {});
+        } catch {}
+      }
+    };
+  }, [useUnifiedTeamRtc, pkChannelName, pkViewerToken, mySlotIdx, currentUidStr]);
+
+  // Sync host micOn & cameraOn state with published Team PK tracks + broadcast mute badge
+  useEffect(() => {
+    if (!useUnifiedTeamRtc || !isParticipatingPkHost) return;
+    if (teamLocalAudioRef.current) {
+      try {
+        if (typeof teamLocalAudioRef.current.setMuted === 'function') {
+          teamLocalAudioRef.current.setMuted(!micOn);
+        }
+      } catch {}
+    }
+    if (socket && battleId && currentUidStr) {
+      socket.emit('pk:team:mic_toggle', { battleId, userId: currentUidStr, isMuted: !micOn });
+    }
+  }, [useUnifiedTeamRtc, isParticipatingPkHost, micOn, socket, battleId, currentUidStr]);
+
+  useEffect(() => {
+    if (!useUnifiedTeamRtc || !isParticipatingPkHost) return;
+    if (teamLocalVideoRef.current) {
+      try {
+        teamLocalVideoRef.current.setEnabled(Boolean(cameraOn)).catch(() => {});
+      } catch {}
+    }
+  }, [useUnifiedTeamRtc, isParticipatingPkHost, cameraOn]);
+
+  // Subscribe to extra Team PK participants (legacy fallback when pkChannelName is not active)
   const slot0Channel = slot0Participant?.agoraChannel || agoraChannelA || '';
   const slot0Token = slot0Participant?.agoraToken || agoraTokenA || '';
   const slot1Channel = slot1Participant?.agoraChannel || agoraChannelB || '';
@@ -2166,6 +2556,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const slot3Token = slot3Participant?.agoraToken || '';
 
   useEffect(() => {
+    if (useUnifiedTeamRtc) return;
     const candidateSlots = isExtraTeamHost
       ? [
           { idx: 0, containerId: 'pk-video-left', channel: slot0Channel, token: slot0Token },
@@ -2524,17 +2915,42 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
       >
         {!isMiniOrPip && (
-          <div
-            className={`pointer-events-none absolute top-0 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1 rounded-b-lg bg-black/45 px-2.5 py-0.5 text-[11px] backdrop-blur-sm ${
-              timeLeft <= 10 && !isFinished ? 'animate-pulse text-red-400' : ''
-            }`}
-          >
-            <span className="bg-gradient-to-b from-[#FFC83D] to-[#FF9F1C] bg-clip-text font-black italic tracking-wide text-transparent">
-              PK
-            </span>
-            <span className={`font-bold tabular-nums ${timeLeft <= 10 && !isFinished ? 'text-red-400' : 'text-white'}`}>
-              {formatTime(timeLeft)}
-            </span>
+          <div className="absolute top-0 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1.5">
+            <div
+              className={`pointer-events-none flex items-center gap-1 rounded-b-lg bg-black/50 px-2.5 py-0.5 text-[11px] backdrop-blur-sm border border-t-0 border-white/10 ${
+                !unlimitedTimeMode && timeLeft <= 10 && !isFinished ? 'animate-pulse text-red-400' : ''
+              }`}
+            >
+              <span className="bg-gradient-to-b from-[#FFC83D] to-[#FF9F1C] bg-clip-text font-black italic tracking-wide text-transparent">
+                PK
+              </span>
+              {unlimitedTimeMode ? (
+                <>
+                  <span className="text-cyan-300 font-black">• ∞</span>
+                  <span className="font-bold tabular-nums text-white/90">{formatTime(elapsedSeconds)}</span>
+                </>
+              ) : (
+                <span className={`font-bold tabular-nums ${timeLeft <= 10 && !isFinished ? 'text-red-400' : 'text-white'}`}>
+                  {formatTime(timeLeft)}
+                </span>
+              )}
+            </div>
+            {unlimitedTimeMode && isCurrentHost && !isFinished && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onEndPKRef.current) {
+                    onEndPKRef.current();
+                  } else if (socket && battleId) {
+                    socket.emit('pk:live:battle:end', { battleId });
+                  }
+                }}
+                className="pointer-events-auto rounded-b-lg bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white shadow-md active:scale-95 transition-all"
+              >
+                End PK
+              </button>
+            )}
           </div>
         )}
         {!isMiniOrPip && (
@@ -2563,7 +2979,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-purple-600/90 to-pink-600/90 shadow-md">
                 <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                 <span className="text-[8px] font-black text-white tracking-wider uppercase">
-                  PK {formatTime(timeLeft)}
+                  {unlimitedTimeMode ? `PK ∞ ${formatTime(elapsedSeconds)}` : `PK ${formatTime(timeLeft)}`}
                 </span>
               </div>
               {!isInPip && (
@@ -2670,17 +3086,49 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             ) : (
               <>
                 <div className="absolute top-2 left-2 z-10 flex items-center gap-1.5 pointer-events-none">
-                  <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
-                    <Trophy className="h-3 w-3 text-amber-300" />
-                    <span>Win x{ownScore.toLocaleString()}</span>
+                  <div
+                    className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold backdrop-blur-md border transition-colors ${
+                      ownScore > opponentScore
+                        ? 'bg-gradient-to-r from-amber-500/85 to-orange-500/85 border-amber-300/80 text-white shadow-[0_0_10px_rgba(245,158,11,0.45)]'
+                        : 'bg-black/45 border-white/10 text-white/80'
+                    }`}
+                  >
+                    {ownScore > opponentScore && <Trophy className="h-3 w-3 text-yellow-200" />}
+                    <span>
+                      {ownScore > opponentScore
+                        ? `Winning x${ownScore.toLocaleString()}`
+                        : ownScore === opponentScore
+                        ? `Tie · ${ownScore.toLocaleString()}`
+                        : `${ownScore.toLocaleString()} pts`}
+                    </span>
                   </div>
-                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-black/50 px-1 text-[10px] font-bold text-white border border-white/15 tabular-nums">0</span>
                 </div>
-                <button type="button" onClick={isCurrentHost && onToggleMic ? onToggleMic : undefined} aria-label={micOn ? "Microphone active" : "Microphone muted"} className={`absolute bottom-2 right-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md ${micOn ? "border-white/20 bg-black/45 text-white" : "border-red-400/60 bg-red-600/70 text-white"} ${isCurrentHost && onToggleMic ? "pointer-events-auto" : "pointer-events-none"}`}>
-                  {micOn ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
-                </button>
-                {!isFinished && maxParticipants !== 4 && (
-                  <div className="absolute bottom-2 left-2 z-20 pointer-events-auto">
+                {(() => {
+                  const slot0Uid = String(slot0Participant?.userId || ownHost.userId || '');
+                  const isSlot0Local = mySlotIdx === 0 || (maxParticipants === 2 && isCurrentHost);
+                  const slot0Muted = isSlot0Local
+                    ? !micOn
+                    : Boolean(remoteMicMutedMap[slot0Uid] ?? slot0Participant?.isMuted);
+                  const slot0VideoActive =
+                    leftVideoReady || Boolean(slot0Participant?.rtcUid && remoteTracksMap[String(slot0Participant.rtcUid)]);
+                  return (
+                    <button
+                      type="button"
+                      data-video-active={slot0VideoActive ? 'true' : 'false'}
+                      onClick={isSlot0Local && onToggleMic ? onToggleMic : undefined}
+                      aria-label={slot0Muted ? 'Microphone muted' : 'Microphone active'}
+                      className={`absolute bottom-2 right-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md ${
+                        slot0Muted
+                          ? 'border-red-400/60 bg-red-600/70 text-white'
+                          : 'border-white/20 bg-black/45 text-white'
+                      } ${isSlot0Local && onToggleMic ? 'pointer-events-auto' : 'pointer-events-none'}`}
+                    >
+                      {slot0Muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    </button>
+                  );
+                })()}
+                {!isFinished && !isParticipatingPkHost && maxParticipants !== 4 && (
+                  <div className="absolute bottom-2 left-2 z-20 pointer-events-auto flex flex-col items-center gap-0.5">
                     <AnimatePresence>
                       {tapParticles
                         .filter((p) => p.side === 'left')
@@ -2699,12 +3147,20 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                     </AnimatePresence>
                     <button
                       type="button"
+                      disabled={maxTapsReached || myTapCount >= MAX_PK_TAPS}
                       onClick={(e) => handleQuickTapBoost(e, 'left')}
                       aria-label="Send free Flower boost (+1 PK point)"
-                      className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                      className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shadow-md transition-transform text-lg leading-none select-none ${
+                        maxTapsReached || myTapCount >= MAX_PK_TAPS
+                          ? 'bg-black/40 border-white/15 opacity-45 grayscale cursor-not-allowed'
+                          : 'bg-white/20 border-white/40 active:scale-90'
+                      }`}
                     >
                       🌸
                     </button>
+                    <span className="px-1.5 py-[1px] rounded-full bg-black/65 text-[9px] font-bold text-white/90 tabular-nums border border-white/15">
+                      {maxTapsReached || myTapCount >= MAX_PK_TAPS ? 'Max 200' : `${MAX_PK_TAPS - myTapCount}`}
+                    </span>
                   </div>
                 )}
               </>
@@ -2808,9 +3264,21 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   <div className="absolute top-2 right-2 z-20 flex flex-col items-end gap-1.5">
                     <div className="flex items-center gap-1.5 pointer-events-none">
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#FFC83D] to-[#FF9F1C] px-1.5 text-[10px] font-black text-[#2a1200] shadow">{win2Host?.level || 1}</span>
-                      <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
-                        <Trophy className="h-3 w-3 text-amber-300" />
-                        <span>Win x{opponentScore.toLocaleString()}</span>
+                      <div
+                        className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold backdrop-blur-md border transition-colors ${
+                          opponentScore > ownScore
+                            ? 'bg-gradient-to-r from-amber-500/85 to-orange-500/85 border-amber-300/80 text-white shadow-[0_0_10px_rgba(245,158,11,0.45)]'
+                            : 'bg-black/45 border-white/10 text-white/80'
+                        }`}
+                      >
+                        {opponentScore > ownScore && <Trophy className="h-3 w-3 text-yellow-200" />}
+                        <span>
+                          {opponentScore > ownScore
+                            ? `Winning x${opponentScore.toLocaleString()}`
+                            : opponentScore === ownScore
+                            ? `Tie · ${opponentScore.toLocaleString()}`
+                            : `${opponentScore.toLocaleString()} pts`}
+                        </span>
                       </div>
                     </div>
                     <button type="button" onClick={isCurrentHost ? handleToggleOpponentMute : undefined} aria-label={isOpponentMuted ? "Unmute opponent speaker" : "Mute opponent speaker"} className={`flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition ${isOpponentMuted ? "border-red-400/60 bg-red-600/75 text-white" : "border-white/15 bg-black/45 text-white/85"} ${isCurrentHost ? "pointer-events-auto active:scale-95" : "pointer-events-none"}`}>
@@ -2819,15 +3287,29 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   </div>
                 )}
 
-                {win2Host && (
-                  <div className={`absolute bottom-2 ${maxParticipants === 4 ? 'right-2' : 'left-2'} z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none`}>
-                    <Mic className="h-3.5 w-3.5" />
-                  </div>
-                )}
+                {win2Host && (() => {
+                  const win2Uid = String(win2Host?.userId || '');
+                  const win2Muted =
+                    mySlotIdx === 1 ? !micOn : Boolean(remoteMicMutedMap[win2Uid] ?? (win2Host as any)?.isMuted);
+                  return (
+                    <button
+                      type="button"
+                      onClick={mySlotIdx === 1 && onToggleMic ? onToggleMic : undefined}
+                      aria-label={win2Muted ? 'Microphone muted' : 'Microphone active'}
+                      className={`absolute bottom-2 ${maxParticipants === 4 ? 'right-2' : 'left-2'} z-10 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md ${
+                        win2Muted
+                          ? 'border-red-400/60 bg-red-600/70 text-white'
+                          : 'border-white/20 bg-black/45 text-white'
+                      } ${mySlotIdx === 1 && onToggleMic ? 'pointer-events-auto' : 'pointer-events-none'}`}
+                    >
+                      {win2Muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    </button>
+                  );
+                })()}
 
                 {/* In 4P Team PK, Bottom-Left of Window 2 carries the Flower boost button cleanly */}
-                {!isFinished && maxParticipants === 4 && (
-                  <div className="absolute bottom-2 left-2 z-20 pointer-events-auto">
+                {!isFinished && !isParticipatingPkHost && maxParticipants === 4 && (
+                  <div className="absolute bottom-2 left-2 z-20 pointer-events-auto flex flex-col items-center gap-0.5">
                     <AnimatePresence>
                       {tapParticles
                         .filter((p) => p.side === 'left')
@@ -2846,18 +3328,26 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                     </AnimatePresence>
                     <button
                       type="button"
+                      disabled={maxTapsReached || myTapCount >= MAX_PK_TAPS}
                       onClick={(e) => handleQuickTapBoost(e, 'left')}
                       aria-label="Send free Flower boost (+1 PK point)"
-                      className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                      className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shadow-md transition-transform text-lg leading-none select-none ${
+                        maxTapsReached || myTapCount >= MAX_PK_TAPS
+                          ? 'bg-black/40 border-white/15 opacity-45 grayscale cursor-not-allowed'
+                          : 'bg-white/20 border-white/40 active:scale-90'
+                      }`}
                     >
                       🌸
                     </button>
+                    <span className="px-1.5 py-[1px] rounded-full bg-black/65 text-[9px] font-bold text-white/90 tabular-nums border border-white/15">
+                      {maxTapsReached || myTapCount >= MAX_PK_TAPS ? 'Max 200' : `${MAX_PK_TAPS - myTapCount}`}
+                    </span>
                   </div>
                 )}
 
                 {/* In 2P Single PK, Bottom-Right of Window 2 carries the Egg boost button cleanly */}
-                {!isFinished && maxParticipants === 2 && (
-                  <div className="absolute bottom-2 right-2 z-20 pointer-events-auto">
+                {!isFinished && !isParticipatingPkHost && maxParticipants === 2 && (
+                  <div className="absolute bottom-2 right-2 z-20 pointer-events-auto flex flex-col items-center gap-0.5">
                     <AnimatePresence>
                       {tapParticles
                         .filter((p) => p.side === 'right')
@@ -2876,12 +3366,20 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                     </AnimatePresence>
                     <button
                       type="button"
+                      disabled={maxTapsReached || myTapCount >= MAX_PK_TAPS}
                       onClick={(e) => handleQuickTapBoost(e, 'right')}
                       aria-label="Send free Egg boost (+1 PK point)"
-                      className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                      className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shadow-md transition-transform text-lg leading-none select-none ${
+                        maxTapsReached || myTapCount >= MAX_PK_TAPS
+                          ? 'bg-black/40 border-white/15 opacity-45 grayscale cursor-not-allowed'
+                          : 'bg-white/20 border-white/40 active:scale-90'
+                      }`}
                     >
                       🍳
                     </button>
+                    <span className="px-1.5 py-[1px] rounded-full bg-black/65 text-[9px] font-bold text-white/90 tabular-nums border border-white/15">
+                      {maxTapsReached || myTapCount >= MAX_PK_TAPS ? 'Max 200' : `${MAX_PK_TAPS - myTapCount}`}
+                    </span>
                   </div>
                 )}
               </>
@@ -2954,9 +3452,21 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 <div className="absolute top-2 right-2 z-20 flex flex-col items-end gap-1.5">
                   <div className="flex items-center gap-1.5 pointer-events-none">
                     <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#FFC83D] to-[#FF9F1C] px-1.5 text-[10px] font-black text-[#2a1200] shadow">{slot2Participant?.level || 1}</span>
-                    <div className="flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md border border-white/10">
-                      <Trophy className="h-3 w-3 text-amber-300" />
-                      <span>Win x{opponentScore.toLocaleString()}</span>
+                    <div
+                      className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold backdrop-blur-md border transition-colors ${
+                        opponentScore > ownScore
+                          ? 'bg-gradient-to-r from-amber-500/85 to-orange-500/85 border-amber-300/80 text-white shadow-[0_0_10px_rgba(245,158,11,0.45)]'
+                          : 'bg-black/45 border-white/10 text-white/80'
+                      }`}
+                    >
+                      {opponentScore > ownScore && <Trophy className="h-3 w-3 text-yellow-200" />}
+                      <span>
+                        {opponentScore > ownScore
+                          ? `Winning x${opponentScore.toLocaleString()}`
+                          : opponentScore === ownScore
+                          ? `Tie · ${opponentScore.toLocaleString()}`
+                          : `${opponentScore.toLocaleString()} pts`}
+                      </span>
                     </div>
                   </div>
                   <button type="button" onClick={isCurrentHost ? handleToggleOpponentMute : undefined} aria-label={isOpponentMuted ? "Unmute opponent speaker" : "Mute opponent speaker"} className={`flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition ${isOpponentMuted ? "border-red-400/60 bg-red-600/75 text-white" : "border-white/15 bg-black/45 text-white/85"} ${isCurrentHost ? "pointer-events-auto active:scale-95" : "pointer-events-none"}`}>
@@ -2965,15 +3475,29 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 </div>
               )}
 
-              {slot2Participant && (
-                <div className="absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none">
-                  <Mic className="h-3.5 w-3.5" />
-                </div>
-              )}
+              {slot2Participant && (() => {
+                const slot2Uid = String(slot2Participant?.userId || '');
+                const slot2Muted =
+                  mySlotIdx === 2 ? !micOn : Boolean(remoteMicMutedMap[slot2Uid] ?? slot2Participant?.isMuted);
+                return (
+                  <button
+                    type="button"
+                    onClick={mySlotIdx === 2 && onToggleMic ? onToggleMic : undefined}
+                    aria-label={slot2Muted ? 'Microphone muted' : 'Microphone active'}
+                    className={`absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md ${
+                      slot2Muted
+                        ? 'border-red-400/60 bg-red-600/70 text-white'
+                        : 'border-white/20 bg-black/45 text-white'
+                    } ${mySlotIdx === 2 && onToggleMic ? 'pointer-events-auto' : 'pointer-events-none'}`}
+                  >
+                    {slot2Muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                  </button>
+                );
+              })()}
 
               {/* In 3P Team PK, Window 3 is Bottom-Right -> renders the Egg quick-tap button cleanly */}
-              {!isFinished && maxParticipants === 3 && (
-                <div className="absolute bottom-2 right-2 z-20 pointer-events-auto">
+              {!isFinished && !isParticipatingPkHost && maxParticipants === 3 && (
+                <div className="absolute bottom-2 right-2 z-20 pointer-events-auto flex flex-col items-center gap-0.5">
                   <AnimatePresence>
                     {tapParticles
                       .filter((p) => p.side === 'right')
@@ -2992,12 +3516,20 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   </AnimatePresence>
                   <button
                     type="button"
+                    disabled={maxTapsReached || myTapCount >= MAX_PK_TAPS}
                     onClick={(e) => handleQuickTapBoost(e, 'right')}
                     aria-label="Send free Egg boost (+1 PK point)"
-                    className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                    className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shadow-md transition-transform text-lg leading-none select-none ${
+                      maxTapsReached || myTapCount >= MAX_PK_TAPS
+                        ? 'bg-black/40 border-white/15 opacity-45 grayscale cursor-not-allowed'
+                        : 'bg-white/20 border-white/40 active:scale-90'
+                    }`}
                   >
                     🍳
                   </button>
+                  <span className="px-1.5 py-[1px] rounded-full bg-black/65 text-[9px] font-bold text-white/90 tabular-nums border border-white/15">
+                    {maxTapsReached || myTapCount >= MAX_PK_TAPS ? 'Max 200' : `${MAX_PK_TAPS - myTapCount}`}
+                  </span>
                 </div>
               )}
             </div>
@@ -3054,15 +3586,29 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                 )}
               </div>
 
-              {slot3Participant && (
-                <div className="absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur-md pointer-events-none">
-                  <Mic className="h-3.5 w-3.5" />
-                </div>
-              )}
+              {slot3Participant && (() => {
+                const slot3Uid = String(slot3Participant?.userId || '');
+                const slot3Muted =
+                  mySlotIdx === 3 ? !micOn : Boolean(remoteMicMutedMap[slot3Uid] ?? slot3Participant?.isMuted);
+                return (
+                  <button
+                    type="button"
+                    onClick={mySlotIdx === 3 && onToggleMic ? onToggleMic : undefined}
+                    aria-label={slot3Muted ? 'Microphone muted' : 'Microphone active'}
+                    className={`absolute bottom-2 left-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md ${
+                      slot3Muted
+                        ? 'border-red-400/60 bg-red-600/70 text-white'
+                        : 'border-white/20 bg-black/45 text-white'
+                    } ${mySlotIdx === 3 && onToggleMic ? 'pointer-events-auto' : 'pointer-events-none'}`}
+                  >
+                    {slot3Muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                  </button>
+                );
+              })()}
 
               {/* In 4P Team PK, Bottom-Right of Window 4 carries the Egg boost button cleanly */}
-              {!isFinished && (
-                <div className="absolute bottom-2 right-2 z-20 pointer-events-auto">
+              {!isFinished && !isParticipatingPkHost && (
+                <div className="absolute bottom-2 right-2 z-20 pointer-events-auto flex flex-col items-center gap-0.5">
                   <AnimatePresence>
                     {tapParticles
                       .filter((p) => p.side === 'right')
@@ -3081,12 +3627,20 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   </AnimatePresence>
                   <button
                     type="button"
+                    disabled={maxTapsReached || myTapCount >= MAX_PK_TAPS}
                     onClick={(e) => handleQuickTapBoost(e, 'right')}
                     aria-label="Send free Egg boost (+1 PK point)"
-                    className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-md border border-white/40 flex items-center justify-center shadow-md active:scale-90 transition-transform text-lg leading-none select-none"
+                    className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shadow-md transition-transform text-lg leading-none select-none ${
+                      maxTapsReached || myTapCount >= MAX_PK_TAPS
+                        ? 'bg-black/40 border-white/15 opacity-45 grayscale cursor-not-allowed'
+                        : 'bg-white/20 border-white/40 active:scale-90'
+                    }`}
                   >
                     🍳
                   </button>
+                  <span className="px-1.5 py-[1px] rounded-full bg-black/65 text-[9px] font-bold text-white/90 tabular-nums border border-white/15">
+                    {maxTapsReached || myTapCount >= MAX_PK_TAPS ? 'Max 200' : `${MAX_PK_TAPS - myTapCount}`}
+                  </span>
                 </div>
               )}
             </div>

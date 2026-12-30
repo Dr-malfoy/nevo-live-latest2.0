@@ -19,6 +19,8 @@ export interface IPkParticipant {
   avatar?: string;
   level?: number;
   agoraChannel?: string;
+  rtcUid?: number;
+  isMuted?: boolean;
   score?: number;
   type?: 'video' | 'voice';
 }
@@ -41,6 +43,7 @@ export interface IPkBattleDocument extends Document {
   type: 'friend' | 'random' | 'team';
   pkMode?: PkMode;
   maxParticipants?: number;
+  pkChannelName?: string;
   roomType?: 'live' | 'party';
   partyRoomId?: Schema.Types.ObjectId;
   roomId?: Schema.Types.ObjectId;
@@ -52,9 +55,11 @@ export interface IPkBattleDocument extends Document {
   pendingInvitees?: IPkPendingInvitee[];
   scoreA: number;
   scoreB: number;
-  durationSeconds?: number;
+  durationSeconds?: number | null;
+  isUnlimitedTime?: boolean;
   startedAt: Date;
-  endsAt: Date;
+  endsAt?: Date | null;
+  expiresAt?: Date | null;
   status: 'pending' | 'active' | 'ended';
   winnerSide?: 'A' | 'B' | 'draw' | null;
   forfeitedBy?: Schema.Types.ObjectId | null;
@@ -74,6 +79,7 @@ const pkBattleSchema = new Schema<IPkBattleDocument>(
     type: { type: String, enum: ['friend', 'random', 'team'], required: true },
     pkMode: { type: String, enum: ['single', 'team_3', 'team_4'], default: 'single' },
     maxParticipants: { type: Number, default: 2, min: 2, max: 4 },
+    pkChannelName: { type: String },
     roomType: { type: String, enum: ['live', 'party'], default: 'live' },
     partyRoomId: { type: Schema.Types.ObjectId, ref: 'Room', index: true },
     roomId: { type: Schema.Types.ObjectId, ref: 'Room', index: true },
@@ -93,6 +99,8 @@ const pkBattleSchema = new Schema<IPkBattleDocument>(
         avatar: { type: String, default: '' },
         level: { type: Number, default: 1 },
         agoraChannel: String,
+        rtcUid: Number,
+        isMuted: { type: Boolean, default: false },
         score: { type: Number, default: 0 },
         type: { type: String, enum: ['video', 'voice'], default: 'video' },
       },
@@ -115,8 +123,10 @@ const pkBattleSchema = new Schema<IPkBattleDocument>(
     scoreA: { type: Number, default: 0 },
     scoreB: { type: Number, default: 0 },
     durationSeconds: { type: Number, default: 180 },
+    isUnlimitedTime: { type: Boolean, default: false },
     startedAt: { type: Date, default: Date.now },
-    endsAt: { type: Date, required: true },
+    endsAt: { type: Date, required: false, default: null },
+    expiresAt: { type: Date, required: false, default: null },
     status: {
       type: String,
       enum: ['pending', 'active', 'ended'],

@@ -20,6 +20,8 @@ export interface IChatMessageDocument extends Document {
     roomType?: 'live' | 'party' | 'pk';
     pkMode?: 'single' | 'team_3' | 'team_4';
     maxParticipants?: number;
+    isUnlimitedTime?: boolean;
+    durationSeconds?: number | null;
     hostName: string;
     title: string;
     thumbnail?: string;
@@ -65,6 +67,8 @@ const chatMessageSchema = new Schema<IChatMessageDocument>(
       roomType: { type: String, enum: ['live', 'party', 'pk'] },
       pkMode: { type: String, enum: ['single', 'team_3', 'team_4'] },
       maxParticipants: Number,
+      isUnlimitedTime: Boolean,
+      durationSeconds: Number,
       hostName: String,
       title: String,
       thumbnail: String,

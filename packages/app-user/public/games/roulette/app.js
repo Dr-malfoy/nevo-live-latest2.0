@@ -222,42 +222,52 @@ export function createRouletteApp(customConfig = {}) {
       if (els.playerCountLabel) {
         els.playerCountLabel.textContent = `${state.playerCount} ${state.playerCount === 1 ? 'Player' : 'Players'}`;
       }
-      els.balanceValue.textContent = formatCompact(state.balance);
+      els.balanceValue.textContent = Math.floor(Number(state.balance) || 0).toLocaleString('en-US');
 
-      // Winning Number Pill in Top-Right: Shown ONLY during RESULT phase, hidden when next round starts (BETTING / SPINNING)
+      // Centered 2-Second Full-Screen Result & Win Popup
       if (els.winningPill) {
         const isResult = state.phase === 'RESULT' && Boolean(state.lastResult);
-        els.winningPill.hidden = !isResult;
-
         if (isResult) {
-          const { winningNumber, color, totalWin } = state.lastResult;
-          const numColor = color || getNumberColor(winningNumber);
+          const roundKey = `${state.roundNumber}-${state.lastResult.winningNumber}`;
+          if (els.winningPill.dataset.shownRound !== roundKey) {
+            els.winningPill.dataset.shownRound = roundKey;
+            const { winningNumber, color, totalWin } = state.lastResult;
+            const numColor = color || getNumberColor(winningNumber);
+            const titleEl = document.getElementById('winPillTitle');
+            const payoutEl = document.getElementById('winPillPayout');
 
-          if (els.winPillNum) {
-            els.winPillNum.textContent = String(winningNumber);
-            els.winPillNum.className = `win-pill-ball is-${numColor}`;
-          }
-          if (els.winPillColor) {
-            if (totalWin > 0) {
-              els.winPillColor.textContent = `+${formatCompact(totalWin)}`;
-              els.winPillColor.style.color = '#fef08a';
-            } else {
-              els.winPillColor.textContent = numColor.toUpperCase();
-              if (numColor === 'red') {
-                els.winPillColor.style.color = '#fca5a5';
-              } else if (numColor === 'black') {
-                els.winPillColor.style.color = '#e2e8f0';
+            if (titleEl) {
+              titleEl.textContent = totalWin > 0 ? 'YOU WON!' : 'ROUND RESULT';
+            }
+            if (els.winPillNum) {
+              els.winPillNum.textContent = String(winningNumber);
+              els.winPillNum.className = `win-pill-ball is-${numColor}`;
+            }
+            if (els.winPillColor) {
+              els.winPillColor.textContent = `${winningNumber} • ${numColor.toUpperCase()}`;
+              els.winPillColor.style.color =
+                numColor === 'red' ? '#fca5a5' : numColor === 'black' ? '#e2e8f0' : '#86efac';
+            }
+            if (payoutEl) {
+              if (totalWin > 0) {
+                payoutEl.textContent = `+${Math.floor(Number(totalWin)).toLocaleString('en-US')} 💎`;
+                payoutEl.hidden = false;
               } else {
-                els.winPillColor.style.color = '#86efac';
+                payoutEl.textContent = '';
+                payoutEl.hidden = true;
               }
             }
-          }
 
-          els.winningPill.classList.remove('is-winner-announced');
-          void els.winningPill.offsetWidth; // Reflow to restart animation
-          els.winningPill.classList.add('is-winner-announced');
+            els.winningPill.hidden = false;
+            clearTimeout(Number(els.winningPill.dataset.hideTimer || 0));
+            const tId = window.setTimeout(() => {
+              if (els.winningPill) els.winningPill.hidden = true;
+            }, 2000);
+            els.winningPill.dataset.hideTimer = String(tId);
+          }
         } else {
-          els.winningPill.classList.remove('is-winner-announced');
+          els.winningPill.hidden = true;
+          delete els.winningPill.dataset.shownRound;
         }
       }
 
@@ -419,7 +429,7 @@ export function createRouletteApp(customConfig = {}) {
       const bal = Math.max(0, Math.floor(data.balance));
       if (game.state) game.state.balance = bal;
       if ('balance' in game) game.balance = bal;
-      if (els.balanceValue) els.balanceValue.textContent = formatCompact(bal);
+      if (els.balanceValue) els.balanceValue.textContent = Math.floor(Number(bal) || 0).toLocaleString('en-US');
     }
   });
   if (window.parent && window.parent !== window) {

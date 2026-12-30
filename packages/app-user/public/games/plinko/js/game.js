@@ -392,18 +392,40 @@ class PlinkoGame {
   }
 
   startLiveFeedSimulation() {
-    // Listen for real-time multiplayer drops from the host app
+    // Load persistent global last-25 Plinko rounds from server
+    fetch('/api/games/plinko/history')
+      .then((r) => r.json())
+      .then((res) => {
+        const list = res?.data;
+        if (Array.isArray(list) && list.length > 0) {
+          this.playerHistory = list.slice(0, 25).map((d) => ({
+            user: d.username || 'Player',
+            multiplier: Number(d.multiplier) || 0,
+            winAmount: Number(d.winAmount) || 0,
+            isMine: false,
+          }));
+          try {
+            localStorage.setItem('plinko_player_history', JSON.stringify(this.playerHistory));
+          } catch {}
+          this.renderPlayerFeed();
+        }
+      })
+      .catch(() => {});
+
+    // Listen for real-time global multiplayer drops from the host app
     window.addEventListener('message', (event) => {
       const data = event.data;
-      if (!data || typeof data !== 'object' || data.type !== 'GAME_FEED') return;
-      const item = data.item;
-      if (!item || item.isMine) return;
-      this.addPlayerFeedItem({
-        user: item.nickname || 'Player',
-        multiplier: Number(item.multiplier) || 0,
-        winAmount: Number(item.winAmount) || 0,
-        isMine: false,
-      });
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'PLINKO_GLOBAL_DROP' || data.type === 'GAME_FEED') {
+        const item = data.item;
+        if (!item || item.isMine) return;
+        this.addPlayerFeedItem({
+          user: item.username || item.nickname || 'Player',
+          multiplier: Number(item.multiplier) || 0,
+          winAmount: Number(item.winAmount) || 0,
+          isMine: false,
+        });
+      }
     });
   }
 

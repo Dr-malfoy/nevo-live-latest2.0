@@ -28,6 +28,9 @@ export interface LiveOpponentHost {
   title?: string;
   cover?: string;
   viewerCount?: number;
+  isOnline?: boolean;
+  online?: boolean;
+  isLive?: boolean;
 }
 
 export type PkModeType = 'single' | 'team_3' | 'team_4';
@@ -44,6 +47,10 @@ export interface PkParticipantInfo {
   level?: number;
   agoraChannel?: string;
   agoraToken?: string;
+  rtcUid?: number;
+  rtcToken?: string;
+  isMuted?: boolean;
+  isCameraOn?: boolean;
   score?: number;
   type?: 'video' | 'voice';
 }
@@ -63,6 +70,8 @@ export interface PkLobbyState {
   noOpponentFound?: boolean;
   pkMode?: PkModeType;
   maxParticipants?: number;
+  pkChannelName?: string;
+  pkViewerToken?: string;
   status?: 'pending' | 'active' | 'ended';
   filledSlots: number;
   totalSlots: number;
@@ -77,14 +86,17 @@ export interface LivePkBattleState {
   battleId: string;
   pkMode?: PkModeType;
   maxParticipants?: number;
+  pkChannelName?: string;
+  pkViewerToken?: string;
   filledSlots?: number;
   totalSlots?: number;
   roomType?: 'live' | 'party';
   partyRoomId?: string;
   streamIdA: string;
   streamIdB: string;
-  durationSeconds: number;
-  endsAt: string | Date;
+  durationSeconds: number | null;
+  isUnlimitedTime?: boolean;
+  endsAt: string | Date | null;
   scoreA: number;
   scoreB: number;
   participants?: PkParticipantInfo[];
@@ -153,7 +165,8 @@ export const pkApi = {
     targetStreamId?: string;
     toStreamId?: string;
     durationMinutes?: number;
-    durationSeconds?: number;
+    durationSeconds?: number | null;
+    isUnlimitedTime?: boolean;
     pkMode?: PkModeType;
     maxParticipants?: number;
     roomType?: 'live' | 'party';
@@ -164,7 +177,9 @@ export const pkApi = {
       inviterStreamId: data.inviterStreamId || data.fromStreamId,
       targetHostId: data.targetHostId || data.toHostId,
       targetStreamId: data.targetStreamId || data.toStreamId,
-      durationMinutes: data.durationMinutes || (data.durationSeconds ? Math.round(data.durationSeconds / 60) : 3),
+      durationMinutes: data.isUnlimitedTime ? 0 : (data.durationMinutes || (data.durationSeconds ? Math.round(data.durationSeconds / 60) : 3)),
+      durationSeconds: data.isUnlimitedTime ? null : (data.durationSeconds ?? undefined),
+      isUnlimitedTime: Boolean(data.isUnlimitedTime),
       pkMode: data.pkMode || 'single',
       maxParticipants: data.maxParticipants,
       roomType: data.roomType || 'live',
@@ -178,6 +193,8 @@ export const pkApi = {
   startTeamMatchmaking: async (data: {
     inviterStreamId?: string;
     durationMinutes?: number;
+    durationSeconds?: number | null;
+    isUnlimitedTime?: boolean;
     pkMode?: PkModeType;
     maxParticipants?: number;
     roomType?: 'live' | 'party';
@@ -195,6 +212,8 @@ export const pkApi = {
     pkMode?: PkModeType;
     maxParticipants?: number;
     durationMinutes?: number;
+    durationSeconds?: number | null;
+    isUnlimitedTime?: boolean;
     battleId?: string;
   }) => {
     const res = await client.post('/pk/send-player-invite', data);

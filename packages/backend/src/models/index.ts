@@ -35,6 +35,8 @@ export { RouletteRound, IRouletteRoundDocument } from './RouletteRound';
 export { RouletteBet, IRouletteBetDocument } from './RouletteBet';
 export { AviatorRound, IAviatorRoundDocument } from './AviatorRound';
 export { AviatorBet, IAviatorBetDocument } from './AviatorBet';
+export { Lucky99RoundHistory, ILucky99RoundHistoryDocument, Lucky99Slot } from './Lucky99RoundHistory';
+export { PlinkoRoundHistory, IPlinkoRoundHistoryDocument } from './PlinkoRoundHistory';
 export { DailyRewardConfig, IDailyRewardConfigDocument, IRewardTier, DEFAULT_REWARD_TIERS } from './DailyRewardConfig';
 export { DailyRewardClaim, IDailyRewardClaimDocument } from './DailyRewardClaim';
 export { VerificationRequest, IVerificationRequestDocument, IVerificationAuditEntry } from './VerificationRequest';

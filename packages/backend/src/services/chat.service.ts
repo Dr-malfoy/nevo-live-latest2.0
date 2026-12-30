@@ -562,6 +562,8 @@ export const chatService = {
         roomType?: 'live' | 'party' | 'pk';
         pkMode?: 'single' | 'team_3' | 'team_4';
         maxParticipants?: number;
+        isUnlimitedTime?: boolean;
+        durationSeconds?: number | null;
         hostName: string;
         title: string;
         thumbnail?: string;

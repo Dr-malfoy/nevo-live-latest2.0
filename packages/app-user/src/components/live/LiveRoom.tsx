@@ -1419,6 +1419,7 @@ export const LiveRoom = ({
           socket={socket}
           localMediaStream={localMediaStream}
           initialDurationSeconds={pkBattle.durationSeconds || (pkBattle.durationMinutes ? pkBattle.durationMinutes * 60 : 180)}
+          isUnlimitedTime={Boolean(pkBattle.isUnlimitedTime)}
           endsAt={pkBattle.endsAt}
           isBattleFinished={pkBattle.isFinished}
           leftHost={{

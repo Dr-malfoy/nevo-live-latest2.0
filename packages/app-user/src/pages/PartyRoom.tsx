@@ -1891,6 +1891,7 @@ export const PartyRoom = ({
           currentStreamId={id}
           socket={socket}
           initialDurationSeconds={pkBattle.durationSeconds || 180}
+          isUnlimitedTime={Boolean(pkBattle.isUnlimitedTime)}
           endsAt={pkBattle.endsAt}
           isBattleFinished={pkBattle.isFinished}
           leftHost={{

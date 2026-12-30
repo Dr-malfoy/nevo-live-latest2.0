@@ -187,19 +187,44 @@
             <span class="hold-progress" id="holdProgress" aria-hidden="true"></span>
           </button>
 
-          <!-- Bet Selector -->
-          <div class="bet-control" aria-label="Bet Amount">
-            <button type="button" class="bet-step-btn" id="btnBetDown" aria-label="Decrease bet">−</button>
-            <div class="bet-display">
-              <span class="bet-value" id="betValue" style="display:none">500</span>
-              <input id="customBetInput" type="number" inputmode="numeric" min="1" step="1" value="500" aria-label="Custom bet amount" style="width:76px;background:transparent;border:1px solid rgba(251,191,36,0.5);border-radius:8px;color:#fcd34d;font-weight:800;font-size:14px;text-align:center;outline:none;padding:2px 4px;" />
-              <span class="bet-ex-tag hidden" id="betExTag">+50% EX</span>
-            </div>
-            <button type="button" class="bet-step-btn" id="btnBetUp" aria-label="Increase bet">+</button>
-          </div>
+          <!-- Bet Amount Pill (Opens Custom Bet Modal) -->
+          <button type="button" class="bet-pill-btn" id="btnOpenBetModal" aria-label="Change Bet Amount">
+            <span>Bet: <strong id="betPillValue">500</strong></span>
+            <span class="bet-ex-tag hidden" id="betExTag">+50% EX</span>
+          </button>
+          <span class="bet-value" id="betValue" style="display:none">500</span>
+          <button type="button" id="btnBetDown" style="display:none" aria-hidden="true"></button>
+          <button type="button" id="btnBetUp" style="display:none" aria-hidden="true"></button>
         </div>
 
-        <div class="status-bar" id="statusBar" aria-live="polite">Ready</div>
+    <!-- Custom Bet Modification Modal -->
+    <div class="modal-backdrop hidden" id="betModal" role="dialog" aria-modal="true" aria-labelledby="betModalTitle">
+      <div class="modal-card bet-modal-card">
+        <div class="modal-header">
+          <h2 id="betModalTitle">Set Bet Amount</h2>
+          <button type="button" class="modal-close" id="btnCloseBetModal" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body bet-modal-body">
+          <input type="number" inputmode="numeric" id="betModalInput" class="bet-modal-input" min="1" placeholder="Enter bet amount" />
+          <div class="bet-preset-grid">
+            <button type="button" class="bet-preset-btn" data-preset="10">10</button>
+            <button type="button" class="bet-preset-btn" data-preset="50">50</button>
+            <button type="button" class="bet-preset-btn" data-preset="100">100</button>
+            <button type="button" class="bet-preset-btn" data-preset="500">500</button>
+            <button type="button" class="bet-preset-btn" data-preset="1000">1,000</button>
+            <button type="button" class="bet-preset-btn" data-preset="5000">5,000</button>
+            <button type="button" class="bet-preset-btn" data-preset="10000">10,000</button>
+            <button type="button" class="bet-preset-btn bet-preset-max" data-preset="MAX">MAX</button>
+          </div>
+          <div class="bet-modal-actions">
+            <button type="button" class="bet-modal-cancel" id="btnCancelBetModal">Cancel</button>
+            <button type="button" class="bet-modal-confirm" id="btnConfirmBetModal">Confirm</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="status-bar" id="statusBar" aria-live="polite">Ready</div>
       </footer>
 
       <!-- Big Win / Lucky Wheel Celebration Overlay -->

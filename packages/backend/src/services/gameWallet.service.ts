@@ -1,4 +1,4 @@
-import { User, Transaction } from '../models';
+import { User, Transaction, PlinkoRoundHistory } from '../models';
 import { AppError } from '../middleware/errorHandler';
 import { hostGameRewardService } from './hostGameReward.service';
 import { getIO } from '../socket';
@@ -103,7 +103,7 @@ export const gameWalletService = {
     const updatedUser = await User.findByIdAndUpdate(
       userId,
       { $inc: { diamonds: payout } },
-      { new: true, select: 'diamonds nickname' }
+      { new: true, select: 'diamonds nickname avatar' }
     ).lean();
 
     if (!updatedUser) {
@@ -127,10 +127,31 @@ export const gameWalletService = {
 
     try {
       const mult = betTx.amount > 0 ? Math.round((payout / betTx.amount) * 100) / 100 : 0;
+      const username = updatedUser.nickname || 'Player';
+      if (gameKey === 'plinko') {
+        const doc = await PlinkoRoundHistory.create({
+          userId,
+          username,
+          avatar: (updatedUser as any).avatar,
+          betAmount: betTx.amount,
+          multiplier: mult,
+          winAmount: payout,
+        });
+        getIO().emit('plinko:global_drop', {
+          _id: String(doc._id),
+          userId,
+          username,
+          avatar: (updatedUser as any).avatar,
+          betAmount: betTx.amount,
+          multiplier: mult,
+          winAmount: payout,
+          createdAt: doc.createdAt,
+        });
+      }
       getIO().emit('game:feed', {
         gameKey,
         userId,
-        nickname: updatedUser.nickname || 'Player',
+        nickname: username,
         multiplier: mult,
         winAmount: payout,
         betAmount: betTx.amount,

@@ -77,12 +77,42 @@ const pkBattleLikesMap = new Map<string, Set<string>>();
 
 // Throttled + batched +1 PK tap boost state (Flower / Egg buttons)
 const PK_TAP_MAX_PER_SECOND = 10;
+const PK_TAP_MAX_PER_USER_PER_BATTLE = 200;
 const PK_TAP_FLUSH_MS = 250;
 const pkTapRateMap = new Map<string, { windowStart: number; count: number }>();
+const pkUserTapCountsMap = new Map<string, Map<string, number>>();
+const pkBattleHostsCache = new Map<
+  string,
+  { hostIds: Set<string>; isActive: boolean; loadedAt: number }
+>();
 const pkTapBoostBuffer = new Map<
   string,
   { deltaA: number; deltaB: number; timer: NodeJS.Timeout | null }
 >();
+
+const getPkBattleTapMeta = async (battleId: string) => {
+  const cached = pkBattleHostsCache.get(battleId);
+  if (cached && Date.now() - cached.loadedAt < 10_000) {
+    return cached;
+  }
+  const { PkBattle } = await import('../models/PkBattle');
+  const battle = await PkBattle.findById(battleId)
+    .select('status teamA teamB participants.userId')
+    .lean();
+  const hostIds = new Set<string>();
+  if (battle) {
+    (battle.teamA || []).forEach((id: any) => id && hostIds.add(String(id)));
+    (battle.teamB || []).forEach((id: any) => id && hostIds.add(String(id)));
+    (battle.participants || []).forEach((p: any) => p?.userId && hostIds.add(String(p.userId)));
+  }
+  const meta = {
+    hostIds,
+    isActive: battle?.status === 'active',
+    loadedAt: Date.now(),
+  };
+  pkBattleHostsCache.set(battleId, meta);
+  return meta;
+};
 
 const flushPkTapBoost = async (battleId: string) => {
   const entry = pkTapBoostBuffer.get(battleId);
@@ -107,6 +137,8 @@ const flushPkTapBoost = async (battleId: string) => {
     );
     if (!battle) {
       pkTapBoostBuffer.delete(battleId);
+      pkUserTapCountsMap.delete(battleId);
+      pkBattleHostsCache.delete(battleId);
       return;
     }
 
@@ -302,7 +334,11 @@ export const registerStreamHandlers = (socket: Socket): void => {
     try {
       const { PkBattle } = await import('../models/PkBattle');
       const activeBattle = await PkBattle.findOne({
-        $or: [{ streamIdA: streamId }, { streamIdB: streamId }],
+        $or: [
+          { streamIdA: streamId },
+          { streamIdB: streamId },
+          { 'participants.streamId': streamId },
+        ],
         status: 'active',
       }).lean();
 
@@ -322,22 +358,31 @@ export const registerStreamHandlers = (socket: Socket): void => {
 
         socket.emit('pk:live:start', {
           battleId: activeBattle._id,
+          isUnlimitedTime: Boolean((activeBattle as any).isUnlimitedTime),
           pkMode: activeBattle.pkMode || 'single',
           maxParticipants: activeBattle.maxParticipants || 2,
-          participants: (activeBattle.participants || []).map((p: any) => {
+          pkChannelName: (activeBattle.maxParticipants || 2) >= 3 ? ((activeBattle as any).pkChannelName || `team_pk_${activeBattle._id.toString()}`) : undefined,
+          pkViewerToken: (activeBattle.maxParticipants || 2) >= 3 ? generateAgoraToken(((activeBattle as any).pkChannelName || `team_pk_${activeBattle._id.toString()}`), 0, 'subscriber') : undefined,
+          participants: (activeBattle.participants || []).map((p: any, idx: number) => {
             const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
+            const slotIdx = p.slotIndex ?? idx;
+            const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
+            const sharedCh = (activeBattle.maxParticipants || 2) >= 3 ? ((activeBattle as any).pkChannelName || `team_pk_${activeBattle._id.toString()}`) : undefined;
             return {
               userId: p.userId?.toString(),
               streamId: p.streamId || '',
               roomId: p.roomId || p.streamId || '',
               roomType: p.roomType || 'live',
               side: p.side || 'A',
-              slotIndex: p.slotIndex ?? 0,
+              slotIndex: slotIdx,
               nickname: p.nickname || 'Host',
               avatar: p.avatar || '',
               level: p.level || 1,
               agoraChannel: ch,
               agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+              rtcUid,
+              rtcToken: sharedCh ? generateAgoraToken(sharedCh, rtcUid, 'publisher') : undefined,
+              isMuted: Boolean(p.isMuted),
               score: p.score || 0,
               type: p.type || 'video',
               isCameraOn: (p.type || 'video') !== 'voice',
@@ -729,7 +774,11 @@ export const registerStreamHandlers = (socket: Socket): void => {
     try {
       const { PkBattle } = await import('../models/PkBattle');
       const activeBattle = await PkBattle.findOne({
-        $or: [{ streamIdA: streamId }, { streamIdB: streamId }],
+        $or: [
+          { streamIdA: streamId },
+          { streamIdB: streamId },
+          { 'participants.streamId': streamId },
+        ],
         status: 'active',
       });
       if (activeBattle) {
@@ -1343,7 +1392,11 @@ export const registerStreamHandlers = (socket: Socket): void => {
     try {
       const { PkBattle } = await import('../models/PkBattle');
       const activePk = await PkBattle.findOne({
-        $or: [{ streamIdA: streamId }, { streamIdB: streamId }],
+        $or: [
+          { streamIdA: streamId },
+          { streamIdB: streamId },
+          { 'participants.streamId': streamId },
+        ],
         status: 'active',
       });
       if (activePk) {
@@ -1419,10 +1472,10 @@ export const registerStreamHandlers = (socket: Socket): void => {
     }
   });
 
-  // Free +1 PK tap boost (Flower = left/Team A, Egg = right/Team B) with per-user rate limit & batched DB $inc
+  // Free +1 PK tap boost (Flower = left/Team A, Egg = right/Team B) with host self-tap block, 200-tap per-user cap, & batched DB $inc
   socket.on(
     'pk:tap_boost',
-    (data: { pkId?: string; battleId?: string; targetSide?: 'left' | 'right'; side?: 'A' | 'B' }) => {
+    async (data: { pkId?: string; battleId?: string; targetSide?: 'left' | 'right'; side?: 'A' | 'B' }) => {
       try {
         const battleId = String(data?.pkId || data?.battleId || '').trim();
         if (!battleId) return;
@@ -1437,15 +1490,56 @@ export const registerStreamHandlers = (socket: Socket): void => {
             : null;
         if (!targetSide) return;
 
-        const rawUserId = socket.data.user?.userId;
-        const userKey = `${battleId}:${rawUserId ? String(rawUserId) : socket.id}`;
+        const rawUserId = socket.data.user?.userId ? String(socket.data.user.userId) : '';
+        const meta = await getPkBattleTapMeta(battleId);
+        if (!meta.isActive) return;
+
+        // Block active PK hosts from tapping to boost their own score
+        if (rawUserId && meta.hostIds.has(rawUserId)) {
+          socket.emit('pk:tap_boost:rejected', {
+            battleId,
+            reason: 'host_blocked',
+            message: 'Hosts cannot tap to boost their own PK score',
+          });
+          return;
+        }
+
+        const userIdentity = rawUserId || socket.id;
+        let battleCounts = pkUserTapCountsMap.get(battleId);
+        if (!battleCounts) {
+          battleCounts = new Map<string, number>();
+          pkUserTapCountsMap.set(battleId, battleCounts);
+        }
+        const currentCount = battleCounts.get(userIdentity) || 0;
+        if (currentCount >= PK_TAP_MAX_PER_USER_PER_BATTLE) {
+          socket.emit('pk:tap_boost:cap', {
+            battleId,
+            maxTapsReached: true,
+            tapCount: currentCount,
+            maxTaps: PK_TAP_MAX_PER_USER_PER_BATTLE,
+          });
+          return;
+        }
+
+        const rateKey = `${battleId}:${userIdentity}`;
         const now = Date.now();
-        const rate = pkTapRateMap.get(userKey);
+        const rate = pkTapRateMap.get(rateKey);
         if (!rate || now - rate.windowStart >= 1000) {
-          pkTapRateMap.set(userKey, { windowStart: now, count: 1 });
+          pkTapRateMap.set(rateKey, { windowStart: now, count: 1 });
         } else {
           if (rate.count >= PK_TAP_MAX_PER_SECOND) return;
           rate.count += 1;
+        }
+
+        const nextCount = currentCount + 1;
+        battleCounts.set(userIdentity, nextCount);
+        if (nextCount >= PK_TAP_MAX_PER_USER_PER_BATTLE) {
+          socket.emit('pk:tap_boost:cap', {
+            battleId,
+            maxTapsReached: true,
+            tapCount: nextCount,
+            maxTaps: PK_TAP_MAX_PER_USER_PER_BATTLE,
+          });
         }
 
         let buf = pkTapBoostBuffer.get(battleId);
@@ -1482,6 +1576,8 @@ export const registerStreamHandlers = (socket: Socket): void => {
         targetHostId: data.targetHostId,
         targetStreamId: data.targetStreamId,
         durationMinutes: Number(data.durationMinutes) || 3,
+        durationSeconds: data.durationSeconds === null ? null : data.durationSeconds !== undefined ? Number(data.durationSeconds) : undefined,
+        isUnlimitedTime: Boolean(data.isUnlimitedTime),
         pkMode: data.pkMode,
         maxParticipants: data.maxParticipants ? Number(data.maxParticipants) : undefined,
         roomType: data.roomType,
@@ -1573,6 +1669,32 @@ export const registerStreamHandlers = (socket: Socket): void => {
       roomId,
       muted: Boolean(data?.muted),
     });
+  });
+
+  socket.on('pk:team:mic_toggle', async (data: { battleId?: string; userId?: string; isMuted?: boolean }) => {
+    try {
+      const battleId = String(data?.battleId || '').trim();
+      const uid = String(data?.userId || socket.data.user?.userId || '').trim();
+      if (!battleId || !uid) return;
+      const isMuted = Boolean(data?.isMuted);
+      const { PkBattle } = await import('../models/PkBattle');
+      const battle = await PkBattle.findOneAndUpdate(
+        { _id: battleId, 'participants.userId': uid },
+        { $set: { 'participants.$.isMuted': isMuted } },
+        { new: true }
+      ).lean();
+      const payload = { battleId, userId: uid, isMuted };
+      const io = getIO();
+      io.to(`pk:${battleId}`).emit('pk:team:mic_toggle', payload);
+      if (battle) {
+        if (battle.streamIdA) io.to(`stream:${battle.streamIdA.toString()}`).emit('pk:team:mic_toggle', payload);
+        if (battle.streamIdB) io.to(`stream:${battle.streamIdB.toString()}`).emit('pk:team:mic_toggle', payload);
+        if (battle.partyRoomId) io.to(`room:${battle.partyRoomId.toString()}`).emit('pk:team:mic_toggle', payload);
+        for (const p of battle.participants || []) {
+          if ((p as any).streamId) io.to(`stream:${(p as any).streamId}`).emit('pk:team:mic_toggle', payload);
+        }
+      }
+    } catch {}
   });
 
   // PK-only subscriber token renewal for long PK battles (backward-compatible optional event)

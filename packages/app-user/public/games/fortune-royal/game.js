@@ -866,6 +866,50 @@
   el.btnBetDown.addEventListener("click", () => stepCustomBet(-1));
   el.btnBetUp.addEventListener("click", () => stepCustomBet(1));
 
+  // Bet Amount Pill + Custom Bet Modal
+  const btnOpenBetModal = document.getElementById("btnOpenBetModal");
+  const betPillValue = document.getElementById("betPillValue");
+  const betModal = document.getElementById("betModal");
+  const betModalInput = document.getElementById("betModalInput");
+  const btnCloseBetModal = document.getElementById("btnCloseBetModal");
+  const btnCancelBetModal = document.getElementById("btnCancelBetModal");
+  const btnConfirmBetModal = document.getElementById("btnConfirmBetModal");
+
+  const syncBetPill = () => {
+    if (betPillValue) betPillValue.textContent = formatNumber(getTotalBet());
+  };
+  syncBetPill();
+
+  if (btnOpenBetModal && betModal && betModalInput) {
+    const closeBetModal = () => betModal.classList.add("hidden");
+    btnOpenBetModal.addEventListener("click", () => {
+      if (state.spinning) return;
+      betModalInput.value = String(state.customBet || getBaseBet());
+      betModal.classList.remove("hidden");
+      setTimeout(() => betModalInput.focus(), 50);
+    });
+    btnCloseBetModal?.addEventListener("click", closeBetModal);
+    btnCancelBetModal?.addEventListener("click", closeBetModal);
+    betModal.addEventListener("click", (e) => {
+      if (e.target === betModal) closeBetModal();
+    });
+    betModal.querySelectorAll(".bet-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.getAttribute("data-preset");
+        betModalInput.value = val === "MAX" ? String(Math.max(1, state.diamonds)) : String(val);
+      });
+    });
+    btnConfirmBetModal?.addEventListener("click", () => {
+      const parsed = Math.floor(Number(betModalInput.value));
+      if (!Number.isFinite(parsed) || parsed < 1) return;
+      const clamped = state.diamonds > 0 ? Math.min(parsed, state.diamonds) : parsed;
+      state.customBet = clamped;
+      updateBetDisplay();
+      syncBetPill();
+      closeBetModal();
+    });
+  }
+
   el.btnSound.addEventListener("click", () => {
     const next = !SlotAudio.isEnabled();
     SlotAudio.setEnabled(next);

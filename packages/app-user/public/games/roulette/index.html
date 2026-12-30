@@ -131,11 +131,16 @@
               </div>
             </button>
 
-            <!-- Winning Number Display (Shown during RESULT phase in empty space next to recent numbers) -->
+            <!-- Centered Full-Screen Winning Number & Payout Popup (2s auto-dismiss) -->
             <div class="winning-pill" id="winningPill" aria-label="Winning Number" role="status" hidden>
-              <span class="win-pill-title">WIN</span>
-              <span class="win-pill-ball is-green" id="winPillNum">0</span>
-              <span class="win-pill-color" id="winPillColor">GREEN</span>
+              <div class="winning-pill-card">
+                <span class="win-pill-title" id="winPillTitle">ROUND RESULT</span>
+                <div class="win-pill-result-row">
+                  <span class="win-pill-ball is-green" id="winPillNum">0</span>
+                  <span class="win-pill-color" id="winPillColor">GREEN</span>
+                </div>
+                <div class="win-pill-payout" id="winPillPayout" hidden></div>
+              </div>
             </div>
           </div>
         </div>

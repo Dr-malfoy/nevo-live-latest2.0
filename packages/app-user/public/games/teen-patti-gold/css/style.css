@@ -72,14 +72,19 @@ body {
 
 .game-stage {
   position: relative;
-  width: min(100dvw, calc(100dvh * 0.5625));
-  height: 100dvh;
+  width: calc(100% - 40px);
+  max-width: 380px;
+  height: calc(100dvh - 40px);
   max-height: 920px;
+  margin: 20px auto;
+  padding: 5px;
+  box-sizing: border-box;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   container-type: inline-size;
+  border-radius: 16px;
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.65), 0 0 0 2px rgb(244 180 26 / 0.35);
 }
 
@@ -90,14 +95,18 @@ body {
     width: 100%;
     height: 100dvh;
     overflow: hidden;
+    display: grid;
+    place-items: center;
   }
   .game-stage {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    max-width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
+    position: relative;
+    width: calc(100% - 40px);
+    max-width: 380px;
+    height: calc(100dvh - 40px);
+    max-height: calc(100dvh - 40px);
+    margin: 20px auto;
+    padding: 5px;
+    box-sizing: border-box;
     overflow: hidden;
     box-shadow: none;
   }
@@ -1311,11 +1320,15 @@ body {
 
 .result-showcase {
   width: 100%;
+  max-width: 92vw;
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding-top: 18px;
+  padding: 12px 8px 0;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 /* ── Winning Letter Badge (A, B, C) ── */
@@ -1343,6 +1356,8 @@ body {
   flex-direction: column;
   align-items: center;
   width: 100%;
+  max-width: 280px;
+  margin-inline: auto;
 }
 
 /* 3 Winning cards standing behind WIN */
@@ -1350,7 +1365,9 @@ body {
   display: flex;
   justify-content: center;
   align-items: flex-end;
-  gap: 3px;
+  width: 100%;
+  max-width: 260px;
+  gap: 6px;
   position: relative;
   z-index: 1;
 }
@@ -1409,7 +1426,9 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: clamp(210px, 62cqi, 280px);
+  width: 100%;
+  max-width: 280px;
+  min-width: 0;
   margin-top: clamp(-46px, -12.5cqi, -36px);
   padding-bottom: 4px;
   z-index: 3;
@@ -1709,10 +1728,11 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 6px 8px max(8px, env(safe-area-inset-bottom));
+  gap: 4px;
+  padding: 6px 4px max(10px, env(safe-area-inset-bottom));
   box-sizing: border-box;
   flex-shrink: 0;
+  overflow: visible;
   background: linear-gradient(to top, rgba(20, 2, 10, 0.94), rgba(48, 6, 22, 0.72), transparent);
 }
 
@@ -1723,6 +1743,32 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  padding: 3px 2px;
+  overflow: visible;
+}
+
+@media (max-width: 540px) {
+  .bottom-dock .chip-btn,
+  .chips-rack .chip-btn {
+    width: clamp(28px, 8.2vw, 38px) !important;
+    height: auto !important;
+    aspect-ratio: 1 !important;
+    font-size: clamp(0.54rem, 2.2vw, 0.7rem) !important;
+    flex-shrink: 0 !important;
+  }
+  .bottom-dock input,
+  .bottom-dock .custom-bet-input {
+    width: clamp(42px, 13vw, 60px) !important;
+    min-width: 0 !important;
+    padding: 4px 6px !important;
+    font-size: clamp(0.65rem, 2.6vw, 0.8rem) !important;
+  }
+  .bottom-dock .repeat-btn {
+    padding: 5px 8px !important;
+    font-size: clamp(0.58rem, 2.4vw, 0.72rem) !important;
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
 }
 
 .balance-pill {

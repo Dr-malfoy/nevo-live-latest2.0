@@ -43,9 +43,27 @@ export const IframeGamePage = ({ gameKey, title, src }: IframeGamePageProps) => 
         },
       });
     };
+    const onLucky99Result = (data: any) => {
+      if (gameKey !== 'lucky-99' || !data) return;
+      postToGame({ type: 'LUCKY99_ROUND_RESULT', item: data });
+    };
+    const onPlinkoGlobalDrop = (data: any) => {
+      if (gameKey !== 'plinko' || !data) return;
+      postToGame({
+        type: 'PLINKO_GLOBAL_DROP',
+        item: {
+          ...data,
+          isMine: Boolean(user?._id && String(data.userId) === String(user._id)),
+        },
+      });
+    };
     socket.on('game:feed', onGameFeed);
+    socket.on('lucky99:round_result', onLucky99Result);
+    socket.on('plinko:global_drop', onPlinkoGlobalDrop);
     return () => {
       socket.off('game:feed', onGameFeed);
+      socket.off('lucky99:round_result', onLucky99Result);
+      socket.off('plinko:global_drop', onPlinkoGlobalDrop);
     };
   }, [socket, gameKey, user?._id]);
 

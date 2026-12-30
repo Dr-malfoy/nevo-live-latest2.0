@@ -84,13 +84,15 @@ export const pkController = {
   async inviteLivePk(req: Request, res: Response, next: NextFunction) {
     try {
       const inviterId = req.user!.userId;
-      const { inviterStreamId, targetHostId, targetStreamId, durationMinutes, pkMode, maxParticipants, roomType, partyRoomId, battleId } = req.body;
+      const { inviterStreamId, targetHostId, targetStreamId, durationMinutes, durationSeconds, isUnlimitedTime, pkMode, maxParticipants, roomType, partyRoomId, battleId } = req.body;
       const result = await pkService.inviteLivePk({
         inviterId,
         inviterStreamId,
         targetHostId,
         targetStreamId,
         durationMinutes: Number(durationMinutes) || 3,
+        durationSeconds: durationSeconds === null ? null : durationSeconds !== undefined ? Number(durationSeconds) : undefined,
+        isUnlimitedTime: Boolean(isUnlimitedTime),
         pkMode,
         maxParticipants: maxParticipants ? Number(maxParticipants) : undefined,
         roomType,
@@ -104,11 +106,13 @@ export const pkController = {
   async startTeamMatchmaking(req: Request, res: Response, next: NextFunction) {
     try {
       const inviterId = req.user!.userId;
-      const { inviterStreamId, durationMinutes, pkMode, maxParticipants, roomType, partyRoomId, targetHostIds } = req.body;
+      const { inviterStreamId, durationMinutes, durationSeconds, isUnlimitedTime, pkMode, maxParticipants, roomType, partyRoomId, targetHostIds } = req.body;
       const result = await pkService.startTeamMatchmaking({
         inviterId,
         inviterStreamId,
         durationMinutes: Number(durationMinutes) || 3,
+        durationSeconds: durationSeconds === null ? null : durationSeconds !== undefined ? Number(durationSeconds) : undefined,
+        isUnlimitedTime: Boolean(isUnlimitedTime),
         pkMode,
         maxParticipants: maxParticipants ? Number(maxParticipants) : undefined,
         roomType,
@@ -122,7 +126,7 @@ export const pkController = {
   async sendPlayerPkInvite(req: Request, res: Response, next: NextFunction) {
     try {
       const inviterId = req.user!.userId;
-      const { targetUserId, roomId, roomType, pkMode, maxParticipants, durationMinutes, battleId } = req.body;
+      const { targetUserId, roomId, roomType, pkMode, maxParticipants, durationMinutes, durationSeconds, isUnlimitedTime, battleId } = req.body;
       const result = await pkService.sendPlayerPkInvite({
         inviterId,
         targetUserId,
@@ -131,6 +135,8 @@ export const pkController = {
         pkMode,
         maxParticipants: maxParticipants ? Number(maxParticipants) : undefined,
         durationMinutes: Number(durationMinutes) || 3,
+        durationSeconds: durationSeconds === null ? null : durationSeconds !== undefined ? Number(durationSeconds) : undefined,
+        isUnlimitedTime: Boolean(isUnlimitedTime),
         battleId,
       });
       sendSuccess(res, result, 'PK challenge sent to Messenger', 201);
