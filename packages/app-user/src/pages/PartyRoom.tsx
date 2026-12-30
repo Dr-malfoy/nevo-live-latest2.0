@@ -2055,8 +2055,13 @@ export const PartyRoom = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3 mt-4">
               {[
+                {
+                  label: 'Teen Patti Gold',
+                  path: '/game/teen-patti-gold',
+                  cover: '/assest/game_cover/teen_patti_gold.jpeg',
+                },
                 {
                   label: 'Fly High',
                   path: '/game/aviator',
@@ -2093,6 +2098,17 @@ export const PartyRoom = ({
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setGamesSheetOpen(false);
+                navigate('/games');
+              }}
+              className="mt-3 w-full py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 active:scale-[0.98] border border-white/15 text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 transition"
+            >
+              <PiGameControllerFill className="w-4 h-4 text-emerald-400" />
+              <span>All Games</span>
+            </button>
           </div>
         </div>
       )}
