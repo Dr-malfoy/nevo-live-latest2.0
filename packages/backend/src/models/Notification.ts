@@ -57,6 +57,8 @@ const notificationSchema = new Schema<INotificationDocument>(
         'rate_updated',
         'order',
         'withdrawal',
+        'wallet_transactions',
+        'security_alerts',
         'agent_linked',
         'recharge',
         'system',

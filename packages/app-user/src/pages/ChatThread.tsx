@@ -43,7 +43,7 @@ import { securityApi } from '../api/economy.api';
 import { optional } from '../api/pending';
 import { useAuthStore, useSocketStore, useUIStore, useCallStore } from '../stores';
 import { Avatar } from '../components/user';
-import { GiftPanel } from '../components/stream';
+import { ChatGiftDrawer } from '../components/chat/ChatGiftDrawer';
 import { Modal } from '../components/ui';
 import { CoinIcon, DiamondIcon } from '../components/ui/CurrencyIcon';
 import { CallScreen } from '../components/call/CallScreen';
@@ -3114,10 +3114,16 @@ export const ChatThread = () => {
         </div>
       </Modal>
 
-      {/* Send Gift Modal */}
-      <Modal isOpen={showGift} onClose={() => setShowGift(false)} title="Send a gift">
-        {other?._id && <GiftPanel receiverId={other._id} onSend={handleSendGift} />}
-      </Modal>
+      {/* Send Gift Half-Window Bottom Sheet Drawer */}
+      {other?._id && (
+        <ChatGiftDrawer
+          isOpen={showGift}
+          onClose={() => setShowGift(false)}
+          recipientName={other.nickname || 'User'}
+          recipientAvatar={other.avatar}
+          onSend={handleSendGift}
+        />
+      )}
 
       {/* ── Set Call Price Modal ─────────────────────────────────────── */}
       <Modal

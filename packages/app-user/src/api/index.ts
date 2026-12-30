@@ -1,4 +1,10 @@
-export { authApi } from './auth.api';
+export {
+  authApi,
+  PENDING_REFERRAL_KEY,
+  getPendingReferralCode,
+  setPendingReferralCode,
+  clearPendingReferralCode,
+} from './auth.api';
 export { streamsApi } from './streams.api';
 export { usersApi } from './users.api';
 export { giftsApi } from './gifts.api';

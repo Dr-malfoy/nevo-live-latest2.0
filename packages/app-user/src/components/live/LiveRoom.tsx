@@ -13,6 +13,7 @@ import { LiveSkeleton } from './LiveSkeleton';
 import { HostCameraPreview } from './HostCameraPreview';
 import { FilterPicker } from './FilterPicker';
 import { LiveToolsSheet } from './LiveToolsSheet';
+import { PKToolsSheet } from './pk/PKToolsSheet';
 import { TopGifterSeats } from './TopGifterSeats';
 import { MicRequestBanner } from './MicRequestBanner';
 import { LiveDataModal } from './LiveDataModal';
@@ -983,7 +984,7 @@ export const LiveRoom = ({
               onOpenPK={isHost ? () => setShowPKModal(true) : undefined}
               onOpenGames={() => {
                 useLivePlayerStore.getState().setMinimized(true);
-                navigate('/games');
+                navigate('/game/teen-patti-gold');
               }}
             />
           }
@@ -1148,58 +1149,114 @@ export const LiveRoom = ({
         }}
       />
 
-      <LiveToolsSheet
-        isOpen={toolsOpen}
-        onClose={() => setToolsOpen(false)}
-        isHost={isHost}
-        videoEnabled={videoEnabled}
-        cameraOn={cameraOn}
-        micOn={micOn}
-        isSpeaker={isSpeaker}
-        micRequestPending={micRequestPending}
-        onRequestMic={onRequestMic}
-        speakers={speakers}
-        pendingMicRequester={pendingMicRequester}
-        onAcceptMicRequest={onAcceptMicRequest}
-        onDeclineMicRequest={onDeclineMicRequest}
-        cameraApproved={cameraApproved}
-        cameraRequestPending={cameraRequestPending}
-        onRequestCamera={onRequestCamera}
-        pendingCameraRequester={pendingCameraRequester}
-        onAcceptCameraRequest={onAcceptCameraRequest}
-        onDeclineCameraRequest={onDeclineCameraRequest}
-        onToggleSpeakerCamera={onToggleSpeakerCamera}
-        onMuteSpeaker={onMuteSpeaker}
-        onKickSpeaker={onKickSpeaker}
-        onOpenInviteCall={() => setCoSpeakerInviteOpen(true)}
-        onToggleCamera={onToggleCamera}
-        onToggleMic={onToggleMic}
-        onSwitchCamera={handleSwitchCamera}
-        onToggleFilters={onToggleFilters}
-        onOpenGift={onOpenGift}
-        onShare={handleShare}
-        onInvite={() => setInviteOpen(true)}
-        onReport={onReport}
-        onOpenLiveData={() => setShowLiveData(true)}
-        onOpenMessenger={() => setShowMessenger(true)}
-        onOpenBeauty={() => setShowBeauty(true)}
-        onToggleMirror={handleToggleMirror}
-        mirrorOn={mirrorOn}
-        cameraFitMode={cameraFitMode}
-        onToggleCameraFit={handleToggleCameraFit}
-        onToggleNoiseReduction={() => setNoiseReductionOn((n) => !n)}
-        noiseReductionOn={noiseReductionOn}
-        onOpenPK={() => setShowPKModal(true)}
-        onOpenPKRank={() => setShowPKRank(true)}
-        onOpenRewards={() => setShowRewards(true)}
-        onOpenGiftGallery={() => setShowGiftGallery(true)}
-        onOpenGames={() => {
-          setToolsOpen(false);
-          useLivePlayerStore.getState().setMinimized(true);
-          navigate('/games');
-        }}
-        onOpenMakeAWish={isHost ? () => setShowWishModal(true) : undefined}
-      />
+      {pkBattle ? (
+        <PKToolsSheet
+          isOpen={toolsOpen}
+          onClose={() => setToolsOpen(false)}
+          isHost={isHost}
+          videoEnabled={videoEnabled}
+          cameraOn={cameraOn}
+          micOn={micOn}
+          isSpeaker={isSpeaker}
+          micRequestPending={micRequestPending}
+          onRequestMic={onRequestMic}
+          speakers={speakers}
+          pendingMicRequester={pendingMicRequester}
+          onAcceptMicRequest={onAcceptMicRequest}
+          onDeclineMicRequest={onDeclineMicRequest}
+          cameraApproved={cameraApproved}
+          cameraRequestPending={cameraRequestPending}
+          onRequestCamera={onRequestCamera}
+          pendingCameraRequester={pendingCameraRequester}
+          onAcceptCameraRequest={onAcceptCameraRequest}
+          onDeclineCameraRequest={onDeclineCameraRequest}
+          onToggleSpeakerCamera={onToggleSpeakerCamera}
+          onMuteSpeaker={onMuteSpeaker}
+          onKickSpeaker={onKickSpeaker}
+          onOpenInviteCall={() => setCoSpeakerInviteOpen(true)}
+          onToggleCamera={onToggleCamera}
+          onToggleMic={onToggleMic}
+          onSwitchCamera={handleSwitchCamera}
+          onToggleFilters={onToggleFilters}
+          onOpenGift={onOpenGift}
+          onShare={handleShare}
+          onInvite={() => setInviteOpen(true)}
+          onReport={onReport}
+          onOpenLiveData={() => setShowLiveData(true)}
+          onOpenMessenger={() => setShowMessenger(true)}
+          onOpenBeauty={() => setShowBeauty(true)}
+          onToggleMirror={handleToggleMirror}
+          mirrorOn={mirrorOn}
+          cameraFitMode={cameraFitMode}
+          onToggleCameraFit={handleToggleCameraFit}
+          onToggleNoiseReduction={() => setNoiseReductionOn((n) => !n)}
+          noiseReductionOn={noiseReductionOn}
+          onOpenPK={() => setShowPKModal(true)}
+          onOpenPKRank={() => setShowPKRank(true)}
+          onOpenRewards={() => setShowRewards(true)}
+          onOpenGiftGallery={() => setShowGiftGallery(true)}
+          onOpenGames={() => {
+            setToolsOpen(false);
+            useLivePlayerStore.getState().setMinimized(true);
+            navigate('/games');
+          }}
+          onOpenMakeAWish={isHost ? () => setShowWishModal(true) : undefined}
+          onEndPK={isHost && pkBattle?.battleId ? () => onEndPkBattle?.(pkBattle.battleId) : undefined}
+        />
+      ) : (
+        <LiveToolsSheet
+          isOpen={toolsOpen}
+          onClose={() => setToolsOpen(false)}
+          isHost={isHost}
+          videoEnabled={videoEnabled}
+          cameraOn={cameraOn}
+          micOn={micOn}
+          isSpeaker={isSpeaker}
+          micRequestPending={micRequestPending}
+          onRequestMic={onRequestMic}
+          speakers={speakers}
+          pendingMicRequester={pendingMicRequester}
+          onAcceptMicRequest={onAcceptMicRequest}
+          onDeclineMicRequest={onDeclineMicRequest}
+          cameraApproved={cameraApproved}
+          cameraRequestPending={cameraRequestPending}
+          onRequestCamera={onRequestCamera}
+          pendingCameraRequester={pendingCameraRequester}
+          onAcceptCameraRequest={onAcceptCameraRequest}
+          onDeclineCameraRequest={onDeclineCameraRequest}
+          onToggleSpeakerCamera={onToggleSpeakerCamera}
+          onMuteSpeaker={onMuteSpeaker}
+          onKickSpeaker={onKickSpeaker}
+          onOpenInviteCall={() => setCoSpeakerInviteOpen(true)}
+          onToggleCamera={onToggleCamera}
+          onToggleMic={onToggleMic}
+          onSwitchCamera={handleSwitchCamera}
+          onToggleFilters={onToggleFilters}
+          onOpenGift={onOpenGift}
+          onShare={handleShare}
+          onInvite={() => setInviteOpen(true)}
+          onReport={onReport}
+          onOpenLiveData={() => setShowLiveData(true)}
+          onOpenMessenger={() => setShowMessenger(true)}
+          onOpenBeauty={() => setShowBeauty(true)}
+          onToggleMirror={handleToggleMirror}
+          mirrorOn={mirrorOn}
+          cameraFitMode={cameraFitMode}
+          onToggleCameraFit={handleToggleCameraFit}
+          onToggleNoiseReduction={() => setNoiseReductionOn((n) => !n)}
+          noiseReductionOn={noiseReductionOn}
+          onOpenPK={() => setShowPKModal(true)}
+          onOpenPKRank={() => setShowPKRank(true)}
+          onOpenRewards={() => setShowRewards(true)}
+          onOpenGiftGallery={() => setShowGiftGallery(true)}
+          onOpenGames={() => {
+            setToolsOpen(false);
+            useLivePlayerStore.getState().setMinimized(true);
+            navigate('/games');
+          }}
+          onOpenMakeAWish={isHost ? () => setShowWishModal(true) : undefined}
+        />
+      )}
 
       {isHost && stream?._id && (
         <MakeAWishModal

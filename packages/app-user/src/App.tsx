@@ -12,6 +12,7 @@ import { IframeGamePage } from './components/games/IframeGamePage';
 import { GlobalLivePlayer } from './components/live';
 import { GlobalPartyPlayer } from './components/party/GlobalPartyPlayer';
 import { UpdateModal } from './components/update/UpdateModal';
+import { ApkDownloadPopup } from './components/common/ApkDownloadPopup';
 import { usersApi, securityApi } from './api';
 import { getDeviceId } from './api/client';
 import { pushNotificationService } from './services/pushNotification';
@@ -1080,6 +1081,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <ToastContainer />
+          <ApkDownloadPopup />
         </AuthListener>
       </NavigationManager>
     </BrowserRouter>

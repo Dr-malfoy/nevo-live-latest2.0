@@ -110,6 +110,7 @@ export { GiftCategory, IGiftCategoryDocument } from './GiftCategory';
 export { GiftEconomyConfig, IGiftEconomyConfigDocument, IRevenueSplitConfig, IRoomLevelThreshold } from './GiftEconomyConfig';
 export { LuckyGiftConfig, ILuckyGiftConfigDocument, ILuckyPrizeTier, DEFAULT_LUCKY_PRIZE_TIERS } from './LuckyGiftConfig';
 export { LuckyPayout, ILuckyPayoutDocument } from './LuckyPayout';
+export { LuckyPrizePool, ILuckyPrizePoolDocument } from './LuckyPrizePool';
 export { RoomLevel, IRoomLevelDocument } from './RoomLevel';
 export { RoomWish, IRoomWishDocument } from './RoomWish';
 

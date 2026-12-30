@@ -200,21 +200,21 @@ export const SharedRoomOverlay = ({
           onClose={onClose}
         />
 
-        {/* Widgets Row: Women Host Mission Circle (Pic 6) + Make A Wish Widget (Pic 2 & Pic 7) */}
-        <div className="px-2.5 flex items-center gap-2 flex-wrap">
-          {isHost && (
-            <WomenHostMissionWidget
-              socket={socket}
-              liveStartedAt={liveStartedAt}
-              onBeforeNavigate={onMinimize}
-            />
-          )}
+        {/* Widgets Column: Make A Wish Widget first, then Women Host Mission Circle */}
+        <div className="px-2.5 flex flex-col items-start gap-1.5">
           {roomType !== 'pk' && (
             <WishWidget
               wish={wish}
               isHost={isHost}
               onHostOpenWishModal={() => onOpenWishModal?.()}
               onViewerSendWish={(giftId) => onOpenGift?.(undefined, giftId)}
+            />
+          )}
+          {isHost && (
+            <WomenHostMissionWidget
+              socket={socket}
+              liveStartedAt={liveStartedAt}
+              onBeforeNavigate={onMinimize}
             />
           )}
         </div>

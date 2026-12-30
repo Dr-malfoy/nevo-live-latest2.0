@@ -131,7 +131,12 @@ export const NotificationOverlay = ({
   );
 
   const visible = notifications
-    .filter((n) => !dismissedIds.has(n.id) && !!(n.text || (n as any).content || '')?.trim())
+    .filter(
+      (n) =>
+        n.kind !== 'gift' &&
+        !dismissedIds.has(n.id) &&
+        !!(n.text || (n as any).content || '')?.trim()
+    )
     .slice(-3);
 
   return (

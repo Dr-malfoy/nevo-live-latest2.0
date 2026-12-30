@@ -12,7 +12,7 @@ export interface ILuckyPayoutDocument extends Document {
   wagerAmount: number;
   drops: number[];
   totalPayout: number;
-  payoutCurrency: 'coin';
+  payoutCurrency: 'coin' | 'diamond';
   targetRtpPercent: number;
   isBigWin: boolean;
   dateKey: string;
@@ -32,7 +32,7 @@ const luckyPayoutSchema = new Schema<ILuckyPayoutDocument>(
     wagerAmount: { type: Number, required: true, min: 1 },
     drops: { type: [Number], default: [] },
     totalPayout: { type: Number, required: true, min: 0 },
-    payoutCurrency: { type: String, enum: ['coin'], default: 'coin' },
+    payoutCurrency: { type: String, enum: ['coin', 'diamond'], default: 'diamond' },
     targetRtpPercent: { type: Number, required: true },
     isBigWin: { type: Boolean, default: false },
     dateKey: { type: String, required: true, index: true },

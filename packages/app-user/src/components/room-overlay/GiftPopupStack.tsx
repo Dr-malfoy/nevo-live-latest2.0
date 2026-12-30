@@ -237,7 +237,8 @@ export const GiftPopupStack = ({ socket, roomId, acceptedRoomIds }: GiftPopupSta
                 </span>
                 {isLucky ? (
                   <span className="text-[11px] font-extrabold text-white drop-shadow-sm flex items-center gap-1">
-                    won {(item.winAmount || 0).toLocaleString()} <span className="text-amber-200">🪙</span>
+                    {(item.winAmount || 0) >= 5000 ? '🏆 JACKPOT ' : 'won '}
+                    {(item.winAmount || 0).toLocaleString()} <span className="text-cyan-200">💎</span>
                   </span>
                 ) : (
                   <span className="text-[10px] text-white/85 truncate max-w-[130px]">

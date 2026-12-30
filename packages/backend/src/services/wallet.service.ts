@@ -413,8 +413,8 @@ export const walletService = {
     }
 
     const numAmount = Number(amount);
-    if (!Number.isFinite(numAmount) || numAmount <= 0 || !Number.isInteger(numAmount)) {
-      throw new AppError('Amount must be a positive whole number', 400);
+    if (!Number.isFinite(numAmount) || numAmount < 100000 || !Number.isInteger(numAmount)) {
+      throw new AppError('Minimum coin transfer is 100,000 coins (whole number)', 400);
     }
 
     const sender = await User.findById(senderId);

@@ -17,7 +17,7 @@ import { Button, Input, PhoneInputWithCountry, formatFullPhoneNumber } from '../
 import { Avatar } from '../components/user';
 import { TermsModal } from '../components/TermsModal';
 import { useAuthStore, useUIStore } from '../stores';
-import { authApi } from '../api';
+import { authApi, setPendingReferralCode } from '../api';
 import {
   setupRecaptcha,
   clearRecaptcha,
@@ -90,6 +90,20 @@ export const Login = () => {
     }
     return () => clearInterval(timer);
   }, [cooldown]);
+
+  // Persist referral code if /login?ref=CODE is visited directly
+  useEffect(() => {
+    const queryCode =
+      searchParams.get('ref') ||
+      searchParams.get('referralCode') ||
+      searchParams.get('code') ||
+      searchParams.get('invite') ||
+      searchParams.get('inviter') ||
+      searchParams.get('referrer');
+    if (queryCode && queryCode.trim()) {
+      setPendingReferralCode(queryCode);
+    }
+  }, [searchParams]);
 
   // Clean up reCAPTCHA on unmount
   useEffect(() => {

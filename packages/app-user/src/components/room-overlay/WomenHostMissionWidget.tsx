@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { hostWageApi, type HostWageStatus } from '../../api/hostWage.api';
+import { CoinIcon } from '../ui/CurrencyIcon';
 
 interface WomenHostMissionWidgetProps {
   socket?: any;
@@ -86,7 +87,7 @@ export const WomenHostMissionWidget = ({
     <button
       type="button"
       onClick={handleClick}
-      className={`pointer-events-auto inline-flex items-center gap-2 px-2 py-1 rounded-xl bg-black/50 hover:bg-black/65 backdrop-blur-md border border-white/10 text-white shadow-sm ${className}`}
+      className={`pointer-events-auto inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-black/40 hover:bg-black/55 backdrop-blur-md text-white ${className}`}
       title="Daily Live Mission — tap to open Live tasks"
     >
       {/* Circular Progress Ring (Pic 6) */}
@@ -115,18 +116,23 @@ export const WomenHostMissionWidget = ({
         <span className="absolute text-[9px] font-black tabular-nums">{percent}%</span>
       </div>
 
-      {/* Hourly Rate & Next Target (Pic 6: 5,000/h & 9,000/h) */}
-      <div className="flex flex-col items-start leading-tight">
-        <span className="text-[10px] font-bold text-pink-200 flex items-center gap-1 tabular-nums">
-          <span className="w-2 h-2 rounded-full bg-pink-400 inline-block" />
-          {currentRate.toLocaleString()}/h
+      {/* Hourly Rate & Next Target */}
+      <div className="flex flex-col items-start leading-tight gap-0.5">
+        <span className="text-xs font-extrabold flex items-center gap-1 tabular-nums">
+          <CoinIcon className="w-3.5 h-3.5 text-coin shrink-0" />
+          <span className="bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 bg-clip-text text-transparent">
+            {currentRate.toLocaleString()}/h
+          </span>
         </span>
         {nextRate ? (
-          <span className="mt-0.5 px-1.5 py-0.2 rounded-full bg-white/90 text-rose-600 text-[9px] font-black tabular-nums">
-            ⚡ {nextRate.toLocaleString()}/h
+          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold tabular-nums">
+            <CoinIcon className="w-3 h-3 text-coin shrink-0" />
+            <span className="bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 bg-clip-text text-transparent">
+              {nextRate.toLocaleString()}/h
+            </span>
           </span>
         ) : (
-          <span className="mt-0.5 px-1.5 py-0.2 rounded-full bg-amber-400 text-black text-[9px] font-black">
+          <span className="px-1.5 py-0.5 bg-amber-400 text-black text-[10px] font-black">
             Max Tier
           </span>
         )}

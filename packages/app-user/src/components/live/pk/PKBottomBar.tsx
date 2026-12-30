@@ -8,7 +8,10 @@ import {
   PiSlidersBold as ToolsGrid,
   PiSparkleFill as EffectsIcon,
   PiUserPlusFill as InviteIcon,
+  PiPhonePlusFill as PhonePlusIcon,
+  PiPhoneDisconnectFill as PhoneOffIcon,
 } from 'react-icons/pi';
+import { BsGrid } from 'react-icons/bs';
 import { MessageInput, type MentionUser } from '../MessageInput';
 
 interface PKBottomBarProps {
@@ -28,6 +31,12 @@ interface PKBottomBarProps {
   onInvite?: () => void;
   onOpenGame?: () => void;
   onOpenGift?: () => void;
+  pkCallStatus?: 'idle' | 'pending' | 'active';
+  pkCallMicMuted?: boolean;
+  onJoinPkCall?: () => void;
+  onCancelPkCall?: () => void;
+  onLeavePkCall?: () => void;
+  onTogglePkCallMic?: () => void;
 }
 
 export const PKBottomBar = React.memo(({
@@ -47,6 +56,12 @@ export const PKBottomBar = React.memo(({
   onInvite,
   onOpenGame,
   onOpenGift,
+  pkCallStatus = 'idle',
+  pkCallMicMuted = false,
+  onJoinPkCall,
+  onCancelPkCall,
+  onLeavePkCall,
+  onTogglePkCallMic,
 }: PKBottomBarProps) => {
   return (
     <div className="relative z-20 shrink-0 px-2.5 sm:px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -94,7 +109,11 @@ export const PKBottomBar = React.memo(({
                   : 'border-red-400/60 bg-red-500/60 text-white'
               }`}
             >
-              {micOn ? <Mic className="h-[18px] w-[18px] sm:h-5 sm:w-5" /> : <MicOff className="h-[18px] w-[18px] sm:h-5 sm:w-5" />}
+              <img
+                src="/assest/logos/mic_button_logo.png"
+                alt="Mic"
+                className={`w-5 h-5 object-contain brightness-0 invert ${!micOn ? 'opacity-50' : ''}`}
+              />
             </button>
           )}
         </div>
@@ -108,7 +127,7 @@ export const PKBottomBar = React.memo(({
               aria-label="Open room tools"
               className="relative flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white backdrop-blur-md active:scale-95 transition"
             >
-              <ToolsGrid className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+              <BsGrid className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
               <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />
             </button>
           )}
@@ -124,16 +143,56 @@ export const PKBottomBar = React.memo(({
             </button>
           )}
 
-          {onInvite && (
+          {!isHost && pkCallStatus === 'idle' && onJoinPkCall && (
             <button
               type="button"
-              onClick={onInvite}
-              aria-label="Invite to PK"
-              className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-sky-300 backdrop-blur-md active:scale-95 transition"
+              onClick={onJoinPkCall}
+              aria-label="Join PK call"
+              className="flex h-9 sm:h-10 shrink-0 items-center gap-1 rounded-full border border-white/15 bg-black/45 px-2.5 text-[11px] font-bold text-white backdrop-blur-md active:scale-95 transition hover:bg-white/15"
             >
-              <InviteIcon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+              <PhonePlusIcon className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+              <span className="whitespace-nowrap">Join Call</span>
             </button>
           )}
+
+          {!isHost && pkCallStatus === 'pending' && (
+            <button
+              type="button"
+              onClick={onCancelPkCall}
+              aria-label="Cancel PK call request"
+              className="flex h-9 sm:h-10 shrink-0 items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/25 px-2.5 text-[11px] font-bold text-amber-200 backdrop-blur-md active:scale-95 transition animate-pulse"
+            >
+              <PhonePlusIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="whitespace-nowrap">Requested</span>
+            </button>
+          )}
+
+          {!isHost && pkCallStatus === 'active' && (
+            <>
+              <button
+                type="button"
+                onClick={onTogglePkCallMic}
+                aria-label={pkCallMicMuted ? 'Unmute call mic' : 'Mute call mic'}
+                className={`flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border backdrop-blur-md active:scale-95 transition ${
+                  pkCallMicMuted
+                    ? 'border-red-400/60 bg-red-600/75 text-white'
+                    : 'border-emerald-400/60 bg-emerald-600/65 text-white'
+                }`}
+              >
+                {pkCallMicMuted ? <MicOff className="h-[18px] w-[18px]" /> : <Mic className="h-[18px] w-[18px]" />}
+              </button>
+              <button
+                type="button"
+                onClick={onLeavePkCall}
+                aria-label="Leave PK call"
+                className="flex h-9 sm:h-10 shrink-0 items-center gap-1 rounded-full border border-rose-400/50 bg-rose-600/80 px-2.5 text-[11px] font-bold text-white backdrop-blur-md active:scale-95 transition"
+              >
+                <PhoneOffIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="whitespace-nowrap">Leave</span>
+              </button>
+            </>
+          )}
+
 
           {onOpenPKRank && (
             <button
@@ -153,10 +212,15 @@ export const PKBottomBar = React.memo(({
             <button
               type="button"
               onClick={onOpenGame}
-              aria-label="Open games"
-              className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-emerald-300 backdrop-blur-md active:scale-95 transition"
+              aria-label="Play Teen Patti Gold"
+              title="Teen Patti Gold"
+              className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full bg-transparent flex items-center justify-center active:scale-90 transition-transform"
             >
-              <GameIcon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+              <img
+                src="/assest/game_cover/teen_patti_shortcut.png"
+                alt="Teen Patti Gold"
+                className="w-full h-full object-contain"
+              />
             </button>
           )}
 
@@ -164,9 +228,13 @@ export const PKBottomBar = React.memo(({
             type="button"
             onClick={onOpenGift}
             aria-label="Send gift"
-            className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#FF2D8A] to-[#FF5F40] text-white shadow-[0_0_16px_rgba(255,45,138,0.55)] active:scale-95 transition"
+            className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-transparent active:scale-90 transition-transform"
           >
-            <GiftIcon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+            <img
+              src="/assest/logos/gift_logo.png"
+              alt="Gift"
+              className="w-full h-full object-contain"
+            />
           </button>
         </div>
       </div>

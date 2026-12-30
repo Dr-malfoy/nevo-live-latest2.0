@@ -10,6 +10,7 @@ import {
   PiVideoCameraSlashFill as VideoOff,
   PiChatCircleDotsFill as ChatIcon,
 } from 'react-icons/pi';
+import { BsGrid } from 'react-icons/bs';
 import { MouthIcon, MouthOffIcon } from './MouthIcons';
 import { MessageInput, type MentionUser } from './MessageInput';
 
@@ -169,7 +170,7 @@ export const BottomToolbar = ({
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: 'easeOut', delay: 0.1 }}
-      className="relative z-30 w-full px-2.5 sm:px-4 pt-1 pb-2 pointer-events-none shrink-0"
+      className="relative z-30 w-full px-2.5 sm:px-4 pt-1 pb-1 pointer-events-none shrink-0"
     >
       {chatOpen ? (
         <>
@@ -192,52 +193,62 @@ export const BottomToolbar = ({
       ) : (
         /* ── Responsive Single Bottom Row: Chat Button | Controls | PK | Game | Gift ── */
         <div className="flex items-center justify-between gap-2 pointer-events-auto w-full max-w-full">
-          {/* Left: Compact Chat Button */}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.9 }}
-            onClick={() => setChatOpen(true)}
-            aria-label="Open chat"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/45 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-black/65 transition-all shadow-md shrink-0"
-          >
-            <ChatIcon className="w-5 h-5" />
-          </motion.button>
+          {/* Left: Compact Chat Button + Mic */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              onClick={() => setChatOpen(true)}
+              aria-label="Open chat"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/45 border border-white/15 backdrop-blur-md flex items-center justify-center text-white/90 hover:bg-black/65 transition-all shadow-md shrink-0"
+            >
+              <ChatIcon className="w-5 h-5" />
+            </motion.button>
+
+            {/* Mic toggle / request */}
+            {isHost || isSpeaker ? (
+              <motion.button
+                whileTap={{ scale: 0.9 }}
+                aria-label={micOn ? 'Mute' : 'Unmute'}
+                onClick={() => onToggleMic()}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/30 border border-white/15 backdrop-blur-md flex items-center justify-center shrink-0"
+              >
+                <img
+                  src="/assest/logos/mic_button_logo.png"
+                  alt="Mic"
+                  className={`w-5 h-5 object-contain brightness-0 invert ${!micOn ? 'opacity-50' : ''}`}
+                />
+              </motion.button>
+            ) : (
+              <motion.button
+                whileTap={{ scale: 0.9 }}
+                aria-label={micRequestPending ? 'Requested' : 'Request Mic'}
+                onClick={() => {
+                  if (onRequestMic) onRequestMic();
+                }}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/30 border border-white/15 backdrop-blur-md flex items-center justify-center shrink-0 ${micRequestPending ? 'animate-pulse' : ''}`}
+              >
+                <img
+                  src="/assest/logos/mic_button_logo.png"
+                  alt="Request Mic"
+                  className="w-5 h-5 object-contain brightness-0 invert"
+                />
+              </motion.button>
+            )}
+          </div>
 
           {/* Right: icon buttons in a responsive row */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Menu (Live Tools — Camera Switch, Beauty, etc.) */}
-            <RoundBtn label="Menu" onClick={onOpenMenu || (() => {})}>
-              <Grid className="w-4 h-4 sm:w-5 sm:h-5 text-white/90" />
-            </RoundBtn>
-
-            {/* Mic toggle / request */}
-            {isHost || isSpeaker ? (
-              <RoundBtn
-                label={micOn ? 'Mute' : 'Unmute'}
-                onClick={() => onToggleMic()}
-                active={!micOn}
-                activeClass="text-red-400"
-              >
-                {micOn ? (
-                  <MouthIcon className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
-                ) : (
-                  <MouthOffIcon className="w-4 h-4 sm:w-5 sm:h-5 text-white/90" />
-                )}
-              </RoundBtn>
-            ) : (
-              <RoundBtn
-                label={micRequestPending ? 'Requested' : 'Request Mic'}
-                onClick={() => {
-                  if (onRequestMic) onRequestMic();
-                }}
-                active={micRequestPending}
-                activeClass="text-amber-400 animate-pulse border-amber-400"
-              >
-                <MouthIcon
-                  className={`w-4 h-4 sm:w-5 sm:h-5 ${micRequestPending ? 'text-amber-400' : 'text-white/90'}`}
-                />
-              </RoundBtn>
-            )}
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              aria-label="Menu"
+              onClick={onOpenMenu || (() => {})}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/30 border border-white/15 backdrop-blur-md flex items-center justify-center shrink-0"
+            >
+              <BsGrid className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+            </motion.button>
 
             {/* Camera toggle / request for seated co-speakers */}
             {!isHost && isSpeaker && videoEnabled && (
@@ -276,23 +287,30 @@ export const BottomToolbar = ({
                 whileTap={{ scale: 0.88 }}
                 aria-label="PK Battle"
                 onClick={onOpenPK}
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-purple-600 via-fuchsia-600 to-indigo-600 border border-purple-300/40 shadow-[0_0_12px_rgba(168,85,247,0.55)] flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-transparent flex items-center justify-center shrink-0 active:scale-90 transition-transform"
               >
-                <span className="text-[10px] sm:text-[11px] font-black tracking-wider text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
-                  PK
-                </span>
+                <img
+                  src="/assest/logos/pk_logo.png"
+                  alt="PK"
+                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                />
               </motion.button>
             )}
 
-            {/* 🎮 Game shortcut button (placed beside gift in place of Love) */}
+            {/* Teen Patti Gold shortcut button (placed beside gift) */}
             {onOpenGames && (
               <motion.button
                 whileTap={{ scale: 0.9 }}
                 onClick={onOpenGames}
-                aria-label="Games"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-violet-600 to-fuchsia-600 border border-violet-300/40 shadow-[0_0_12px_rgba(139,92,246,0.45)] flex items-center justify-center shrink-0"
+                aria-label="Play Teen Patti Gold"
+                title="Teen Patti Gold"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-transparent flex items-center justify-center shrink-0"
               >
-                <GameController className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+                <img
+                  src="/assest/game_cover/teen_patti_shortcut.png"
+                  alt="Teen Patti Gold"
+                  className="w-full h-full object-contain"
+                />
               </motion.button>
             )}
 
@@ -301,9 +319,13 @@ export const BottomToolbar = ({
               whileTap={{ scale: 0.9 }}
               onClick={onOpenGift}
               aria-label="Gift"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-r from-[#FF2E93] to-[#FF5E62] shadow-[0_0_15px_rgba(255,46,147,0.45)] flex items-center justify-center shrink-0"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-transparent flex items-center justify-center shrink-0"
             >
-              <GiftIcon className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+              <img
+                src="/assest/logos/gift_logo.png"
+                alt="Gift"
+                className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+              />
             </motion.button>
           </div>
         </div>

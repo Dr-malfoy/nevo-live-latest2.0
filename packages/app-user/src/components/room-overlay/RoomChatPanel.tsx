@@ -177,13 +177,18 @@ export const RoomChatPanel = ({
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.user);
   const [activeTab, setActiveTab] = useState<TabKey>('all');
-  const [globalItems, setGlobalItems] = useState<GlobalFeedMessage[]>(initialGlobalFeed);
-  const [roomEvents, setRoomEvents] = useState<RoomSystemMessage[]>(initialRoomEvents);
+  const [globalItems, setGlobalItems] = useState<GlobalFeedMessage[]>([]);
+  const [roomEvents, setRoomEvents] = useState<RoomSystemMessage[]>([]);
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [hasUnread, setHasUnread] = useState(false);
   const [pkEntryTimestamp, setPkEntryTimestamp] = useState<number>(() => Date.now());
+  const [showEntryNotice, setShowEntryNotice] = useState(true);
+  const [dismissedRoomIds, setDismissedRoomIds] = useState<Set<string>>(() => new Set());
+  const [isLoadingGlobal, setIsLoadingGlobal] = useState(true);
 
   const listRef = useRef<HTMLDivElement>(null);
+  const globalTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const roomTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const scrollStateRef = useRef<Record<TabKey, { scrollTop: number; isAtBottom: boolean }>>({
     all: { scrollTop: 0, isAtBottom: true },
     room: { scrollTop: 0, isAtBottom: true },
@@ -191,25 +196,25 @@ export const RoomChatPanel = ({
   });
   const justSwitchedTabRef = useRef(false);
 
-  // Inject fresh entry prompt timestamp whenever entering a Live, Party, or PK room
+  // Reset buffers on room change, show entry prompt & skeleton briefly
   useEffect(() => {
+    setGlobalItems([]);
+    setRoomEvents([]);
     setPkEntryTimestamp(Date.now());
-  }, [roomType, roomId]);
+    setShowEntryNotice(true);
+    setIsLoadingGlobal(true);
 
-  // Sync initial hydration buffers when overlay-state loads or roomId changes
-  useEffect(() => {
-    setRoomEvents(initialRoomEvents.slice(-MAX_ITEMS));
-  }, [roomId, initialRoomEvents]);
+    const entryTimer = setTimeout(() => setShowEntryNotice(false), 2000);
+    const skeletonTimer = setTimeout(() => setIsLoadingGlobal(false), 900);
+    return () => {
+      clearTimeout(entryTimer);
+      clearTimeout(skeletonTimer);
+    };
+  }, [roomType, roomId]);
 
   useEffect(() => {
     if (initialGlobalFeed.length > 0) {
-      setGlobalItems((prev) => {
-        const merged = new Map<string, GlobalFeedMessage>();
-        for (const item of [...initialGlobalFeed, ...prev]) merged.set(item.id, item);
-        return Array.from(merged.values())
-          .sort((a, b) => a.timestamp - b.timestamp)
-          .slice(-MAX_ITEMS);
-      });
+      setIsLoadingGlobal(false);
     }
   }, [initialGlobalFeed]);
 
@@ -241,6 +246,30 @@ export const RoomChatPanel = ({
       socket.off('room:system-event', onRoomSystem);
     };
   }, [socket, roomId]);
+
+  // Auto-remove GLOBAL messages after 2 seconds (2000ms)
+  useEffect(() => {
+    for (const item of globalItems) {
+      if (!item?.id || globalTimersRef.current.has(item.id)) continue;
+      const timer = setTimeout(() => {
+        setGlobalItems((prev) => prev.filter((g) => g.id !== item.id));
+        globalTimersRef.current.delete(item.id);
+      }, 2000);
+      globalTimersRef.current.set(item.id, timer);
+    }
+  }, [globalItems]);
+
+  // Clean up GLOBAL and room notification timers on unmount
+  useEffect(() => {
+    const gTimers = globalTimersRef.current;
+    const rTimers = roomTimersRef.current;
+    return () => {
+      gTimers.forEach((t) => clearTimeout(t));
+      gTimers.clear();
+      rTimers.forEach((t) => clearTimeout(t));
+      rTimers.clear();
+    };
+  }, []);
 
   const pkEntryNotice = useMemo<RoomSystemMessage>(() => {
     if (roomType === 'pk') {
@@ -333,8 +362,25 @@ export const RoomChatPanel = ({
         timestamp: e.timestamp,
       })),
     ];
-    return combined.slice(-MAX_ITEMS);
-  }, [messages, legacyGiftMessages, roomEvents]);
+    return combined.filter((item) => !dismissedRoomIds.has(item.id)).slice(-MAX_ITEMS);
+  }, [messages, legacyGiftMessages, roomEvents, dismissedRoomIds]);
+
+  // Auto-remove all non-chat notifications (room events, gifts, joins) after 2 seconds (2000ms)
+  useEffect(() => {
+    for (const item of roomOnlyEntries) {
+      if (!item?.id || roomTimersRef.current.has(item.id)) continue;
+      const timer = setTimeout(() => {
+        setRoomEvents((prev) => prev.filter((e) => e.id !== item.id));
+        setDismissedRoomIds((prev) => {
+          const next = new Set(prev);
+          next.add(item.id);
+          return next;
+        });
+        roomTimersRef.current.delete(item.id);
+      }, 2000);
+      roomTimersRef.current.set(item.id, timer);
+    }
+  }, [roomOnlyEntries]);
 
   type FeedEntry =
     | { type: 'global'; id: string; timestamp: number; data: GlobalFeedMessage }
@@ -353,23 +399,25 @@ export const RoomChatPanel = ({
         data: r,
       });
     }
-    out.push({
-      type: 'system',
-      id: pkEntryNotice.id,
-      timestamp: pkEntryNotice.timestamp,
-      data: {
+    if (showEntryNotice) {
+      out.push({
+        type: 'system',
         id: pkEntryNotice.id,
-        kind: 'system',
-        userId: undefined,
-        nickname: undefined,
-        avatar: undefined,
-        highlights: pkEntryNotice.highlights,
-        message: pkEntryNotice.message,
         timestamp: pkEntryNotice.timestamp,
-      },
-    });
+        data: {
+          id: pkEntryNotice.id,
+          kind: 'system',
+          userId: undefined,
+          nickname: undefined,
+          avatar: undefined,
+          highlights: pkEntryNotice.highlights,
+          message: pkEntryNotice.message,
+          timestamp: pkEntryNotice.timestamp,
+        },
+      });
+    }
     return out.sort((a, b) => a.timestamp - b.timestamp).slice(-MAX_ITEMS);
-  }, [roomOnlyEntries, pkEntryNotice]);
+  }, [roomOnlyEntries, pkEntryNotice, showEntryNotice]);
 
   // Chat Tab: Regular user chats + gift cards + PK/Room entry notice (NO Global broadcasts)
   const chatTabEntries = useMemo(() => {
@@ -381,26 +429,28 @@ export const RoomChatPanel = ({
         : Date.now() - (chatMessages.length - i);
       out.push({ type: 'chat', id: c.id || `c_${i}_${c.userId}`, timestamp: ts, data: c });
     }
-    for (const g of legacyGiftMessages.slice(-25)) {
+    for (const g of legacyGiftMessages.filter((x) => !dismissedRoomIds.has(x.id)).slice(-25)) {
       out.push({ type: 'gift', id: `cg_${g.id}`, timestamp: g.timestamp, data: g });
     }
-    out.push({
-      type: 'system',
-      id: pkEntryNotice.id,
-      timestamp: pkEntryNotice.timestamp,
-      data: {
+    if (showEntryNotice) {
+      out.push({
+        type: 'system',
         id: pkEntryNotice.id,
-        kind: 'system',
-        userId: undefined,
-        nickname: undefined,
-        avatar: undefined,
-        highlights: pkEntryNotice.highlights,
-        message: pkEntryNotice.message,
         timestamp: pkEntryNotice.timestamp,
-      },
-    });
+        data: {
+          id: pkEntryNotice.id,
+          kind: 'system',
+          userId: undefined,
+          nickname: undefined,
+          avatar: undefined,
+          highlights: pkEntryNotice.highlights,
+          message: pkEntryNotice.message,
+          timestamp: pkEntryNotice.timestamp,
+        },
+      });
+    }
     return out.sort((a, b) => a.timestamp - b.timestamp).slice(-MAX_ITEMS);
-  }, [chatMessages, legacyGiftMessages, pkEntryNotice]);
+  }, [chatMessages, legacyGiftMessages, dismissedRoomIds, pkEntryNotice, showEntryNotice]);
 
   // All Tab: Global broadcasts + Room system/gifts + User chats + PK/Room entry notice
   const allEntries = useMemo(() => {
@@ -423,23 +473,25 @@ export const RoomChatPanel = ({
         : Date.now() - (chatMessages.length - i);
       out.push({ type: 'chat', id: c.id || `c_${i}_${c.userId}`, timestamp: ts, data: c });
     }
-    out.push({
-      type: 'system',
-      id: pkEntryNotice.id,
-      timestamp: pkEntryNotice.timestamp,
-      data: {
+    if (showEntryNotice) {
+      out.push({
+        type: 'system',
         id: pkEntryNotice.id,
-        kind: 'system',
-        userId: undefined,
-        nickname: undefined,
-        avatar: undefined,
-        highlights: pkEntryNotice.highlights,
-        message: pkEntryNotice.message,
         timestamp: pkEntryNotice.timestamp,
-      },
-    });
+        data: {
+          id: pkEntryNotice.id,
+          kind: 'system',
+          userId: undefined,
+          nickname: undefined,
+          avatar: undefined,
+          highlights: pkEntryNotice.highlights,
+          message: pkEntryNotice.message,
+          timestamp: pkEntryNotice.timestamp,
+        },
+      });
+    }
     return out.sort((a, b) => a.timestamp - b.timestamp).slice(-MAX_ITEMS);
-  }, [globalItems, roomOnlyEntries, chatMessages, pkEntryNotice]);
+  }, [globalItems, roomOnlyEntries, chatMessages, pkEntryNotice, showEntryNotice]);
 
   const scrollToBottom = useCallback(
     (smooth = true) => {
@@ -695,10 +747,12 @@ export const RoomChatPanel = ({
   return (
     <div
       data-room-scrollable="true"
-      className="relative flex gap-2 items-end w-[min(370px,86vw)] max-w-[370px] pointer-events-none"
+      className={`relative flex gap-2 items-end w-[min(370px,86vw)] max-w-[370px] pointer-events-none ${
+        roomType === 'pk' ? 'h-full max-h-full min-h-0' : ''
+      }`}
     >
       {/* Left vertical tabs: All / Room / Chat */}
-      <div className="flex flex-col gap-1 mb-1 pointer-events-auto shrink-0">
+      <div className="flex flex-col gap-3 mb-2 pointer-events-auto shrink-0">
         {(['all', 'room', 'chat'] as const).map((tab) => {
           const active = activeTab === tab;
           return (
@@ -711,7 +765,7 @@ export const RoomChatPanel = ({
               }`}
             >
               <span
-                className={`text-[9px] font-bold tracking-widest uppercase [writing-mode:vertical-lr] ${
+                className={`text-[11px] font-['Roboto',sans-serif] font-bold tracking-widest uppercase [writing-mode:vertical-lr] ${
                   active ? 'text-white' : 'text-white/60'
                 }`}
               >
@@ -723,15 +777,26 @@ export const RoomChatPanel = ({
       </div>
 
       {/* Scrollable feed */}
-      <div className="relative flex-1 min-w-0 flex flex-col justify-end">
+      <div className={`relative flex-1 min-w-0 flex flex-col justify-end ${roomType === 'pk' ? 'h-full max-h-full min-h-0' : ''}`}>
         <div
           ref={listRef}
           onScroll={handleScroll}
           data-room-scrollable="true"
-          className="no-scrollbar flex flex-col overflow-y-auto max-h-[38vh] w-full pr-1 pb-1 pt-4 pointer-events-auto items-start text-left [mask-image:linear-gradient(to_bottom,transparent_0%,black_15%,black_100%)]"
+          className={`no-scrollbar flex flex-col overflow-y-auto w-full pr-1 pb-1 pointer-events-auto items-start text-left [mask-image:linear-gradient(to_bottom,transparent_0%,black_15%,black_100%)] ${
+            roomType === 'pk' ? 'max-h-full pt-2' : 'max-h-[38vh] pt-4'
+          }`}
           aria-live="polite"
           aria-label={`${roomType} room chat`}
         >
+          {activeTab === 'all' && isLoadingGlobal && globalItems.length === 0 && (
+            <div className="animate-pulse bg-amber-950/50 backdrop-blur-md border border-amber-400/25 rounded-xl px-3 py-2 mb-1.5 w-full max-w-[98%] shadow-sm">
+              <div className="flex items-center gap-2">
+                <div className="w-4 h-4 rounded-full bg-amber-400/30 shrink-0" />
+                <div className="h-3 w-12 rounded bg-amber-400/30 shrink-0" />
+                <div className="h-3.5 flex-1 rounded bg-amber-200/20" />
+              </div>
+            </div>
+          )}
           {currentEntries.map((item) => {
             if (item.type === 'global') return renderGlobalRow(item.data, item.id);
             if (item.type === 'gift') return renderGiftRow(item.data, item.id);

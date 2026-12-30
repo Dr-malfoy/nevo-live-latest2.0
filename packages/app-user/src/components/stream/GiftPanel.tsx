@@ -38,7 +38,12 @@ export const GiftPanel = ({ receiverId, onSend }: GiftPanelProps) => {
 
   useEffect(() => {
     giftsApi.list().then(({ data }) => {
-      if (data.success) setGifts(data.data || []);
+      if (data.success) {
+        const sorted = [...(data.data || [])].sort(
+          (a, b) => Number(b.priceDiamonds ?? 0) - Number(a.priceDiamonds ?? 0)
+        );
+        setGifts(sorted);
+      }
     });
   }, []);
 

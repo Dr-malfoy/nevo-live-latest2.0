@@ -108,6 +108,12 @@ export interface IUserDocument extends Document {
   callPricePerMinute: number;
   /** #58 — who invited this user. Set once at registration or bind, never editable. */
   invitedBy?: Schema.Types.ObjectId;
+  /** Alias for invitedBy stored on registration. */
+  referredBy?: Schema.Types.ObjectId;
+  /** Unique referral code for this user (defaults to uid). */
+  referralCode?: string;
+  /** Total number of successful referrals credited to this user. */
+  referralCount?: number;
   /** Each user can only redeem one referral code in their lifetime. */
   hasRedeemedReferral?: boolean;
   /** #44 — notifications / privacy / playback / privilege. */
@@ -282,6 +288,9 @@ const userSchema = new Schema<IUserDocument>(
     assetPasswordLockedUntil: { type: Date },
     callPricePerMinute: { type: Number, default: 1000, min: 0 },
     invitedBy: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+    referredBy: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+    referralCode: { type: String, sparse: true, index: true },
+    referralCount: { type: Number, default: 0, min: 0 },
     hasRedeemedReferral: { type: Boolean, default: false, index: true },
     deviceId: { type: String, index: true },
     devices: {

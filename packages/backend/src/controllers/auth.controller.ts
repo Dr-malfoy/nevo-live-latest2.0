@@ -104,8 +104,15 @@ export const authController = {
   async googleLogin(req: Request, res: Response, next: NextFunction) {
     try {
       const { idToken, country } = req.body;
+      const referralCode = (
+        req.body.referralCode ||
+        req.body.inviteCode ||
+        req.body.ref ||
+        (typeof req.query.state === 'string' ? req.query.state : '') ||
+        ''
+      ) as string;
       const deviceId = (req.body.deviceId || req.headers['x-device-id'] || '') as string;
-      const result = await authService.loginWithGoogle(idToken, country, deviceId, req);
+      const result = await authService.loginWithGoogle(idToken, country, deviceId, req, referralCode);
       if (result.user?.isAdmin || result.user?.role === 'admin') {
         auditService
           .logRichAudit({
@@ -137,8 +144,15 @@ export const authController = {
   async facebookLogin(req: Request, res: Response, next: NextFunction) {
     try {
       const { idToken, accessToken, country } = req.body;
+      const referralCode = (
+        req.body.referralCode ||
+        req.body.inviteCode ||
+        req.body.ref ||
+        (typeof req.query.state === 'string' ? req.query.state : '') ||
+        ''
+      ) as string;
       const deviceId = (req.body.deviceId || req.headers['x-device-id'] || '') as string;
-      const result = await authService.loginWithFacebook(idToken, accessToken, country, deviceId, req);
+      const result = await authService.loginWithFacebook(idToken, accessToken, country, deviceId, req, referralCode);
       if (result?.user?._id && !result.isNewUntrustedDevice) {
         sendLoginAlert(String(result.user._id), req, 'Facebook');
       }

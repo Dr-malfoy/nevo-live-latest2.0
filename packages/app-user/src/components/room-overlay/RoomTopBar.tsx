@@ -1,4 +1,4 @@
-import { PiCrownFill as CrownIcon, PiLeafFill as LeafIcon, PiMinusBold as MinIcon, PiPlusBold as PlusIcon, PiXBold as CloseIcon } from 'react-icons/pi';
+import { PiCrownFill as CrownIcon, PiHeartFill as HeartIcon, PiLeafFill as LeafIcon, PiMinusBold as MinIcon, PiPlusBold as PlusIcon, PiXBold as CloseIcon } from 'react-icons/pi';
 import { getMediaUrl } from '../../lib/media';
 import type { RoomLevelState, TopGifterItem } from '../../api/roomOverlay.api';
 
@@ -42,16 +42,16 @@ export const RoomTopBar = ({
   const displayId = host.uid || roomId.slice(-8);
 
   return (
-    <div className="w-full px-2.5 pt-2 flex items-start justify-between gap-2 pointer-events-none select-none">
+    <div className="w-full px-2.5 pt-4 flex items-start justify-between gap-2 pointer-events-none select-none">
       {/* Top-Left: Host Profile Pill + Top Gifter Crown Seat + Live Level Pill */}
       <div className="flex flex-col items-start gap-1.5 min-w-0 pointer-events-auto">
         <div className="flex items-center gap-1.5">
           {/* Host Profile Pill */}
-          <div className="flex items-center gap-1.5 bg-black/45 backdrop-blur-md border border-white/10 rounded-full pl-1 pr-2 py-0.5 max-w-[175px]">
+          <div className="flex items-center gap-1.5 bg-zinc-500/50 backdrop-blur-md rounded-[50px] pl-1 pr-1.5 py-0.5 max-w-[215px]">
             <button
               type="button"
               onClick={() => onUserClick?.(host)}
-              className="w-8 h-8 rounded-full overflow-hidden bg-white/10 shrink-0 border border-white/25"
+              className="w-8 h-8 rounded-full overflow-hidden bg-white/10 shrink-0"
             >
               {host.avatar ? (
                 <img
@@ -71,7 +71,7 @@ export const RoomTopBar = ({
               onClick={() => onUserClick?.(host)}
               className="min-w-0 text-left"
             >
-              <div className="text-[11px] font-bold text-white truncate max-w-[82px]">
+              <div className="text-[13px] font-extrabold leading-tight text-white truncate max-w-[100px]">
                 {host.nickname}
               </div>
               <div className="text-[9px] text-white/65 tabular-nums">
@@ -83,9 +83,10 @@ export const RoomTopBar = ({
                 type="button"
                 onClick={onToggleFollow}
                 aria-label="Follow host"
-                className="w-6 h-6 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 flex items-center justify-center text-white shadow-sm shrink-0 active:scale-90 transition-transform"
+                className="h-6 px-2 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 flex items-center justify-center text-white shadow-sm shrink-0 active:scale-90 transition-transform"
               >
-                <PlusIcon className="w-3 h-3" />
+                <HeartIcon className="w-3 h-3" />
+                <PlusIcon className="w-2.5 h-2.5 -ml-0.5" />
               </button>
             )}
           </div>
@@ -122,7 +123,7 @@ export const RoomTopBar = ({
         </div>
 
         {/* Live Level Pill (Pic 5: Leaf + Level + Progress Bar + 35.28%) */}
-        <div className="inline-flex items-center gap-1.5 bg-black/45 backdrop-blur-md border border-white/10 rounded-full pr-2.5 pl-0.5 py-0.5">
+        <div className="inline-flex items-center gap-1.5 bg-black/45 backdrop-blur-md rounded-full pr-2.5 pl-0.5 py-0.5">
           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-lime-500 to-emerald-500 text-white text-[10px] font-black shadow-xs">
             <LeafIcon className="w-2.5 h-2.5" />
             {roomLevel.level}
@@ -142,22 +143,33 @@ export const RoomTopBar = ({
       {/* Top-Right: Horizontal Viewer Avatars + Total Count + Minimize + Close + ID */}
       <div className="flex flex-col items-end gap-1 shrink-0 pointer-events-auto">
         <div className="flex items-center gap-1.5">
-          {/* Scrollable Viewer Avatars Row (Pic 8) */}
-          <div
-            data-room-scrollable="true"
-            className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-[110px] sm:max-w-[160px]"
-          >
-            {viewers.slice(0, 12).map((v: any, idx: number) => {
-              const uid = String(v._id || v.userId || idx);
-              return (
-                <button
-                  key={uid}
-                  type="button"
-                  onClick={() =>
-                    v._id && onUserClick?.({ _id: String(v._id), nickname: v.nickname || 'Viewer', avatar: v.avatar })
-                  }
-                  className="w-7 h-7 rounded-full overflow-hidden bg-white/15 border border-white/25 shrink-0 flex items-center justify-center text-[10px] font-bold text-white"
-                >
+          {/* Scrollable Viewer Avatars Row (3 visible + fade + horizontal scroll) */}
+          {viewers.length > 0 && (
+            <div
+              data-room-scrollable="true"
+              style={{
+                WebkitMaskImage:
+                  viewers.length > 3
+                    ? 'linear-gradient(to right, black 75%, transparent 100%)'
+                    : undefined,
+                maskImage:
+                  viewers.length > 3
+                    ? 'linear-gradient(to right, black 75%, transparent 100%)'
+                    : undefined,
+              }}
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-[92px]"
+            >
+              {viewers.slice(0, 12).map((v: any, idx: number) => {
+                const uid = String(v._id || v.userId || idx);
+                return (
+                  <button
+                    key={uid}
+                    type="button"
+                    onClick={() =>
+                      v._id && onUserClick?.({ _id: String(v._id), nickname: v.nickname || 'Viewer', avatar: v.avatar })
+                    }
+                    className="w-7 h-7 rounded-full overflow-hidden bg-white/15 shrink-0 flex items-center justify-center text-[10px] font-bold text-white"
+                  >
                   {v.avatar ? (
                     <img
                       src={getMediaUrl(v.avatar)}
@@ -172,25 +184,17 @@ export const RoomTopBar = ({
                 </button>
               );
             })}
-          </div>
+            </div>
+          )}
 
-          {/* Total Viewer Count */}
-          <button
-            type="button"
-            onClick={onOpenViewers}
-            className="h-7 px-2 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[11px] font-bold text-white tabular-nums shrink-0"
-          >
-            {viewerCount}
-          </button>
-
-          {onMinimize && (
+          {/* Total Viewer Count (hidden when 0) */}
+          {viewerCount > 0 && (
             <button
               type="button"
-              onClick={onMinimize}
-              aria-label="Minimize"
-              className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 border border-white/10 flex items-center justify-center text-white/85 shrink-0"
+              onClick={onOpenViewers}
+              className="h-7 px-2 rounded-full bg-black/45 backdrop-blur-md text-[11px] font-bold text-white tabular-nums shrink-0"
             >
-              <MinIcon className="w-3.5 h-3.5" />
+              {viewerCount}
             </button>
           )}
 
@@ -198,7 +202,7 @@ export const RoomTopBar = ({
             type="button"
             onClick={onClose}
             aria-label="Close room"
-            className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 border border-white/10 flex items-center justify-center text-white/85 shrink-0"
+            className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 flex items-center justify-center text-white/85 shrink-0"
           >
             <CloseIcon className="w-3.5 h-3.5" />
           </button>

@@ -20,6 +20,7 @@ import {
   PiArrowsOutSimpleBold as MaximizeIcon,
   PiMagicWandFill,
 } from 'react-icons/pi';
+import { BsGrid } from 'react-icons/bs';
 import { partyApi, type PartyRoomDetail, type RoomSeat } from '../api/party.api';
 import { giftsApi } from '../api/gifts.api';
 import { optional } from '../api/pending';
@@ -1159,6 +1160,15 @@ export const PartyRoom = ({
       setShowBeauty(true);
       return;
     }
+    if (key === 'camera_rotate') {
+      setToolsOpen(false);
+      if (!isSeated || !cameraOn) {
+        showToast('Turn on your camera first to rotate', 'info');
+        return;
+      }
+      switchCamera();
+      return;
+    }
     if (key === 'pk') {
       setToolsOpen(false);
       setPkOpen(true);
@@ -1389,7 +1399,7 @@ export const PartyRoom = ({
     triggerGifts(gift.icon || gift.animation || '🎁', gift.name, Math.min(quantity, 6));
 
     // Persist and sync authoritative balance in the background
-    giftsApi
+    return giftsApi
       .send(receiverId, gift._id, quantity, 'party', {
         idempotencyKey: meta?.idempotencyKey,
         comboCount: meta?.comboCount,
@@ -1407,7 +1417,9 @@ export const PartyRoom = ({
           } else if (data.data?.senderBalance != null) {
             updateUser({ coins: data.data.senderBalance });
           }
+          return data.data;
         }
+        return undefined;
       })
       .catch((err: any) => {
         const latestDiamonds = useAuthStore.getState().user?.diamonds ?? 0;
@@ -1651,7 +1663,7 @@ export const PartyRoom = ({
                     onClick={() => setShowChatInput(true)}
                     aria-label="Open chat"
                     title="Say something"
-                    className="flex-1 min-w-[32px] max-w-[140px] h-8 sm:h-9 px-2 sm:px-3 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center sm:justify-start gap-1.5 text-white active:scale-95 transition truncate"
+                    className="flex-1 min-w-[32px] max-w-[140px] h-8 sm:h-9 px-2 sm:px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center sm:justify-start gap-1.5 text-white active:scale-95 transition truncate"
                   >
                     <PiChatCircleDotsFill className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                     <span className="text-[11px] text-white/65 truncate hidden min-[400px]:inline">
@@ -1663,21 +1675,15 @@ export const PartyRoom = ({
                     <button
                       type="button"
                       onClick={handleToggleMic}
-                      className={`relative w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full flex items-center justify-center transition-all active:scale-95 ${
-                        isMySeatMuted
-                          ? 'bg-red-500/20 text-red-400 border border-red-500/40 opacity-70'
-                          : micOn
-                            ? 'bg-white/15 text-white'
-                            : 'bg-red-500/80 text-white'
-                      }`}
+                      className="relative w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full bg-black/30 border border-white/15 backdrop-blur-md flex items-center justify-center transition-all active:scale-95"
                       aria-label={isMySeatMuted ? 'Mic Muted (Host Muted)' : micOn ? 'Mute' : 'Unmute'}
                       title={isMySeatMuted ? 'Seat muted by host' : (micOn ? 'Mute Mic' : 'Unmute Mic')}
                     >
-                      {(isMySeatMuted || !micOn) ? (
-                        <PiMicrophoneSlashFill className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
-                      ) : (
-                        <PiMicrophoneFill className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
-                      )}
+                      <img
+                        src="/assest/logos/mic_button_logo.png"
+                        alt="Mic"
+                        className={`w-5 h-5 object-contain brightness-0 invert ${(isMySeatMuted || !micOn) ? 'opacity-50' : ''}`}
+                      />
                     </button>
                   )}
 
@@ -1701,62 +1707,19 @@ export const PartyRoom = ({
                     </button>
                   )}
 
-                  {isSeated && cameraOn && (
-                    <button
-                      type="button"
-                      onClick={() => switchCamera()}
-                      aria-label="Flip Camera"
-                      title="Flip Camera"
-                      className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white active:scale-95 transition"
-                    >
-                      <PiCameraRotateBold className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </button>
-                  )}
-
-                  {isSeated && cameraOn && (
-                    <button
-                      type="button"
-                      onClick={() => setShowBeauty(true)}
-                      aria-label="Face Beauty and AR Stickers"
-                      title="Face Beauty & AR Stickers"
-                      className={`relative w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition ${
-                        hasActiveBeauty
-                          ? 'bg-gradient-to-tr from-pink-500 to-purple-600 text-white shadow-md shadow-pink-500/35 border border-pink-300/50'
-                          : 'bg-white/10 hover:bg-white/20 text-white'
-                      }`}
-                    >
-                      <PiMagicWandFill className="w-4 h-4 sm:w-5 sm:h-5" />
-                      {hasActiveBeauty && (
-                        <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-400" />
-                      )}
-                    </button>
-                  )}
                 </div>
 
-                {/* Right group: Seat Controls (host), Tools, PK, Game, Gift */}
+                {/* Right group: Tools, PK, Game, Gift */}
                 <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                  {isHost && (
-                    <button
-                      type="button"
-                      onClick={handleToggleLockAllSeats}
-                      aria-label="Lock or unlock all seats"
-                      title={areSeatsLocked ? 'Unlock All Seats' : 'Lock All Seats'}
-                      className={`w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition ${
-                        areSeatsLocked ? 'bg-amber-500/25 text-amber-300 border border-amber-400/40' : 'bg-white/10 text-white/80'
-                      }`}
-                    >
-                      <LockIcon className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </button>
-                  )}
 
                   <button
                     type="button"
                     onClick={() => setToolsOpen(true)}
                     aria-label="Tools"
                     title="Room Tools"
-                    className="relative w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center active:scale-95 transition"
+                    className="relative w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full bg-black/30 border border-white/15 backdrop-blur-md flex items-center justify-center active:scale-95 transition"
                   >
-                    <PiSquaresFourFill className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+                    <BsGrid className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
                     <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-status-live" />
                   </button>
 
@@ -1765,19 +1728,27 @@ export const PartyRoom = ({
                     onClick={() => setPkOpen(true)}
                     aria-label="PK Battle"
                     title="PK Battle"
-                    className="h-8 sm:h-9 px-2 sm:px-2.5 shrink-0 rounded-full bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center shadow-md shadow-rose-500/25 active:scale-95 transition"
+                    className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full bg-transparent flex items-center justify-center active:scale-95 transition"
                   >
-                    <span className="text-[10px] sm:text-[11px] font-black italic tracking-tight text-white">PK</span>
+                    <img
+                      src="/assest/logos/pk_logo.png"
+                      alt="PK"
+                      className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                    />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setGamesSheetOpen(true)}
                     aria-label="Party Games"
-                    title="Games"
-                    className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-500 flex items-center justify-center shadow-md shadow-emerald-500/25 active:scale-95 transition"
+                    title="Party Games"
+                    className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-full bg-transparent flex items-center justify-center active:scale-95 transition"
                   >
-                    <PiGameControllerFill className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+                    <img
+                      src="/assest/logos/game_button_logo.png"
+                      alt="Party Games"
+                      className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                    />
                   </button>
 
                   <button
@@ -1789,9 +1760,13 @@ export const PartyRoom = ({
                     }}
                     aria-label="Send Gift"
                     title="Send Gift"
-                    className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full bg-gradient-to-tr from-[#FF3B7F] to-[#FF6E9F] flex items-center justify-center shadow-lg shadow-pink-500/30 active:scale-95 transition-transform"
+                    className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full bg-transparent flex items-center justify-center active:scale-95 transition-transform"
                   >
-                    <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+                    <img
+                      src="/assest/logos/gift_logo.png"
+                      alt="Gift"
+                      className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                    />
                   </button>
                 </div>
               </div>
@@ -2082,10 +2057,16 @@ export const PartyRoom = ({
             </div>
             <div className="grid grid-cols-2 gap-3 mt-4">
               {[
-                { label: 'Lucky Spin', path: '/lucky-spin', desc: 'Spin & Win Coins', color: 'from-amber-500 to-orange-600' },
-                { label: 'Aviator', path: '/game/aviator', desc: 'Fly & Cash Out', color: 'from-rose-500 to-pink-600' },
-                { label: 'Roulette', path: '/game/roulette', desc: 'Classic Table', color: 'from-emerald-500 to-teal-600' },
-                { label: 'All Games', path: '/games', desc: 'Open Games Hub', color: 'from-purple-500 to-indigo-600' },
+                {
+                  label: 'Fly High',
+                  path: '/game/aviator',
+                  cover: '/assest/game_cover/fly_high.jpeg',
+                },
+                {
+                  label: 'Roulette',
+                  path: '/game/roulette',
+                  cover: '/assest/game_cover/roulette.jpeg',
+                },
               ].map((g) => (
                 <button
                   key={g.path}
@@ -2094,13 +2075,21 @@ export const PartyRoom = ({
                     setGamesSheetOpen(false);
                     navigate(g.path);
                   }}
-                  className="p-3.5 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-left active:scale-95 transition"
+                  className="group relative rounded-2xl overflow-hidden border border-white/15 bg-gradient-to-b from-slate-800/90 to-slate-950 shadow-lg transition-all duration-200 hover:border-amber-400/50 active:scale-95 text-left"
                 >
-                  <div className={`w-8 h-8 rounded-xl bg-gradient-to-br ${g.color} flex items-center justify-center mb-2 shadow`}>
-                    <PiGameControllerFill className="w-4 h-4 text-white" />
+                  <img
+                    src={g.cover}
+                    alt={g.label}
+                    className="aspect-square sm:aspect-[4/3] w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent flex flex-col items-center justify-end pb-2.5 px-1 gap-1.5">
+                    <span className="text-white text-xs sm:text-sm font-bold truncate w-full text-center px-1.5">
+                      {g.label}
+                    </span>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/90 text-slate-950">
+                      PLAY
+                    </span>
                   </div>
-                  <p className="text-sm font-bold text-white">{g.label}</p>
-                  <p className="text-[11px] text-white/55">{g.desc}</p>
                 </button>
               ))}
             </div>

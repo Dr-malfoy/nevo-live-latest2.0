@@ -6,7 +6,9 @@ interface HostCameraPreviewProps {
 }
 
 /** Small always-visible glass pill showing the host's camera state. */
-export const HostCameraPreview = ({ cameraOn }: HostCameraPreviewProps) => (
+export const HostCameraPreview = ({ cameraOn }: HostCameraPreviewProps) => {
+  if (cameraOn) return null;
+  return (
   <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20">
     <AnimatePresence mode="wait">
       <motion.div
@@ -37,3 +39,4 @@ export const HostCameraPreview = ({ cameraOn }: HostCameraPreviewProps) => (
     </AnimatePresence>
   </div>
 );
+};

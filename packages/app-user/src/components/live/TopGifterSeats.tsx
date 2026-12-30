@@ -248,11 +248,9 @@ export const TopGifterSeats = ({
 
     setFloatingParticles((prev) => [...prev.slice(-4), newParticle]);
 
-    const timer = setTimeout(() => {
+    setTimeout(() => {
       setFloatingParticles((prev) => prev.filter((p) => p.id !== newParticle.id));
-    }, 2200);
-
-    return () => clearTimeout(timer);
+    }, 1000);
   }, [giftBurst?.id]);
 
   return (

@@ -185,7 +185,7 @@ export const Withdraw = () => {
   const rate = (rates.withdrawalRate && rates.withdrawalRate > 1) ? rates.withdrawalRate : (rates.coinRate && rates.coinRate > 1 ? rates.coinRate : 130);
   const parsedAmount = parseInt(amount) || 0;
   const bdtValue = parsedAmount / rate;
-  const currentBalance = user?.coins || 0;
+  const currentBalance = Math.floor(user?.coins || 0);
 
   // Instant UID lookup for Transfer Coins
   useEffect(() => {
@@ -206,11 +206,12 @@ export const Withdraw = () => {
       setLookupError('');
       try {
         const { data } = await client.get('/transfer/quote', { params: { receiverUid: cleanUid } });
-        if (data?.success && data?.data) {
+        const rec = data?.data?.receiver || data?.data;
+        if (data?.success && rec) {
           setRecipientPreview({
-            uid: data.data.uid || cleanUid,
-            nickname: data.data.nickname || 'User',
-            avatar: data.data.avatar,
+            uid: rec.uid || cleanUid,
+            nickname: rec.nickname || 'User',
+            avatar: rec.avatar,
           });
           setLookupError('');
         } else {
@@ -252,8 +253,8 @@ export const Withdraw = () => {
       setCoinTransferError('Please enter a valid recipient UID');
       return;
     }
-    if (!parsedCoinTransferAmount || parsedCoinTransferAmount <= 0) {
-      setCoinTransferError('Please enter a valid coin amount');
+    if (!parsedCoinTransferAmount || parsedCoinTransferAmount < 100000) {
+      setCoinTransferError('Minimum coin transfer is 100,000 coins');
       return;
     }
     if (parsedCoinTransferAmount > currentBalance) {
@@ -622,17 +623,17 @@ export const Withdraw = () => {
 
                   <input
                     type="number"
-                    min="1"
+                    min="100000"
                     step="1"
                     value={coinTransferAmount}
                     onChange={(e) => setCoinTransferAmount(e.target.value)}
-                    placeholder="Enter coins to send"
+                    placeholder="Minimum 100,000 coins"
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 mb-2.5"
                   />
 
                   {/* Quick-Fill Preset Pills */}
                   <div className="flex flex-wrap gap-1.5">
-                    {[100, 500, 1000, 5000].map((preset) => (
+                    {[100000, 200000, 500000, 1000000].map((preset) => (
                       <button
                         key={preset}
                         type="button"
@@ -661,7 +662,7 @@ export const Withdraw = () => {
                   disabled={
                     coinTransferSubmitting ||
                     !recipientPreview ||
-                    parsedCoinTransferAmount <= 0 ||
+                    parsedCoinTransferAmount < 100000 ||
                     parsedCoinTransferAmount > currentBalance ||
                     isCurrentDeviceTrusted === false
                   }

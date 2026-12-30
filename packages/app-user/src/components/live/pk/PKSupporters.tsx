@@ -18,7 +18,7 @@ export const PKSupporters = React.memo(({
   const rightList = opponentSupporters.slice(0, 3);
 
   return (
-    <div className="relative z-10 flex h-12 shrink-0 items-center justify-between px-3 py-1.5">
+    <div className="relative z-20 flex h-12 shrink-0 items-center justify-between px-3 py-1.5">
       {/* Left: Own team top 3 gifters (pink) */}
       <div className="flex items-center gap-2">
         {[0, 1, 2].map((idx) => {

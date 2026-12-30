@@ -1715,4 +1715,100 @@ export const registerStreamHandlers = (socket: Socket): void => {
       if (typeof ack === 'function') ack({ ok: false, error: e?.message || 'Token renew failed' });
     }
   });
+
+  // -- PK AUDIENCE CALL-IN (GUEST VOICE SEAT) -------------------------
+  const emitToPkTargets = async (battleId: string, event: string, payload: any, extraUserId?: string) => {
+    const io = getIO();
+    const targets = new Set<string>(['pk:' + battleId]);
+    if (extraUserId) {
+      targets.add(String(extraUserId));
+      targets.add('user:' + extraUserId);
+    }
+    try {
+      const { PkBattle } = await import('../models/PkBattle');
+      const battle: any = await PkBattle.findById(battleId)
+        .select('streamIdA streamIdB partyRoomId participants.streamId')
+        .lean();
+      if (battle) {
+        if (battle.streamIdA) targets.add('stream:' + battle.streamIdA.toString());
+        if (battle.streamIdB) targets.add('stream:' + battle.streamIdB.toString());
+        if (battle.partyRoomId) targets.add('room:' + battle.partyRoomId.toString());
+        for (const p of battle.participants || []) {
+          if (p?.streamId) targets.add('stream:' + p.streamId.toString());
+        }
+      }
+    } catch {}
+    targets.forEach((t) => io.to(t).emit(event, payload));
+  };
+
+  socket.on('pk:call-request', async (data: any) => {
+    try {
+      const battleId = String(data?.battleId || '').trim();
+      const hostId = String(data?.hostId || '').trim();
+      const userId = String(data?.userId || socket.data.user?.userId || '').trim();
+      if (!battleId || !hostId || !userId) return;
+      const payload = {
+        battleId,
+        roomId: String(data?.roomId || ''),
+        hostId,
+        userId,
+        userName: String(data?.userName || 'Guest'),
+        userAvatar: String(data?.userAvatar || ''),
+      };
+      const io = getIO();
+      io.to(hostId).emit('pk:call-request-received', payload);
+      io.to('user:' + hostId).emit('pk:call-request-received', payload);
+    } catch {}
+  });
+
+  socket.on('pk:call-approve', async (data: any) => {
+    try {
+      const battleId = String(data?.battleId || '').trim();
+      const userId = String(data?.userId || '').trim();
+      if (!battleId || !userId) return;
+      const { generateAgoraToken } = await import('../config/agora');
+      const guestChannel = 'pk_call_' + battleId;
+      const guestRtcUid = 100005;
+      const guestToken = generateAgoraToken(guestChannel, guestRtcUid, 'publisher');
+      const guestSubToken = generateAgoraToken(guestChannel, 0, 'subscriber');
+      const payload = {
+        battleId,
+        roomId: String(data?.roomId || ''),
+        hostId: String(data?.hostId || socket.data.user?.userId || ''),
+        userId,
+        userName: String(data?.userName || 'Guest'),
+        userAvatar: String(data?.userAvatar || ''),
+        isMuted: false,
+        guestChannel,
+        guestRtcUid,
+        guestToken,
+        guestSubToken,
+      };
+      await emitToPkTargets(battleId, 'pk:call-approved', payload, userId);
+    } catch {}
+  });
+
+  socket.on('pk:call-reject', (data: any) => {
+    const battleId = String(data?.battleId || '').trim();
+    const userId = String(data?.userId || '').trim();
+    if (!battleId || !userId) return;
+    const io = getIO();
+    const payload = { battleId, roomId: String(data?.roomId || ''), userId };
+    io.to(userId).emit('pk:call-rejected', payload);
+    io.to('user:' + userId).emit('pk:call-rejected', payload);
+  });
+
+  socket.on('pk:call-end', async (data: any) => {
+    const battleId = String(data?.battleId || '').trim();
+    if (!battleId) return;
+    const userId = data?.userId ? String(data.userId).trim() : undefined;
+    await emitToPkTargets(battleId, 'pk:call-ended', { battleId, roomId: String(data?.roomId || ''), userId }, userId);
+  });
+
+  socket.on('pk:call-mic-toggle', async (data: any) => {
+    const battleId = String(data?.battleId || '').trim();
+    const userId = String(data?.userId || socket.data.user?.userId || '').trim();
+    if (!battleId || !userId) return;
+    await emitToPkTargets(battleId, 'pk:call-mic-toggle', { battleId, userId, isMuted: Boolean(data?.isMuted) });
+  });
 };

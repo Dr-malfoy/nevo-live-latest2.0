@@ -50,8 +50,10 @@ export interface SendGiftResult {
   luckyWin?: {
     drops: number[];
     totalPayout: number;
-    currency: 'coin';
+    currency: 'diamond' | 'coin';
     isBigWin: boolean;
+    jackpotHit?: boolean;
+    maxSingleWin?: number;
   } | null;
 }
 

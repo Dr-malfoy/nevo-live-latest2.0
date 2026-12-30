@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   PiCheckBold as Check,
   PiClockFill as Clock,
@@ -41,8 +42,21 @@ export const Referral = () => {
   const APP_PORTFOLIO_URL = 'https://navoapp.shop';
   const APP_DOWNLOAD_URL = 'https://navoapp.shop/download/latest.apk';
 
-  const uid = user?.uid || '';
-  const inviteLink = uid ? `${APP_PORTFOLIO_URL}/?code=${uid}` : APP_PORTFOLIO_URL;
+  const DEFAULT_APP_ORIGIN = 'https://navolive-app-user-jq5o.onrender.com';
+  const isLocalWeb =
+    !Capacitor.isNativePlatform() &&
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const shareOrigin = isLocalWeb
+    ? window.location.origin
+    : typeof window !== 'undefined' &&
+        window.location.origin.startsWith('http') &&
+        !window.location.hostname.includes('localhost')
+      ? window.location.origin
+      : DEFAULT_APP_ORIGIN;
+
+  const uid = ((user as any)?.referralCode || user?.uid || '').toString().trim();
+  const inviteLink = uid ? `${shareOrigin}/register?ref=${encodeURIComponent(uid)}` : `${shareOrigin}/register`;
 
   useEffect(() => {
     if (tab !== 'link') return;

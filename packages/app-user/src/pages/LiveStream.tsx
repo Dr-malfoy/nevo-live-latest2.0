@@ -1682,7 +1682,7 @@ export const LiveStreamPage = ({
     }
 
     // Persist and sync authoritative balance in the background
-    giftsApi
+    return giftsApi
       .send(receiverId, gift._id, quantity, 'live', {
         idempotencyKey: meta?.idempotencyKey,
         comboCount: meta?.comboCount,
@@ -1706,7 +1706,9 @@ export const LiveStreamPage = ({
           if (Object.keys(patch).length > 0) {
             updateUser(patch);
           }
+          return d;
         }
+        return undefined;
       })
       .catch((err: any) => {
         const latestDiamonds = userRef.current?.diamonds ?? 0;

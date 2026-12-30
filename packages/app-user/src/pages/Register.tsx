@@ -21,7 +21,7 @@ import { TermsModal } from '../components/TermsModal';
 import { LiveFaceScanner } from '../components/verification';
 import { allCountries, flagEmoji } from '../lib/countries';
 import { useAuthStore, useUIStore } from '../stores';
-import { authApi } from '../api';
+import { authApi, getPendingReferralCode, setPendingReferralCode } from '../api';
 import { getDeviceId, getDeviceName } from '../api/client';
 import {
   setupRecaptcha,
@@ -135,8 +135,10 @@ export const Register = () => {
   useEffect(() => {
     // 1. Path param from /invite/:inviteCode
     const pathCode = params.inviteCode;
-    // 2. Query params from ?code=XYZ, ?invite=XYZ, ?inviter=XYZ, ?referrer=XYZ
+    // 2. Query params from ?ref=XYZ, ?referralCode=XYZ, ?code=XYZ, ?invite=XYZ, ?inviter=XYZ, ?referrer=XYZ
     const queryCode =
+      searchParams.get('ref') ||
+      searchParams.get('referralCode') ||
       searchParams.get('code') ||
       searchParams.get('invite') ||
       searchParams.get('inviter') ||
@@ -144,9 +146,10 @@ export const Register = () => {
 
     const detected = pathCode || queryCode;
     if (detected && detected.trim()) {
-      const clean = detected.trim();
+      const clean = detected.trim().toUpperCase();
       setInviteCode(clean);
       setAutoDetectedInvite(true);
+      setPendingReferralCode(clean);
     }
   }, [params, searchParams]);
 
@@ -234,7 +237,9 @@ export const Register = () => {
       formData.append('gender', gender);
       formData.append('country', selectedCountry.trim().toUpperCase());
       if (inviteCode.trim()) {
-        formData.append('inviteCode', inviteCode.trim());
+        const cleanRef = inviteCode.trim().toUpperCase();
+        formData.append('inviteCode', cleanRef);
+        formData.append('referralCode', cleanRef);
       }
       formData.append('deviceId', getDeviceId());
       formData.append('deviceName', getDeviceName());
@@ -395,7 +400,8 @@ export const Register = () => {
         birthday: dob,
         gender,
         country: selectedCountry.trim().toUpperCase(),
-        inviteCode: inviteCode.trim() || undefined,
+        inviteCode: inviteCode.trim() ? inviteCode.trim().toUpperCase() : undefined,
+        referralCode: inviteCode.trim() ? inviteCode.trim().toUpperCase() : undefined,
         code,
         idToken,
         deviceId: getDeviceId(),
@@ -468,13 +474,14 @@ export const Register = () => {
 
     if (pendingSocialAuth) {
       setIsSendingOtp(true);
+      const refCode = inviteCode.trim().toUpperCase() || getPendingReferralCode();
       try {
         if (pendingSocialAuth.provider === 'Google' && pendingSocialAuth.idToken) {
-          await loginWithGoogle(pendingSocialAuth.idToken, countryToUse);
+          await loginWithGoogle(pendingSocialAuth.idToken, countryToUse, refCode);
           showToast('Account created & signed in with Google!', 'success');
           navigate(isAddAccount ? '/profile' : '/', { replace: true });
         } else if (pendingSocialAuth.provider === 'Facebook') {
-          await loginWithFacebook(pendingSocialAuth.idToken, pendingSocialAuth.accessToken, countryToUse);
+          await loginWithFacebook(pendingSocialAuth.idToken, pendingSocialAuth.accessToken, countryToUse, refCode);
           showToast('Account created & signed in with Facebook!', 'success');
           navigate(isAddAccount ? '/profile' : '/', { replace: true });
         }
@@ -776,25 +783,31 @@ export const Register = () => {
                   </div>
                 </div>
 
-                {/* 5. Invite Code (Optional / Auto-detected) */}
+                {/* 5. Invite Code (Optional / Auto-detected & Locked from URL) */}
                 <div>
                   <div className="flex items-center justify-between mb-1 ml-1">
                     <label className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
-                      Invite Code <span className="text-ink-faint font-normal">(Optional)</span>
+                      Referral Code <span className="text-ink-faint font-normal">(Optional)</span>
                     </label>
                     {autoDetectedInvite && (
-                      <span className="text-[10px] font-bold text-green-600 flex items-center gap-1">
-                        <CheckCircle className="w-3 h-3" /> Auto-detected
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <CheckCircle className="w-3 h-3 text-emerald-600" /> ✓ Referral Applied
                       </span>
                     )}
                   </div>
                   <Input
-                    icon={<GiftIcon className="w-4 h-4 text-ink-muted" />}
+                    icon={<GiftIcon className={`w-4 h-4 ${autoDetectedInvite ? 'text-emerald-600' : 'text-ink-muted'}`} />}
                     placeholder="Enter invite / referral code"
                     value={inviteCode}
+                    readOnly={autoDetectedInvite}
+                    className={
+                      autoDetectedInvite
+                        ? 'border-emerald-500/50 bg-emerald-50/60 text-emerald-900 font-bold tracking-wider cursor-not-allowed'
+                        : ''
+                    }
                     onChange={(e) => {
-                      setInviteCode(e.target.value);
-                      if (autoDetectedInvite) setAutoDetectedInvite(false);
+                      if (autoDetectedInvite) return;
+                      setInviteCode(e.target.value.toUpperCase().replace(/\s/g, ''));
                       if (localError) setLocalError(null);
                     }}
                   />

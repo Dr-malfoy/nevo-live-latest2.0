@@ -51,20 +51,17 @@ test('revenueSplit.service: 70/20/10 & custom splits always sum to gross across 
   assert.equal(valid.hostPercent + valid.agencyPercent + valid.platformPercent, 100);
 });
 
-test('luckyGiftService.simulateRtp: 5,000-spin simulation converges near configured 96% RTP and stays bounded <= totalCost', () => {
+test('luckyGiftService.simulateRtp: 10,000-spin simulation converges within 55%-68% RTP with pool guard', () => {
   const sim = luckyGiftService.simulateRtp({
     totalCost: 1000,
-    rtpPercent: 96,
-    minMultiplier: 0.05,
-    maxMultiplier: 1.0,
-    dropCountMin: 1,
-    dropCountMax: 2,
-    prizeTiers: DEFAULT_LUCKY_PRIZE_TIERS,
-    iterations: 5000,
+    unitPrice: 1000,
+    quantity: 1,
+    rtpPercent: 62,
+    iterations: 10000,
   });
 
-  assert.equal(sim.totalWagered, 5_000_000);
-  assert.ok(sim.effectiveRtp >= 85 && sim.effectiveRtp <= 100, `Expected RTP near 96%, got ${sim.effectiveRtp}%`);
+  assert.equal(sim.totalWagered, 10_000_000);
+  assert.ok(sim.effectiveRtp >= 55 && sim.effectiveRtp <= 68, `Expected RTP within 55%-68%, got ${sim.effectiveRtp}%`);
 });
 
 test('ensureGiftEconomySeeded: backfills legacy gifts to Gift category and isolates Lucky gifts', async () => {
@@ -186,9 +183,10 @@ test('giftService.sendGift: atomic split (70/20/10), lucky coin payback <= price
     roomType: 'live',
     roomId: 'stream1',
   });
-  assert.equal(luckyRes.senderDiamonds, 3000);
   assert.ok(luckyRes.luckyWin, 'Lucky gift must return luckyWin metadata');
-  assert.ok(luckyRes.luckyWin.totalPayout >= 0 && luckyRes.luckyWin.totalPayout <= 1000, 'Lucky payback must never exceed gift cost');
+  assert.equal(luckyRes.luckyWin.currency, 'diamond');
+  const expectedDiamonds = 3000 + luckyRes.luckyWin.totalPayout;
+  assert.equal(luckyRes.senderDiamonds, expectedDiamonds);
 
   // Replay with same idempotency key must NOT double-deduct or double-credit
   const replayRes = await giftService.sendGift(String(sender._id), String(host._id), String(luckyGift._id), 1, 'live', {
@@ -199,19 +197,18 @@ test('giftService.sendGift: atomic split (70/20/10), lucky coin payback <= price
   assert.equal(replayRes.idempotentReplay, true);
 
   const senderAfterReplay = await User.findById(sender._id).lean();
-  assert.equal(senderAfterReplay?.diamonds, 3000);
-  assert.equal(senderAfterReplay?.coins, luckyRes.luckyWin.totalPayout);
+  assert.equal(senderAfterReplay?.diamonds, expectedDiamonds);
 
   const payoutDocs = await LuckyPayout.find({ senderId: sender._id }).lean();
   assert.equal(payoutDocs.length, 1);
 
   // 3. Insufficient balance rejected atomically without negative balance
   await assert.rejects(
-    () => giftService.sendGift(String(sender._id), String(host._id), String(normalGift._id), 10, 'live'),
+    () => giftService.sendGift(String(sender._id), String(host._id), String(normalGift._id), 100, 'live'),
     /Insufficient diamonds/
   );
   const senderAfterFail = await User.findById(sender._id).lean();
-  assert.equal(senderAfterFail?.diamonds, 3000);
+  assert.equal(senderAfterFail?.diamonds, expectedDiamonds);
 
   // 4. Kill switch blocks Lucky gifts immediately while normal gifts still work
   await LuckyGiftConfig.updateOne({ scope: 'global' }, { $set: { killSwitch: true } });

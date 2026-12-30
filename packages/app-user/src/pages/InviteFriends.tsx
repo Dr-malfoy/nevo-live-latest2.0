@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import {
   PiCheckBold as Check,
   PiCopyFill as Copy,
@@ -125,10 +126,23 @@ export const InviteFriends = () => {
     return () => clearInterval(interval);
   }, [ticker.length]);
 
-  const myId = summary?.myId ?? user?.uid ?? '';
-  // Referral link directs new user to the app portfolio website with referral code
-  const inviteUrl = myId ? `${APP_PORTFOLIO_URL}/?code=${myId}` : APP_PORTFOLIO_URL;
-  const shareText = `🎉 Join me on Navo Live! Download App: ${APP_DOWNLOAD_URL} (Portfolio: ${APP_PORTFOLIO_URL}). Use my Referral Code [${myId}] to get 13,000 Coins (100 TK) welcome bonus!`;
+  const DEFAULT_APP_ORIGIN = 'https://navolive-app-user-jq5o.onrender.com';
+  const isLocalWeb =
+    !Capacitor.isNativePlatform() &&
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const shareOrigin = isLocalWeb
+    ? window.location.origin
+    : typeof window !== 'undefined' &&
+        window.location.origin.startsWith('http') &&
+        !window.location.hostname.includes('localhost')
+      ? window.location.origin
+      : DEFAULT_APP_ORIGIN;
+
+  const myId = (summary?.myId ?? (user as any)?.referralCode ?? user?.uid ?? '').toString().trim();
+  // Direct registration URL with ?ref= query param (uses local origin in dev, Render URL in production/APK)
+  const inviteUrl = myId ? `${shareOrigin}/register?ref=${encodeURIComponent(myId)}` : `${shareOrigin}/register`;
+  const shareText = `🎉 Join me on Navo Live! Register with my referral link to get 13,000 Coins (100 TK) welcome bonus: ${inviteUrl}`;
 
   const copyId = async () => {
     if (!myId) return;
@@ -146,7 +160,7 @@ export const InviteFriends = () => {
     try {
       await navigator.clipboard.writeText(inviteUrl);
       setCopiedLink(true);
-      showToast('Referral portfolio link copied!', 'success');
+      showToast('Referral registration link copied!', 'success');
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       showToast('Could not access clipboard', 'error');
@@ -180,7 +194,7 @@ export const InviteFriends = () => {
       if (navigator.share) {
         await navigator.share({
           title: 'Join Navo Live — 13,000 Coins Welcome Bonus',
-          text: `Download Navo Live: ${APP_DOWNLOAD_URL} and use my invite code ${myId} to get 13,000 Coins (100 TK)!`,
+          text: `Register on Navo Live using my referral code ${myId} to get 13,000 Coins (100 TK)!`,
           url: inviteUrl,
         });
       } else {
@@ -199,7 +213,7 @@ export const InviteFriends = () => {
     if (platform === 'whatsapp') {
       url = `https://api.whatsapp.com/send?text=${encodedText}`;
     } else if (platform === 'telegram') {
-      url = `https://t.me/share/url?url=${encodedUrl}&text=${encodeURIComponent(`Join me on Navo Live! Download: ${APP_DOWNLOAD_URL} and use invite code ${myId} for 13,000 Coins (100 TK)!`)}`;
+      url = `https://t.me/share/url?url=${encodedUrl}&text=${encodeURIComponent(`Join me on Navo Live! Register with my invite code ${myId} for 13,000 Coins (100 TK)!`)}`;
     } else if (platform === 'facebook') {
       url = `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`;
     }
@@ -232,7 +246,8 @@ export const InviteFriends = () => {
   const isAlreadyRedeemed = Boolean(
     summary?.hasRedeemed ||
     summary?.inviter ||
-    user?.invitedBy ||
+    (user as any)?.invitedBy ||
+    (user as any)?.referredBy ||
     (user as any)?.hasRedeemedReferral
   );
 

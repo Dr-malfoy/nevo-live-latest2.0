@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { authApi, usersApi } from '../api';
+import { authApi, usersApi, clearPendingReferralCode } from '../api';
 import client, { getDeviceId, getDeviceName } from '../api/client';
 import type { User } from '../types';
 import { pushNotificationService } from '../services/pushNotification';
@@ -58,8 +58,8 @@ interface AuthState {
   error: string | null;
   login: (phone: string, password: string) => Promise<void>;
   loginWithOTP: (phone: string, code?: string, idToken?: string) => Promise<void>;
-  loginWithGoogle: (idToken: string, country?: string) => Promise<void>;
-  loginWithFacebook: (idToken?: string, accessToken?: string, country?: string) => Promise<void>;
+  loginWithGoogle: (idToken: string, country?: string, referralCode?: string) => Promise<void>;
+  loginWithFacebook: (idToken?: string, accessToken?: string, country?: string, referralCode?: string) => Promise<void>;
   register: (
     payloadOrPhone:
       | FormData
@@ -76,6 +76,7 @@ interface AuthState {
           birthday?: string;
           gender?: 'male' | 'female' | 'other' | 'unspecified';
           inviteCode?: string;
+          referralCode?: string;
           inviter?: string;
           verificationToken?: string;
           idToken?: string;
@@ -162,10 +163,10 @@ export const useAuthStore = create<AuthState>()(
           }
         },
 
-        loginWithGoogle: async (idToken, country) => {
+        loginWithGoogle: async (idToken, country, referralCode) => {
           set({ isLoading: true, error: null });
           try {
-            const { data } = await authApi.googleLogin(idToken, country);
+            const { data } = await authApi.googleLogin(idToken, country, referralCode);
             if (data.success && data.data) {
               applyAuthenticatedSession(data.data.user, data.data.token);
             }
@@ -175,13 +176,15 @@ export const useAuthStore = create<AuthState>()(
               error: err.response?.data?.error || 'Google login failed',
             });
             throw err;
+          } finally {
+            clearPendingReferralCode();
           }
         },
 
-        loginWithFacebook: async (idToken, accessToken, country) => {
+        loginWithFacebook: async (idToken, accessToken, country, referralCode) => {
           set({ isLoading: true, error: null });
           try {
-            const { data } = await authApi.facebookLogin(idToken, accessToken, country);
+            const { data } = await authApi.facebookLogin(idToken, accessToken, country, referralCode);
             if (data.success && data.data) {
               applyAuthenticatedSession(data.data.user, data.data.token);
             }
@@ -191,6 +194,8 @@ export const useAuthStore = create<AuthState>()(
               error: err.response?.data?.error || 'Facebook login failed',
             });
             throw err;
+          } finally {
+            clearPendingReferralCode();
           }
         },
 
@@ -222,6 +227,8 @@ export const useAuthStore = create<AuthState>()(
               error: err.response?.data?.error || 'Registration failed',
             });
             throw err;
+          } finally {
+            clearPendingReferralCode();
           }
         },
 

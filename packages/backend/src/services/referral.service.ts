@@ -4,6 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import { getBangladeshDayBounds } from '../utils/date';
 import { getIO } from '../socket';
 import { agencyService } from './agency.service';
+import { notificationService } from './notification.service';
 
 /**
  * Navo Live Referral Service
@@ -31,7 +32,7 @@ const DEFAULT_TEMPLATES = [
     badge: 'HOT',
     shareCount: 1420,
     downloadCount: 890,
-    shareUrl: 'https://navoapp.shop/?code={uid}',
+    shareUrl: 'https://navolive-app-user-jq5o.onrender.com/register?ref={uid}',
     order: 1,
   },
   {
@@ -41,7 +42,7 @@ const DEFAULT_TEMPLATES = [
     badge: 'NEW',
     shareCount: 650,
     downloadCount: 310,
-    shareUrl: 'https://navoapp.shop/?ref={uid}',
+    shareUrl: 'https://navolive-app-user-jq5o.onrender.com/register?ref={uid}',
     order: 2,
   },
   {
@@ -84,6 +85,12 @@ export const referralService = {
     const inviter = await User.findById(inviterId);
     if (!inviter) return null;
 
+    // Idempotency guard: prevent duplicate referral bonus payouts for the same invitee
+    const existingRecord = await ReferralRecord.findOne({ inviteeId: invitee._id });
+    if (existingRecord) {
+      return existingRecord;
+    }
+
     const { dateKey } = getBangladeshDayBounds();
     const cleanDeviceId = (deviceId || '').trim();
 
@@ -98,8 +105,8 @@ export const referralService = {
       description: `New User Referral Welcome Bonus: 13,000 Coins (100 TK) for signing up with invite code ${inviteCode || inviter.uid}`,
     }).catch((err) => console.error('[Referral] Transaction error for invitee:', err));
 
-    // 2. Award Inviter (Referrer) 13,000 Coins (100 TK) Referral Reward
-    await User.updateOne({ _id: inviter._id }, { $inc: { coins: 13000 } });
+    // 2. Award Inviter (Referrer) 13,000 Coins (100 TK) Referral Reward & increment referralCount atomically
+    await User.updateOne({ _id: inviter._id }, { $inc: { coins: 13000, referralCount: 1 } });
     await Transaction.create({
       userId: inviter._id,
       type: 'referral_bonus',
@@ -149,8 +156,9 @@ export const referralService = {
       { upsert: true, new: true }
     );
 
-    // Save deviceId, invitedBy, and hasRedeemedReferral on user
+    // Save deviceId, invitedBy, referredBy, and hasRedeemedReferral on user
     invitee.invitedBy = inviter._id;
+    invitee.referredBy = inviter._id;
     invitee.hasRedeemedReferral = true;
     if (cleanDeviceId && !invitee.deviceId) {
       invitee.deviceId = cleanDeviceId;
@@ -165,7 +173,37 @@ export const referralService = {
       console.error('[Referral] Milestone check error:', mErr)
     );
 
-    // 6. Real-time Socket.IO notifications and balance updates
+    // 6. Real-time Socket.IO notifications, Official Notice & Deposit/Withdraw channel alerts
+    await Promise.all([
+      notificationService.createNotification({
+        userId: inviter._id.toString(),
+        type: 'wallet_transactions',
+        category: 'arrival_notice',
+        title: 'Referral Bonus Activated (+13,000 Coins)',
+        message: `${invitee.nickname || invitee.uid} registered using your referral code! 13,000 Coins (100 TK) referral bonus has been credited to your wallet.`,
+        targetUrl: '/invite',
+        data: {
+          referralBonus: 13000,
+          inviteeId: invitee._id.toString(),
+          inviteeUid: invitee.uid,
+          inviteeNickname: invitee.nickname || invitee.uid,
+        },
+      }),
+      notificationService.createNotification({
+        userId: inviter._id.toString(),
+        type: 'system',
+        category: 'system',
+        title: 'New Referral Registration Confirmed',
+        message: `${invitee.nickname || invitee.uid} joined Navo Live with your referral code (${inviteCode || inviter.uid}). Your 13,000 Coins referral bonus is now active!`,
+        targetUrl: '/invite',
+        data: {
+          referralBonus: 13000,
+          inviteeId: invitee._id.toString(),
+          inviteeUid: invitee.uid,
+        },
+      }),
+    ]).catch((nErr) => console.warn('[Referral] Notification error on signup:', nErr));
+
     try {
       const io = getIO();
       // Invitee toast & balance
@@ -236,11 +274,13 @@ export const referralService = {
       throw new AppError('You have already redeemed a referral code. Each user can only redeem one referral code.', 400);
     }
 
-    // Find the inviter
+    // Find the inviter (case-insensitive)
+    const safeCode = cleanCode.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
     const inviter = await User.findOne({
       $or: [
-        { uid: cleanCode },
-        { username: new RegExp(`^${cleanCode}$`, 'i') },
+        { uid: new RegExp(`^${safeCode}$`, 'i') },
+        { referralCode: new RegExp(`^${safeCode}$`, 'i') },
+        { username: new RegExp(`^${safeCode}$`, 'i') },
         { phone: cleanCode },
         ...(mongoose.isValidObjectId(cleanCode) ? [{ _id: cleanCode }] : []),
       ],
@@ -269,8 +309,8 @@ export const referralService = {
       description: `New User Referral Welcome Bonus: 13,000 Coins (100 TK) for confirming invite code ${cleanCode}`,
     }).catch((err) => console.error('[Referral] Transaction error for invitee:', err));
 
-    // 2. Instantly award Inviter (Referrer) 13,000 Coins (100 TK) Referral Reward
-    await User.updateOne({ _id: inviter._id }, { $inc: { coins: 13000 } });
+    // 2. Instantly award Inviter (Referrer) 13,000 Coins (100 TK) Referral Reward & increment referralCount
+    await User.updateOne({ _id: inviter._id }, { $inc: { coins: 13000, referralCount: 1 } });
     await Transaction.create({
       userId: inviter._id,
       type: 'referral_bonus',
@@ -316,6 +356,7 @@ export const referralService = {
     });
 
     user.invitedBy = inviter._id as any;
+    user.referredBy = inviter._id as any;
     user.hasRedeemedReferral = true;
     if (cleanDeviceId && !user.deviceId) {
       user.deviceId = cleanDeviceId;
@@ -327,7 +368,36 @@ export const referralService = {
       console.error('[Referral] Milestone check error on bind:', mErr)
     );
 
-    // 6. Real-time Socket.IO notifications & balance updates to both users
+    // 6. Real-time Socket.IO notifications, Official Notice & Deposit/Withdraw channel alerts
+    await Promise.all([
+      notificationService.createNotification({
+        userId: inviter._id.toString(),
+        type: 'wallet_transactions',
+        category: 'arrival_notice',
+        title: 'Referral Bonus Activated (+13,000 Coins)',
+        message: `${user.nickname || user.uid} entered your referral code! 13,000 Coins (100 TK) referral bonus has been credited to your wallet.`,
+        targetUrl: '/invite',
+        data: {
+          referralBonus: 13000,
+          inviteeId: user._id.toString(),
+          inviteeUid: user.uid,
+        },
+      }),
+      notificationService.createNotification({
+        userId: inviter._id.toString(),
+        type: 'system',
+        category: 'system',
+        title: 'New Referral Code Redeemed',
+        message: `${user.nickname || user.uid} redeemed your referral code (${cleanCode}). Your 13,000 Coins referral bonus is now active!`,
+        targetUrl: '/invite',
+        data: {
+          referralBonus: 13000,
+          inviteeId: user._id.toString(),
+          inviteeUid: user.uid,
+        },
+      }),
+    ]).catch((nErr) => console.warn('[Referral] Notification error on bind:', nErr));
+
     try {
       const io = getIO();
       // Invitee toast & balance

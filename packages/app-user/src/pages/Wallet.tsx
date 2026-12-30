@@ -197,7 +197,7 @@ export const Wallet = () => {
               </span>
             </div>
             <p className="text-2xl font-black text-slate-900 tabular-nums tracking-tight">
-              {user?.diamonds?.toLocaleString() || 0}
+              {Math.floor(user?.diamonds || 0).toLocaleString()}
             </p>
             <p className="text-xs font-semibold text-slate-500 mt-0.5">Diamonds Balance</p>
           </div>
@@ -219,7 +219,7 @@ export const Wallet = () => {
               </span>
             </div>
             <p className="text-2xl font-black text-slate-900 tabular-nums tracking-tight">
-              {user?.coins?.toLocaleString() || 0}
+              {Math.floor(user?.coins || 0).toLocaleString()}
             </p>
             <div className="flex items-center justify-between mt-0.5">
               <p className="text-xs font-semibold text-slate-500">Coins Balance</p>

@@ -1,6 +1,28 @@
 import client, { getDeviceId, getDeviceName } from './client';
 import type { ApiResponse } from '../types';
 
+export const PENDING_REFERRAL_KEY = 'pending_referral_code';
+
+export function getPendingReferralCode(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const raw = localStorage.getItem(PENDING_REFERRAL_KEY);
+  const clean = raw ? raw.trim().toUpperCase() : '';
+  return clean || undefined;
+}
+
+export function setPendingReferralCode(code?: string) {
+  if (typeof window === 'undefined') return;
+  const clean = code ? code.trim().toUpperCase() : '';
+  if (clean) {
+    localStorage.setItem(PENDING_REFERRAL_KEY, clean);
+  }
+}
+
+export function clearPendingReferralCode() {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem(PENDING_REFERRAL_KEY);
+}
+
 export interface SendOtpResponseData {
   phone: string;
   channel: 'sms' | 'whatsapp';
@@ -69,19 +91,21 @@ export const authApi = {
       deviceName: getDeviceName(),
     }),
 
-  googleLogin: (idToken: string, country?: string) =>
+  googleLogin: (idToken: string, country?: string, referralCode?: string) =>
     client.post<ApiResponse<{ token: string; user: any }>>('/auth/google', {
       idToken,
       country,
+      referralCode: (referralCode || getPendingReferralCode() || undefined),
       deviceId: getDeviceId(),
       deviceName: getDeviceName(),
     }),
 
-  facebookLogin: (idToken?: string, accessToken?: string, country?: string) =>
+  facebookLogin: (idToken?: string, accessToken?: string, country?: string, referralCode?: string) =>
     client.post<ApiResponse<{ token: string; user: any }>>('/auth/facebook', {
       idToken,
       accessToken,
       country,
+      referralCode: (referralCode || getPendingReferralCode() || undefined),
       deviceId: getDeviceId(),
       deviceName: getDeviceName(),
     }),

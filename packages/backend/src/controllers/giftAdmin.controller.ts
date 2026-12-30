@@ -134,7 +134,7 @@ export const giftAdminController = {
       }
       const gifts = await Gift.find(filter)
         .populate('categoryId', 'slug name isLuckyCategory isActive')
-        .sort({ order: 1, createdAt: -1 })
+        .sort({ priceDiamonds: -1, order: 1, createdAt: -1 })
         .lean();
       sendSuccess(res, gifts.map((g: any) => ({ ...g, isNew: Boolean(g.isNewGift) })));
     } catch (error) {

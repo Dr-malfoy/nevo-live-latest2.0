@@ -40,7 +40,7 @@ import { WomenHostMissionWidget } from '../room-overlay/WomenHostMissionWidget';
 import { MakeAWishModal } from '../room-overlay/MakeAWishModal';
 import { roomOverlayApi, type RoomWishState } from '../../api/roomOverlay.api';
 import { useNavigate } from 'react-router-dom';
-import { useUIStore, useBeautyStore, useLivePlayerStore } from '../../stores';
+import { useUIStore, useBeautyStore, useLivePlayerStore, useAuthStore } from '../../stores';
 import type { LiveHost, RoomMessage } from './types';
 import { selectPkPerspective, type PkPerspective } from './pk/perspective';
 import { PKTopBar } from './pk/PKTopBar';
@@ -360,11 +360,290 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   roomUid,
 }) => {
   const navigate = useNavigate();
+  const authUser = useAuthStore((s) => s.user);
+  const notifyPkCall = useCallback((type: 'success' | 'error' | 'info', msg: string) => {
+    const ui = useUIStore.getState() as any;
+    if (typeof ui.addToast === 'function') ui.addToast(type, msg);
+    else if (typeof ui.showToast === 'function') ui.showToast(msg, type);
+  }, []);
+
+  // ── PK AUDIENCE CALL-IN (GUEST VOICE SEAT) ─────────────────────────
+  const [pkCallStatus, setPkCallStatus] = useState<'idle' | 'pending' | 'active'>('idle');
+  const [pkCallMicMuted, setPkCallMicMuted] = useState(false);
+  const [pendingPkCallRequests, setPendingPkCallRequests] = useState<
+    Array<{ battleId: string; roomId: string; hostId: string; userId: string; userName: string; userAvatar: string }>
+  >([]);
+  const [activePkGuest, setActivePkGuest] = useState<{
+    battleId: string;
+    userId: string;
+    userName: string;
+    userAvatar: string;
+    isMuted: boolean;
+    guestChannel: string;
+    guestRtcUid: number;
+    guestToken: string;
+    guestSubToken: string;
+  } | null>(null);
+  const pkCallClientRef = useRef<any>(null);
+  const pkCallLocalAudioRef = useRef<any>(null);
+
+  const cleanupPkCallAudio = useCallback(async () => {
+    try {
+      if (pkCallLocalAudioRef.current) {
+        try { pkCallLocalAudioRef.current.stop(); } catch {}
+        try { pkCallLocalAudioRef.current.close(); } catch {}
+        pkCallLocalAudioRef.current = null;
+      }
+      if (pkCallClientRef.current) {
+        try { pkCallClientRef.current.removeAllListeners(); } catch {}
+        try { await pkCallClientRef.current.leave(); } catch {}
+        pkCallClientRef.current = null;
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const myId = String(currentUserId || authUser?._id || '');
+
+    const onRequestReceived = (data: any) => {
+      if (!data?.userId) return;
+      setPendingPkCallRequests((prev) => {
+        if (prev.some((r) => r.userId === String(data.userId))) return prev;
+        return [...prev, {
+          battleId: String(data.battleId || ''),
+          roomId: String(data.roomId || ''),
+          hostId: String(data.hostId || ''),
+          userId: String(data.userId),
+          userName: String(data.userName || 'Guest'),
+          userAvatar: String(data.userAvatar || ''),
+        }];
+      });
+    };
+
+    const onApproved = (data: any) => {
+      if (!data?.userId || !data?.guestChannel) return;
+      setPendingPkCallRequests((prev) => prev.filter((r) => r.userId !== String(data.userId)));
+      setActivePkGuest({
+        battleId: String(data.battleId || ''),
+        userId: String(data.userId),
+        userName: String(data.userName || 'Guest'),
+        userAvatar: String(data.userAvatar || ''),
+        isMuted: Boolean(data.isMuted),
+        guestChannel: String(data.guestChannel),
+        guestRtcUid: Number(data.guestRtcUid || 100005),
+        guestToken: String(data.guestToken || ''),
+        guestSubToken: String(data.guestSubToken || ''),
+      });
+      if (myId && String(data.userId) === myId) {
+        setPkCallStatus('active');
+        setPkCallMicMuted(false);
+        notifyPkCall('success', 'Host approved your call! Your mic is live.');
+      }
+    };
+
+    const onRejected = (data: any) => {
+      if (myId && String(data?.userId || '') === myId) {
+        setPkCallStatus('idle');
+        notifyPkCall('info', 'Host declined your call request.');
+      }
+    };
+
+    const onEnded = (data: any) => {
+      setActivePkGuest(null);
+      setPkCallMicMuted(false);
+      if (!data?.userId || (myId && String(data.userId) === myId)) {
+        setPkCallStatus('idle');
+      }
+      void cleanupPkCallAudio();
+    };
+
+    const onMicToggle = (data: any) => {
+      if (!data?.userId) return;
+      setActivePkGuest((prev) =>
+        prev && prev.userId === String(data.userId) ? { ...prev, isMuted: Boolean(data.isMuted) } : prev
+      );
+    };
+
+    socket.on('pk:call-request-received', onRequestReceived);
+    socket.on('pk:call-approved', onApproved);
+    socket.on('pk:call-rejected', onRejected);
+    socket.on('pk:call-ended', onEnded);
+    socket.on('pk:call-mic-toggle', onMicToggle);
+
+    return () => {
+      socket.off('pk:call-request-received', onRequestReceived);
+      socket.off('pk:call-approved', onApproved);
+      socket.off('pk:call-rejected', onRejected);
+      socket.off('pk:call-ended', onEnded);
+      socket.off('pk:call-mic-toggle', onMicToggle);
+    };
+  }, [socket, currentUserId, authUser?._id, notifyPkCall, cleanupPkCallAudio]);
+
+  // Two-way Agora voice audio for PK Guest Call-In
+  useEffect(() => {
+    if (!activePkGuest?.guestChannel) {
+      void cleanupPkCallAudio();
+      return;
+    }
+    const appId = import.meta.env.VITE_AGORA_APP_ID;
+    if (!appId) return;
+
+    const myId = String(currentUserId || authUser?._id || '');
+    const isGuestMe = Boolean(myId && activePkGuest.userId === myId);
+    let cancelled = false;
+
+    (async () => {
+      try {
+        await cleanupPkCallAudio();
+        if (cancelled) return;
+
+        const client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
+        pkCallClientRef.current = client;
+
+        client.on('user-published', async (user: any, mediaType: any) => {
+          if (mediaType !== 'audio') return;
+          try {
+            await client.subscribe(user, 'audio');
+            // Never play guest's own audio back locally (zero echo)
+            if (!isGuestMe && user.audioTrack) {
+              user.audioTrack.play();
+            }
+          } catch {}
+        });
+
+        await client.setClientRole(isGuestMe ? 'host' : 'audience');
+        const uid = isGuestMe ? activePkGuest.guestRtcUid : 0;
+        const token = isGuestMe ? activePkGuest.guestToken : activePkGuest.guestSubToken;
+        await client.join(appId, activePkGuest.guestChannel, token || null, uid);
+        if (cancelled) {
+          await cleanupPkCallAudio();
+          return;
+        }
+
+        if (isGuestMe) {
+          try {
+            const audioTrack = await AgoraRTC.createMicrophoneAudioTrack();
+            if (cancelled) {
+              audioTrack.stop();
+              audioTrack.close();
+              return;
+            }
+            pkCallLocalAudioRef.current = audioTrack;
+            await client.publish([audioTrack]);
+          } catch (micErr: any) {
+            notifyPkCall('error', 'Microphone permission denied or unavailable.');
+            setPkCallStatus('idle');
+            const battleId = String(pkBattle?._id || '');
+            if (socket && battleId) {
+              socket.emit('pk:call-end', { battleId, userId: myId });
+            }
+          }
+        } else {
+          // Catch-up subscribe for any already-published audio tracks
+          for (const remoteUser of client.remoteUsers) {
+            if (remoteUser.hasAudio) {
+              try {
+                await client.subscribe(remoteUser, 'audio');
+                remoteUser.audioTrack?.play();
+              } catch {}
+            }
+          }
+        }
+      } catch {}
+    })();
+
+    return () => {
+      cancelled = true;
+      void cleanupPkCallAudio();
+    };
+  }, [activePkGuest?.guestChannel, activePkGuest?.userId, currentUserId, authUser?._id, cleanupPkCallAudio, notifyPkCall, socket, pkBattle?._id]);
+
+  const handleJoinPkCall = useCallback(() => {
+    const battleId = String(pkBattle?._id || '');
+    const myId = String(currentUserId || authUser?._id || '');
+    const targetHostId = String(
+      (currentStreamId && pkBattle?.streamIdB && currentStreamId === String(pkBattle.streamIdB)
+        ? pkBattle?.hostB?.userId
+        : pkBattle?.hostA?.userId) ||
+        pkBattle?.hostA?.userId ||
+        ''
+    );
+    if (!socket || !battleId || !myId || !targetHostId) return;
+    setPkCallStatus('pending');
+    socket.emit('pk:call-request', {
+      battleId,
+      roomId: currentStreamId || streamIdA || '',
+      hostId: targetHostId,
+      userId: myId,
+      userName: authUser?.nickname || (authUser as any)?.username || 'Guest',
+      userAvatar: authUser?.avatar || '',
+    });
+    notifyPkCall('info', 'Call request sent to host.');
+  }, [socket, pkBattle, currentUserId, authUser, currentStreamId, streamIdA, notifyPkCall]);
+
+  const handleCancelPkCall = useCallback(() => {
+    setPkCallStatus('idle');
+    notifyPkCall('info', 'Call request cancelled.');
+  }, [notifyPkCall]);
+
+  const handleLeavePkCall = useCallback(() => {
+    const battleId = String(pkBattle?._id || '');
+    const myId = String(currentUserId || authUser?._id || '');
+    setPkCallStatus('idle');
+    setActivePkGuest(null);
+    void cleanupPkCallAudio();
+    if (socket && battleId) {
+      socket.emit('pk:call-end', { battleId, userId: myId });
+    }
+  }, [socket, pkBattle?._id, currentUserId, authUser?._id, cleanupPkCallAudio]);
+
+  const handleTogglePkCallMic = useCallback(async () => {
+    const nextMuted = !pkCallMicMuted;
+    setPkCallMicMuted(nextMuted);
+    try {
+      if (pkCallLocalAudioRef.current) {
+        await pkCallLocalAudioRef.current.setMuted(nextMuted);
+      }
+    } catch {}
+    const battleId = String(pkBattle?._id || '');
+    const myId = String(currentUserId || authUser?._id || '');
+    if (socket && battleId && myId) {
+      socket.emit('pk:call-mic-toggle', { battleId, userId: myId, isMuted: nextMuted });
+    }
+  }, [pkCallMicMuted, socket, pkBattle?._id, currentUserId, authUser?._id]);
+
+  const handleApprovePkCall = useCallback(
+    (req: { battleId: string; roomId: string; hostId: string; userId: string; userName: string; userAvatar: string }) => {
+      if (!socket) return;
+      socket.emit('pk:call-approve', req);
+      setPendingPkCallRequests((prev) => prev.filter((r) => r.userId !== req.userId));
+    },
+    [socket]
+  );
+
+  const handleRejectPkCall = useCallback(
+    (req: { battleId: string; roomId: string; userId: string }) => {
+      if (!socket) return;
+      socket.emit('pk:call-reject', req);
+      setPendingPkCallRequests((prev) => prev.filter((r) => r.userId !== req.userId));
+    },
+    [socket]
+  );
+
+  const handleRemovePkGuest = useCallback(() => {
+    if (!socket || !activePkGuest) return;
+    socket.emit('pk:call-end', {
+      battleId: activePkGuest.battleId || String(pkBattle?._id || ''),
+      userId: activePkGuest.userId,
+    });
+    setActivePkGuest(null);
+    void cleanupPkCallAudio();
+  }, [socket, activePkGuest, pkBattle?._id, cleanupPkCallAudio]);
   const [snapshotUnlimited, setSnapshotUnlimited] = useState(false);
   const unlimitedTimeMode = Boolean(
     isUnlimitedTime ||
       pkBattle?.isUnlimitedTime ||
-      (liveLobbyState as any)?.isUnlimitedTime ||
       snapshotUnlimited
   );
   // Resilient target end time calculated from endsAt timestamp or initial duration
@@ -1237,6 +1516,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     if (!socket) return;
     const myRoomId = String(currentStreamId || (isSideA ? streamIdA : streamIdB) || '');
     const onOppMute = (data: { roomId?: string; muted?: boolean }) => {
+      if (!isCurrentHostRef.current) return;
       if (data?.roomId && myRoomId && String(data.roomId) !== myRoomId) return;
       const muted = Boolean(data?.muted);
       setIsOpponentMuted(muted);
@@ -1791,11 +2071,24 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         if (mediaType === 'audio' && user.audioTrack) {
           isAgoraAudioActive = true;
           stopWebRtcAudio();
+          const effectiveMuted = isCurrentHostRef.current ? isOpponentMutedRef.current : false;
           try {
+            const audioCtx = (AgoraRTC as any)?.audioContext;
+            if (audioCtx && audioCtx.state === 'suspended') {
+              audioCtx.resume?.().catch(() => {});
+            }
             user.audioTrack.play();
             if (typeof user.audioTrack.setVolume === 'function') {
-              user.audioTrack.setVolume(isOpponentMutedRef.current ? 0 : 100);
+              user.audioTrack.setVolume(effectiveMuted ? 0 : 100);
             }
+            setTimeout(() => {
+              if (!isCancelled && user.audioTrack && !user.audioTrack.isPlaying) {
+                try {
+                  user.audioTrack.play();
+                  user.audioTrack.setVolume?.(effectiveMuted ? 0 : 100);
+                } catch {}
+              }
+            }, 400);
             console.log('[PK-DEBUG] track-play success:', { uid: uidStr, mediaType: 'audio', source, channel: opponentChannel });
           } catch (playErr) {
             console.error('[PK-DEBUG] track-play failure:', { uid: uidStr, mediaType: 'audio', source, err: playErr });
@@ -2231,6 +2524,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     window.addEventListener('focus', onPkVisibilityOrScreen);
     window.addEventListener('nativeScreenOff', onPkVisibilityOrScreen);
     window.addEventListener('nativeScreenOn', onPkVisibilityOrScreen);
+    window.addEventListener('click', resumePkAudio);
+    window.addEventListener('touchstart', resumePkAudio);
+    window.addEventListener('pointerdown', resumePkAudio);
+    (AgoraRTC as any).onAudioAutoplayFailed = () => {
+      resumePkAudio();
+    };
 
     return () => {
       isCancelled = true;
@@ -2244,6 +2543,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       window.removeEventListener('focus', onPkVisibilityOrScreen);
       window.removeEventListener('nativeScreenOff', onPkVisibilityOrScreen);
       window.removeEventListener('nativeScreenOn', onPkVisibilityOrScreen);
+      window.removeEventListener('click', resumePkAudio);
+      window.removeEventListener('touchstart', resumePkAudio);
+      window.removeEventListener('pointerdown', resumePkAudio);
       cleanupSocketSignaling?.();
       cleanupAgoraSub();
       leftContainer.classList.remove('bg-black');
@@ -2288,6 +2590,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     let teamClient: any = null;
     let localAudioTrack: any = null;
     let localVideoTrack: any = null;
+    let unlockTeamAudioFn: (() => void) | null = null;
 
     const getContainerIdForSlot = (slotIdx: number) => {
       if (slotIdx === 0) return 'pk-video-left';
@@ -2324,9 +2627,23 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         const pUserId = resolveUserIdForUid(uidNum);
 
         if (mediaType === 'audio' && remoteUser.audioTrack) {
-          remoteUser.audioTrack.play();
-          if (typeof remoteUser.audioTrack.setVolume === 'function') {
-            remoteUser.audioTrack.setVolume(isOpponentMutedRef.current ? 0 : 100);
+          const isHostPart = Boolean(
+            rawParticipantsRef.current.find((p) => currentUidStr && String(p?.userId) === currentUidStr)
+          );
+          const primaryRoomSlot = isSideARef.current ? 0 : 1;
+          // For audience viewers, useAgora already plays the primary room host's audio — skip duplicating it here
+          if (isHostPart || slotIdx !== primaryRoomSlot) {
+            const effectiveMuted = isCurrentHostRef.current ? isOpponentMutedRef.current : false;
+            try {
+              const audioCtx = (AgoraRTC as any)?.audioContext;
+              if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume?.().catch(() => {});
+              }
+              remoteUser.audioTrack.play();
+              if (typeof remoteUser.audioTrack.setVolume === 'function') {
+                remoteUser.audioTrack.setVolume(effectiveMuted ? 0 : 100);
+              }
+            } catch {}
           }
           if (pUserId) {
             setRemoteMicMutedMap((prev) => ({ ...prev, [pUserId]: false }));
@@ -2433,6 +2750,29 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           return;
         }
 
+        const unlockTeamAudio = () => {
+          if (cancelled || !teamClient) return;
+          const primaryRoomSlot = isSideARef.current ? 0 : 1;
+          teamClient.remoteUsers?.forEach((u: any) => {
+            const sIdx = resolveSlotForUid(Number(u.uid));
+            if (!isHostParticipant && sIdx === primaryRoomSlot) return;
+            if (u.audioTrack && !u.audioTrack.isPlaying) {
+              try {
+                const audioCtx = (AgoraRTC as any)?.audioContext;
+                if (audioCtx && audioCtx.state === 'suspended') {
+                  audioCtx.resume?.().catch(() => {});
+                }
+                u.audioTrack.play();
+                const effectiveMuted = isCurrentHostRef.current ? isOpponentMutedRef.current : false;
+                u.audioTrack.setVolume?.(effectiveMuted ? 0 : 100);
+              } catch {}
+            }
+          });
+        };
+        window.addEventListener('click', unlockTeamAudio);
+        window.addEventListener('touchstart', unlockTeamAudio);
+        unlockTeamAudioFn = unlockTeamAudio;
+
         // Catch-up loop: subscribe immediately to any hosts already publishing in the shared channel
         for (const u of teamClient.remoteUsers) {
           if (cancelled) break;
@@ -2497,6 +2837,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
     return () => {
       cancelled = true;
+      if (unlockTeamAudioFn) {
+        window.removeEventListener('click', unlockTeamAudioFn);
+        window.removeEventListener('touchstart', unlockTeamAudioFn);
+      }
       teamLocalAudioRef.current = null;
       teamLocalVideoRef.current = null;
       setRemoteTracksMap({});
@@ -2904,6 +3248,39 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           onAccept={onAcceptMicRequest}
           onDecline={onDeclineMicRequest}
         />
+      )}
+
+      {/* Host Incoming PK Audience Call-In Request Banner */}
+      {!isMiniOrPip && isHost && pendingPkCallRequests.length > 0 && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm rounded-2xl bg-slate-900/95 border border-emerald-400/40 px-3.5 py-2.5 shadow-2xl backdrop-blur-md flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={getMediaUrl(pendingPkCallRequests[0].userAvatar) || '/default-avatar.png'}
+              alt={pendingPkCallRequests[0].userName}
+              className="w-9 h-9 rounded-full object-cover border border-emerald-400/60 shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white truncate">{pendingPkCallRequests[0].userName}</p>
+              <p className="text-[10px] text-emerald-300 font-medium">wants to join PK voice call</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleRejectPkCall(pendingPkCallRequests[0])}
+              className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white/80"
+            >
+              Reject
+            </button>
+            <button
+              type="button"
+              onClick={() => handleApprovePkCall(pendingPkCallRequests[0])}
+              className="px-2.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-600 text-[11px] font-bold text-white shadow"
+            >
+              Approve
+            </button>
+          </div>
+        </div>
       )}
 
       {/* 2. LIVE STAGE: Two Hosts' Live Videos ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â always mounted in BOTH full-screen and minimized {[live-1][live-2]} split view */}
@@ -3646,6 +4023,39 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* Approved PK Audience Guest Voice Seat (Bottom-Right of PK Board) */}
+        {!isMiniOrPip && activePkGuest && (
+          <div className="absolute bottom-2 right-2 z-30 flex items-center gap-2 rounded-full bg-black/75 border border-emerald-400/50 pl-1.5 pr-2.5 py-1 backdrop-blur-md shadow-lg max-w-[180px]">
+            <div className="relative shrink-0">
+              <img
+                src={getMediaUrl(activePkGuest.userAvatar) || '/default-avatar.png'}
+                alt={activePkGuest.userName}
+                className={`w-7 h-7 rounded-full object-cover border-2 ${
+                  activePkGuest.isMuted ? 'border-red-400/70' : 'border-emerald-400 animate-pulse'
+                }`}
+              />
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full flex items-center justify-center border border-black ${
+                  activePkGuest.isMuted ? 'bg-red-500 text-white' : 'bg-emerald-500 text-white'
+                }`}
+              >
+                {activePkGuest.isMuted ? <MicOff className="w-2 h-2" /> : <Mic className="w-2 h-2" />}
+              </span>
+            </div>
+            <span className="text-[11px] font-bold text-white truncate">{activePkGuest.userName}</span>
+            {isHost && (
+              <button
+                type="button"
+                onClick={handleRemovePkGuest}
+                aria-label="Remove guest from PK call"
+                className="ml-0.5 w-4 h-4 rounded-full bg-white/15 hover:bg-red-500/80 flex items-center justify-center text-white shrink-0"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {!isMiniOrPip && (
@@ -3660,8 +4070,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       <GiftPopupStack socket={socket} roomId={currentStreamId || (isSideA ? streamIdA : streamIdB) || streamIdA || ''} acceptedRoomIds={[currentStreamId, streamIdA, streamIdB, battleId].filter(Boolean) as string[]} />
 
       {/* 5. CHAT AREA + CO-GUESTS + FLOATING EVENT CARD */}
-      <div className="relative z-10 flex-1 min-h-[110px] flex items-end px-2.5 pb-1 bg-transparent">
-        <div className="min-w-0 flex-1 h-full flex items-end">
+      <div className="relative z-10 flex-1 min-h-0 overflow-hidden mt-1 flex items-end px-2.5 pb-1 bg-transparent">
+        <div className="min-w-0 flex-1 h-full min-h-0 flex items-end">
           <RoomChatPanel
             socket={socket}
             roomType="pk"
@@ -3709,6 +4119,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         canToggleMic={isCurrentHost || isSpeaker}
         onToggleMic={onToggleMic}
         isHost={isCurrentHost}
+        pkCallStatus={pkCallStatus}
+        pkCallMicMuted={pkCallMicMuted}
+        onJoinPkCall={handleJoinPkCall}
+        onCancelPkCall={handleCancelPkCall}
+        onLeavePkCall={handleLeavePkCall}
+        onTogglePkCallMic={handleTogglePkCallMic}
         onOpenTools={onOpenTools}
         onOpenEffects={onOpenBeauty || onOpenFilters}
         onInvite={onOpenInvite || onOpenInviteCall}

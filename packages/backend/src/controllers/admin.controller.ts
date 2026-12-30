@@ -826,7 +826,7 @@ export const adminController = {
 
   async getGifts(_req: Request, res: Response, next: NextFunction) {
     try {
-      const gifts = await Gift.find().sort({ order: 1, createdAt: -1 });
+      const gifts = await Gift.find().sort({ priceDiamonds: -1, order: 1, createdAt: -1 });
       sendSuccess(res, gifts);
     } catch (error) {
       next(error);

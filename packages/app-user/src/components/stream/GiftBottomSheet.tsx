@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { PiXBold as X, PiHouseFill as HomeIcon, PiCaretRightBold as CaretRight } from 'react-icons/pi';
-import { giftsApi, type CatalogGiftItem, type GiftCategoryItem } from '../../api/gifts.api';
+import { giftsApi, type CatalogGiftItem, type GiftCategoryItem, type SendGiftResult } from '../../api/gifts.api';
 import { useAuthStore } from '../../stores';
 import { DiamondIcon } from '../ui/CurrencyIcon';
 import { getMediaUrl } from '../../lib/media';
@@ -49,8 +49,13 @@ interface GiftBottomSheetProps {
   pkBattleId?: string;
   initialTab?: string;
   preselectGiftId?: string;
-  onSend: (gift: Gift, quantity: number, meta?: GiftSendMeta) => Promise<void> | void;
+  onSend: (gift: Gift, quantity: number, meta?: GiftSendMeta) => Promise<SendGiftResult | void> | SendGiftResult | void;
 }
+
+const sortGiftsByPriceDesc = <T extends { priceDiamonds?: number; price?: number }>(list: T[]): T[] =>
+  [...list].sort(
+    (a, b) => Number(b.priceDiamonds ?? b.price ?? 0) - Number(a.priceDiamonds ?? a.price ?? 0)
+  );
 
 const DEFAULT_QUANTITIES = [1, 10, 55, 99];
 
@@ -89,14 +94,18 @@ export const GiftBottomSheet = ({
   const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState('');
 
-  // Combo burst state
+  // Combo burst & floating cashback pills state
   const [comboCount, setComboCount] = useState(0);
+  const [cashbackPills, setCashbackPills] = useState<Array<{ id: string; amount: number; isJackpot?: boolean }>>([]);
+  const [jackpotBanner, setJackpotBanner] = useState<{ id: string; amount: number; giftName: string } | null>(null);
   const comboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
       setError('');
       setComboCount(0);
+      setCashbackPills([]);
+      setJackpotBanner(null);
       if (comboTimerRef.current) clearTimeout(comboTimerRef.current);
       return;
     }
@@ -110,7 +119,7 @@ export const GiftBottomSheet = ({
         if (data.success && data.data) {
           const catData = data.data;
           setCategories(catData.categories || []);
-          setGifts(catData.gifts || []);
+          setGifts(sortGiftsByPriceDesc(catData.gifts || []));
           if (catData.quantityPresets?.length) setQuantityPresets(catData.quantityPresets);
           if (catData.maxComboBurst) setMaxComboBurst(catData.maxComboBurst);
           setLuckyEnabled(catData.luckyEnabled !== false);
@@ -119,7 +128,7 @@ export const GiftBottomSheet = ({
       .catch(() => {
         // Fallback to legacy /gifts endpoint if catalog fails
         giftsApi.list().then(({ data }) => {
-          if (data.success) setGifts(data.data || []);
+          if (data.success) setGifts(sortGiftsByPriceDesc(data.data || []));
         }).catch(() => {});
       })
       .finally(() => setLoadingGifts(false));
@@ -158,30 +167,31 @@ export const GiftBottomSheet = ({
 
   const visibleGifts = useMemo(() => {
     const now = Date.now();
+    let list: CatalogGiftItem[];
     if (activeTab === 'new') {
-      return gifts.filter((g) => {
+      list = gifts.filter((g) => {
         if (!g.isNew) return false;
         if (g.newUntil && new Date(g.newUntil).getTime() < now) return false;
         return true;
       });
+    } else {
+      const activeCat = categories.find((c) => c.slug === activeTab);
+      if (activeCat?.isLuckyCategory) {
+        list = gifts.filter((g) => Boolean(g.isLucky));
+      } else if (activeCat) {
+        // Strictly exclude Lucky gifts from normal tabs
+        list = gifts.filter((g) => {
+          if (g.isLucky) return false;
+          const gCatId = typeof g.categoryId === 'object' ? g.categoryId?._id : g.categoryId;
+          if (gCatId) return gCatId === activeCat._id;
+          return activeCat.slug === 'gift';
+        });
+      } else {
+        list = gifts.filter((g) => !g.isLucky);
+      }
     }
 
-    const activeCat = categories.find((c) => c.slug === activeTab);
-    if (activeCat?.isLuckyCategory) {
-      return gifts.filter((g) => Boolean(g.isLucky));
-    }
-
-    if (activeCat) {
-      // Strictly exclude Lucky gifts from normal tabs
-      return gifts.filter((g) => {
-        if (g.isLucky) return false;
-        const gCatId = typeof g.categoryId === 'object' ? g.categoryId?._id : g.categoryId;
-        if (gCatId) return gCatId === activeCat._id;
-        return activeCat.slug === 'gift';
-      });
-    }
-
-    return gifts.filter((g) => !g.isLucky);
+    return sortGiftsByPriceDesc(list);
   }, [gifts, categories, activeTab]);
 
   // Auto-select first visible gift when switching tab
@@ -246,9 +256,33 @@ export const GiftBottomSheet = ({
         roomId,
         pkBattleId,
       })
-    ).catch((err: any) => {
-      setError(err?.response?.data?.error || err?.message || 'Failed to send gift');
-    });
+    )
+      .then((res) => {
+        const luckyWin = (res as SendGiftResult | undefined)?.luckyWin;
+        if (!luckyWin || !luckyWin.totalPayout) return;
+        const drops = luckyWin.drops?.length ? luckyWin.drops : [luckyWin.totalPayout];
+        drops.forEach((amount, idx) => {
+          if (amount <= 0) return;
+          const pillId = `cb_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+          const isJackpot = amount >= 5000;
+          setTimeout(() => {
+            setCashbackPills((prev) => [...prev.slice(-4), { id: pillId, amount, isJackpot }]);
+            setTimeout(() => {
+              setCashbackPills((prev) => prev.filter((p) => p.id !== pillId));
+            }, 1450);
+          }, idx * 140);
+        });
+        if (luckyWin.jackpotHit || luckyWin.totalPayout >= 5000) {
+          const bId = `jp_${Date.now()}`;
+          setJackpotBanner({ id: bId, amount: luckyWin.totalPayout, giftName: giftToSend.name });
+          setTimeout(() => {
+            setJackpotBanner((curr) => (curr?.id === bId ? null : curr));
+          }, 4200);
+        }
+      })
+      .catch((err: any) => {
+        setError(err?.response?.data?.error || err?.message || 'Failed to send gift');
+      });
   };
 
   const stopScrollPropagation = (e: React.TouchEvent | React.WheelEvent) => {
@@ -405,20 +439,31 @@ export const GiftBottomSheet = ({
               </div>
 
               {/* Compact Banner + Wealth Level XP strip */}
-              <div className="px-3 py-1 flex items-center justify-between gap-2 border-b border-white/5 bg-white/[0.02]">
-                <p className="text-[10px] text-amber-200/90 truncate flex-1">{bannerMessage}</p>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="px-1.5 py-0.2 rounded bg-gradient-to-r from-rose-500 to-pink-500 text-[9px] font-black text-white">
-                    Lv.{wealthLevel}
-                  </span>
-                  <div className="w-14 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-pink-500 to-violet-500 transition-all duration-300"
-                      style={{ width: `${xpPercent}%` }}
-                    />
+              {jackpotBanner ? (
+                <motion.div
+                  key={jackpotBanner.id}
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="px-3 py-1.5 flex items-center justify-center gap-1.5 bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-500 text-black font-black text-[11px] shadow-md"
+                >
+                  <span>🏆 MEGA JACKPOT! +{jackpotBanner.amount.toLocaleString()} 💎</span>
+                </motion.div>
+              ) : (
+                <div className="px-3 py-1 flex items-center justify-between gap-2 border-b border-white/5 bg-white/[0.02]">
+                  <p className="text-[10px] text-amber-200/90 truncate flex-1">{bannerMessage}</p>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-1.5 py-0.2 rounded bg-gradient-to-r from-rose-500 to-pink-500 text-[9px] font-black text-white">
+                      Lv.{wealthLevel}
+                    </span>
+                    <div className="w-14 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-pink-500 to-violet-500 transition-all duration-300"
+                        style={{ width: `${xpPercent}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* ZONE 2: Vertically Scrollable Gift Grid (flex-1 min-h-0 overflow-y-auto) */}
@@ -565,6 +610,27 @@ export const GiftBottomSheet = ({
 
                 {isLuckyTab ? (
                   <div className="relative">
+                    {/* Floating cashback pills above Combo button */}
+                    <div className="pointer-events-none absolute -top-9 right-0 flex flex-col items-end gap-0.5 z-20">
+                      <AnimatePresence>
+                        {cashbackPills.map((pill) => (
+                          <motion.div
+                            key={pill.id}
+                            initial={{ opacity: 0, y: 8, scale: 0.85 }}
+                            animate={{ opacity: 1, y: -10, scale: 1 }}
+                            exit={{ opacity: 0, y: -22, scale: 0.9 }}
+                            transition={{ duration: 0.35, ease: 'easeOut' }}
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-black whitespace-nowrap shadow-lg border ${
+                              pill.isJackpot
+                                ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-black border-white'
+                                : 'bg-gray-900/95 text-cyan-300 border-cyan-400/50'
+                            }`}
+                          >
+                            +{pill.amount.toLocaleString()} 💎
+                          </motion.div>
+                        ))}
+                      </AnimatePresence>
+                    </div>
                     {comboCount > 0 && (
                       <motion.span
                         key={comboCount}

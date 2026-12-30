@@ -17,6 +17,41 @@ const generateUid = async (): Promise<string> => {
   return String(168000 + count + 1);
 };
 
+/**
+ * Case-insensitive referrer lookup with self-referral guard.
+ * Used identically by standard registration, Google signup, and Facebook signup.
+ */
+const resolveInviterId = async (inviteCode?: string, selfPhone?: string, selfEmail?: string) => {
+  const cleanInvite = (inviteCode || '').trim();
+  if (!cleanInvite) return undefined;
+
+  const safeInvite = cleanInvite.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+  const inviter = await User.findOne({
+    $or: [
+      { uid: new RegExp(`^${safeInvite}$`, 'i') },
+      { referralCode: new RegExp(`^${safeInvite}$`, 'i') },
+      { username: new RegExp(`^${safeInvite}$`, 'i') },
+      { phone: cleanInvite },
+      ...(isValidObjectId(cleanInvite) ? [{ _id: cleanInvite }] : []),
+    ],
+  });
+
+  if (!inviter) {
+    console.warn(`[Auth] Referral code '${cleanInvite}' not found — proceeding without inviter`);
+    return undefined;
+  }
+
+  const isSelfPhone = Boolean(selfPhone && inviter.phone === selfPhone);
+  const isSelfEmail = Boolean(selfEmail && inviter.email?.toLowerCase() === selfEmail.toLowerCase());
+  if (isSelfPhone || isSelfEmail) {
+    console.warn(`[Auth] Self-referral blocked for code '${cleanInvite}'`);
+    return undefined;
+  }
+
+  console.log(`[Auth] Account linked to inviter: ${inviter.uid} (${inviter._id})`);
+  return inviter._id;
+};
+
 // Self-heal: if a user is the agent of an agency but their role was corrupted
 // (e.g., set to 'host' by a bad link operation), correct it so agent login/search work.
 const ensureAgentRole = async (user: any) => {
@@ -225,7 +260,7 @@ export const authService = {
     return { token, user: user.toObject(), isNewUntrustedDevice };
   },
 
-  async loginWithGoogle(idToken: string, _country?: string, deviceId?: string, req?: Request) {
+  async loginWithGoogle(idToken: string, _country?: string, deviceId?: string, req?: Request, referralCode?: string) {
     const decoded = await verifyIdToken(idToken);
     if (!decoded) throw new AppError('Firebase auth unavailable — check FIREBASE_SERVICE_ACCOUNT', 503);
     const googleId = decoded.uid;
@@ -252,8 +287,12 @@ export const authService = {
       isNewUser = true;
       const detected = await detectCountryFromRequest(req);
       const uid = await generateUid();
+      const cleanInvite = (referralCode || '').trim();
+      const invitedById = await resolveInviterId(cleanInvite, `google_${googleId}`, email);
+
       user = new User({
         uid,
+        referralCode: uid,
         phone: `google_${googleId}`,
         googleId,
         firebaseUid: googleId,
@@ -264,10 +303,22 @@ export const authService = {
         countryCode: detected.countryCode,
         countryName: detected.countryName,
         countryFlag: detected.countryFlag,
+        invitedBy: invitedById,
+        referredBy: invitedById,
         deviceId: deviceCtx.deviceId || undefined,
       });
       deviceSecurityService.registerDeviceOnSignup(user, deviceCtx);
       await user.save();
+
+      if (invitedById) {
+        await referralService.recordReferralOnSignup({
+          invitee: user,
+          inviterId: invitedById,
+          inviteCode: cleanInvite,
+          deviceId: deviceCtx.deviceId || deviceId,
+          otpVerified: true,
+        }).catch((err) => console.error('[Referral] Error recording Google signup referral:', err));
+      }
     } else {
       if ((user as any).isDeleted) {
         throw new AppError('This account has been deleted.', 403);
@@ -311,7 +362,7 @@ export const authService = {
     return { token, user: user.toObject(), isNewUntrustedDevice };
   },
 
-  async loginWithFacebook(idToken?: string, accessToken?: string, _country?: string, deviceId?: string, req?: Request) {
+  async loginWithFacebook(idToken?: string, accessToken?: string, _country?: string, deviceId?: string, req?: Request, referralCode?: string) {
     let facebookId: string = '';
     let email: string = '';
     let name: string = 'Facebook User';
@@ -365,8 +416,12 @@ export const authService = {
       isNewUser = true;
       const detected = await detectCountryFromRequest(req);
       const uid = await generateUid();
+      const cleanInvite = (referralCode || '').trim();
+      const invitedById = await resolveInviterId(cleanInvite, `fb_${facebookId}`, email);
+
       user = new User({
         uid,
+        referralCode: uid,
         phone: `fb_${facebookId}`,
         facebookId,
         email: email || undefined,
@@ -376,10 +431,22 @@ export const authService = {
         countryCode: detected.countryCode,
         countryName: detected.countryName,
         countryFlag: detected.countryFlag,
+        invitedBy: invitedById,
+        referredBy: invitedById,
         deviceId: deviceCtx.deviceId || undefined,
       });
       deviceSecurityService.registerDeviceOnSignup(user, deviceCtx);
       await user.save();
+
+      if (invitedById) {
+        await referralService.recordReferralOnSignup({
+          invitee: user,
+          inviterId: invitedById,
+          inviteCode: cleanInvite,
+          deviceId: deviceCtx.deviceId || deviceId,
+          otpVerified: true,
+        }).catch((err) => console.error('[Referral] Error recording Facebook signup referral:', err));
+      }
     } else {
       if (!user.facebookId) {
         user.facebookId = facebookId;
@@ -519,6 +586,8 @@ export const authService = {
           dob?: string | Date;
           gender?: 'male' | 'female' | 'other' | 'unspecified';
           inviteCode?: string;
+          referralCode?: string;
+          ref?: string;
           inviter?: string;
           avatar?: string;
           verificationToken?: string;
@@ -567,7 +636,7 @@ export const authService = {
       if (phoneOrParams.gender) {
         gender = phoneOrParams.gender;
       }
-      inviteCode = phoneOrParams.inviteCode || phoneOrParams.inviter;
+      inviteCode = phoneOrParams.inviteCode || phoneOrParams.referralCode || phoneOrParams.ref || phoneOrParams.inviter;
       verificationToken = phoneOrParams.verificationToken;
       code = phoneOrParams.code;
     } else {
@@ -661,26 +730,9 @@ export const authService = {
       // Note: If no code or verification token is provided, registration proceeds directly without OTP
     }
 
-    // Resolve Inviter / Referral Code if provided
-    let invitedById: any = undefined;
+    // Resolve Inviter / Referral Code if provided (case-insensitive lookup)
     const cleanInvite = (inviteCode || '').trim();
-    if (cleanInvite) {
-      const safeInvite = cleanInvite.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      const inviter = await User.findOne({
-        $or: [
-          { uid: cleanInvite },
-          { username: new RegExp(`^${safeInvite}$`, 'i') },
-          { phone: cleanInvite },
-          ...(isValidObjectId(cleanInvite) ? [{ _id: cleanInvite }] : []),
-        ],
-      });
-      if (inviter) {
-        invitedById = inviter._id;
-        console.log(`[Auth] Account linked to inviter: ${inviter.uid} (${inviter._id})`);
-      } else {
-        console.warn(`[Auth] Referral code '${cleanInvite}' not found — proceeding without inviter`);
-      }
-    }
+    const invitedById = await resolveInviterId(cleanInvite, normalizedPhone, rawEmail);
 
     const paramObj = typeof phoneOrParams === 'object' && phoneOrParams !== null ? (phoneOrParams as any) : null;
 
@@ -715,7 +767,9 @@ export const authService = {
       countryCode: detected.countryCode,
       countryName: detected.countryName,
       countryFlag: detected.countryFlag,
+      referralCode: uid,
       invitedBy: invitedById,
+      referredBy: invitedById,
       avatar: '',
       deviceId: userDeviceId,
       faceEmbedding: verifiedFace.embedding,

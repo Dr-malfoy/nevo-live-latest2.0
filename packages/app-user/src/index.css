@@ -554,3 +554,9 @@
     animation: live-eq-bar 0.9s ease-in-out infinite;
   }
 }
+
+html,
+body,
+#root {
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}

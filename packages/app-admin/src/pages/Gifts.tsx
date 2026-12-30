@@ -100,7 +100,10 @@ export const Gifts = () => {
         adminApi.getGiftCategories().catch(() => ({ data: { success: false, data: [] } })),
       ]);
       if (gRes.data.success) {
-        setGifts(gRes.data.data || []);
+        const sorted = [...(gRes.data.data || [])].sort(
+          (a: GiftItem, b: GiftItem) => Number(b.priceDiamonds ?? 0) - Number(a.priceDiamonds ?? 0)
+        );
+        setGifts(sorted);
       }
       if (cRes.data?.success) {
         setCategories(cRes.data.data || []);
@@ -254,7 +257,9 @@ export const Gifts = () => {
     try {
       await adminApi.updateGift(giftId, { priceDiamonds: inlinePrice });
       setGifts((prev) =>
-        prev.map((g) => (g._id === giftId ? { ...g, priceDiamonds: inlinePrice } : g))
+        prev
+          .map((g) => (g._id === giftId ? { ...g, priceDiamonds: inlinePrice } : g))
+          .sort((a, b) => Number(b.priceDiamonds ?? 0) - Number(a.priceDiamonds ?? 0))
       );
       setInlineEditingId(null);
     } catch {

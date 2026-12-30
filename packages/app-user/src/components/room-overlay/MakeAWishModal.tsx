@@ -49,7 +49,8 @@ export const MakeAWishModal = ({
       if (!active) return;
       const list = raw
         .filter((g) => g && g.isActive !== false && (g._id || g.id))
-        .map((g) => ({ ...g, _id: g._id || g.id }));
+        .map((g) => ({ ...g, _id: g._id || g.id }))
+        .sort((a, b) => Number(b.priceDiamonds ?? b.price ?? 0) - Number(a.priceDiamonds ?? a.price ?? 0));
       setGifts(list);
       if (list.length > 0) {
         setSelectedGiftId((prev) => (prev && list.some((g) => g._id === prev) ? prev : list[0]._id));

@@ -9,7 +9,8 @@ interface UseRoomSwipeScrollOptions {
   disabled?: boolean;
 }
 
-const SWIPE_THRESHOLD_PX = 85;
+const SWIPE_THRESHOLD_PX = 60;
+const SWIPE_COOLDOWN_MS = 550;
 
 /**
  * Reels-style vertical swipe scrolling between Live streams or UNLOCKED Party rooms.
@@ -26,6 +27,7 @@ export function useRoomSwipeScroll({
   const startYRef = useRef<number | null>(null);
   const startXRef = useRef<number | null>(null);
   const activeRef = useRef(false);
+  const isTransitioningRef = useRef(false);
 
   const loadCandidates = useCallback(async () => {
     if (disabled) return;
@@ -59,6 +61,7 @@ export function useRoomSwipeScroll({
 
   const navigateStep = useCallback(
     (direction: 1 | -1) => {
+      if (disabled || isTransitioningRef.current) return;
       const list = candidates.filter((id) => id !== currentId);
       if (list.length === 0) return;
       const idx = candidates.indexOf(currentId);
@@ -71,14 +74,18 @@ export function useRoomSwipeScroll({
         if (nextId === currentId && list.length > 0) nextId = list[0];
       }
       if (!nextId || nextId === currentId) return;
+      isTransitioningRef.current = true;
+      setTimeout(() => {
+        isTransitioningRef.current = false;
+      }, SWIPE_COOLDOWN_MS);
       navigate(roomType === 'party' ? `/party/${nextId}` : `/live/${nextId}`, { replace: true });
     },
-    [candidates, currentId, navigate, roomType]
+    [candidates, currentId, disabled, navigate, roomType]
   );
 
   const shouldIgnoreTarget = (target: EventTarget | null) => {
     if (!(target instanceof HTMLElement)) return false;
-    if (target.closest('[data-room-scrollable="true"]')) return true;
+    if (target.closest('[data-room-scrollable="true"], .overflow-y-auto, .overflow-auto')) return true;
     const tag = target.tagName.toLowerCase();
     return tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button';
   };
@@ -130,6 +137,27 @@ export function useRoomSwipeScroll({
     }
   }, [dragDeltaY, navigateStep]);
 
+  const onWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (disabled || isTransitioningRef.current || shouldIgnoreTarget(e.target)) return;
+      if (Math.abs(e.deltaY) < 40) return;
+      if (e.deltaY > 0) navigateStep(1);
+      else navigateStep(-1);
+    },
+    [disabled, navigateStep]
+  );
+
+  useEffect(() => {
+    if (disabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (shouldIgnoreTarget(e.target)) return;
+      if (e.key === 'ArrowDown') navigateStep(1);
+      else if (e.key === 'ArrowUp') navigateStep(-1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [disabled, navigateStep]);
+
   return {
     dragDeltaY,
     swipeHandlers: disabled
@@ -138,6 +166,7 @@ export function useRoomSwipeScroll({
           onTouchStart,
           onTouchMove,
           onTouchEnd,
+          onWheel,
         },
   };
 }

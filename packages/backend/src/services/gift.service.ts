@@ -30,7 +30,7 @@ const inFlightGiftKeys = new Set<string>();
 
 export const giftService = {
   async listActiveGifts() {
-    return Gift.find({ isActive: true, deletedAt: null }).sort({ order: 1 });
+    return Gift.find({ isActive: true, deletedAt: null }).sort({ priceDiamonds: -1, order: 1, createdAt: -1 });
   },
 
   async getCatalog(): Promise<any> {
@@ -39,7 +39,7 @@ export const giftService = {
       GiftCategory.find({ isActive: true }).sort({ sortOrder: 1, createdAt: 1 }).lean(),
       Gift.find({ isActive: true, deletedAt: null })
         .populate('categoryId', 'slug name isLuckyCategory isActive')
-        .sort({ order: 1, createdAt: -1 })
+        .sort({ priceDiamonds: -1, order: 1, createdAt: -1 })
         .lean(),
       GiftEconomyConfig.getConfig(),
       luckyGiftService.getGlobalConfig(),
@@ -100,8 +100,9 @@ export const giftService = {
             ? {
                 drops: existingLucky.drops,
                 totalPayout: existingLucky.totalPayout,
-                currency: 'coin',
+                currency: existingLucky.payoutCurrency || 'diamond',
                 isBigWin: existingLucky.isBigWin,
+                jackpotHit: existingLucky.totalPayout >= 5000 || existingLucky.isBigWin,
               }
             : null,
         };
@@ -370,16 +371,16 @@ export const giftService = {
     const roomType = options.roomType || (sourceType === 'live' || sourceType === 'party' ? sourceType : 'other');
     const roomId = options.roomId;
 
-    // Credit Lucky gift coin payback to SENDER (100% to sender, never split, strictly <= totalCost)
+    // Credit Lucky gift diamond cashback atomically to SENDER's Main Balance (diamonds)
     if (gift.isLucky && luckyEval) {
       if (luckyEval.totalPayout > 0) {
         const creditedSender = await User.findByIdAndUpdate(
           senderId,
-          { $inc: { coins: luckyEval.totalPayout } },
+          { $inc: { diamonds: luckyEval.totalPayout } },
           { new: true }
         );
         if (creditedSender) {
-          sender.coins = creditedSender.coins;
+          sender.diamonds = creditedSender.diamonds;
         }
       }
     }
@@ -458,7 +459,7 @@ export const giftService = {
           userId: senderId,
           type: 'lucky_gift_win',
           amount: luckyEval.totalPayout,
-          currency: 'coin',
+          currency: 'diamond',
           sourceType,
           targetId: receiverId,
           targetModel: 'User',
@@ -467,7 +468,7 @@ export const giftService = {
           roomType,
           roomId,
           luckyPayout: { drops: luckyEval.drops, totalPayout: luckyEval.totalPayout },
-          description: `Lucky gift payback: won ${luckyEval.totalPayout} coins from ${gift.name}`,
+          description: `Lucky gift cashback: won ${luckyEval.totalPayout} diamonds from ${gift.name}`,
         });
       }
 
@@ -484,7 +485,7 @@ export const giftService = {
         wagerAmount: totalCost,
         drops: luckyEval.drops,
         totalPayout: luckyEval.totalPayout,
-        payoutCurrency: 'coin',
+        payoutCurrency: 'diamond',
         targetRtpPercent: luckyEval.targetRtpPercent,
         isBigWin: luckyEval.isBigWin,
         dateKey,
@@ -658,6 +659,7 @@ export const giftService = {
         });
 
         if (gift.isLucky && luckyEval && luckyEval.totalPayout > 0) {
+          const isJackpot = Boolean(luckyEval.jackpotHit || luckyEval.totalPayout >= 5000);
           const luckyPayload = {
             id: `lw_${sendTx?._id || crypto.randomUUID()}`,
             roomType,
@@ -674,8 +676,10 @@ export const giftService = {
             },
             drops: luckyEval.drops,
             totalWin: luckyEval.totalPayout,
-            currency: 'coin' as const,
+            maxSingleWin: luckyEval.maxSingleWin,
+            currency: 'diamond' as const,
             isBigWin: luckyEval.isBigWin,
+            jackpotHit: isJackpot,
             timestamp: nowTs,
           };
           for (const r of targetRooms) {
@@ -694,17 +698,21 @@ export const giftService = {
             giftIcon: gift.icon,
             count: quantity,
             recipientName: receiver.nickname,
-            message: `${sender.nickname} sent ${receiver.nickname} ${gift.name}, won ${luckyEval.totalPayout} coins!`,
+            message: isJackpot
+              ? `🏆 MEGA JACKPOT! ${sender.nickname} won ${luckyEval.totalPayout.toLocaleString()} 💎 from ${gift.name}!`
+              : `${sender.nickname} sent ${receiver.nickname} ${gift.name}, won ${luckyEval.totalPayout.toLocaleString()} 💎!`,
           });
 
-          // Global "All" tab announcement for lucky payback wins
+          // Global "All" tab announcement for lucky jackpot / payback wins
           const luckyThreshold = economyConfig.globalFeed?.luckyGiftWinThreshold ?? 1;
-          if (luckyEval.totalPayout >= luckyThreshold) {
+          if (isJackpot || luckyEval.totalPayout >= luckyThreshold) {
             roomFeedService.emitGlobalFeedEvent({
               source: 'lucky_gift',
               highlightName: sender.nickname,
               amount: luckyEval.totalPayout,
-              message: `${sender.nickname} sent ${receiver.nickname} ${gift.name}, won ${luckyEval.totalPayout} coins.`,
+              message: isJackpot
+                ? `🏆 MEGA JACKPOT! ${sender.nickname} hit ${luckyEval.totalPayout.toLocaleString()} 💎 on ${gift.name}!`
+                : `${sender.nickname} sent ${receiver.nickname} ${gift.name}, won ${luckyEval.totalPayout.toLocaleString()} 💎.`,
               ctaLabel: 'Send gifts>>>',
               ctaTarget: roomType === 'party' ? `/party/${roomId}` : `/live/${roomId}`,
               roomType,
@@ -817,8 +825,10 @@ export const giftService = {
         ? {
             drops: luckyEval.drops,
             totalPayout: luckyEval.totalPayout,
-            currency: 'coin',
+            currency: 'diamond',
             isBigWin: luckyEval.isBigWin,
+            jackpotHit: luckyEval.jackpotHit,
+            maxSingleWin: luckyEval.maxSingleWin,
           }
         : null,
     };

@@ -853,64 +853,64 @@ export const PKModal: React.FC<PKModalProps> = ({
               <span className="text-xs">Finding available live hosts…</span>
             </div>
           ) : tab === 'friends' ? (
-            /* Friends / Hosts Tab: Invite to PK via Messenger + Live Host challenges */
-            messengerFriends.length === 0 && friends.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-10 gap-3 text-center">
-                <div className="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/40">
-                  <Users className="w-6 h-6" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-white/80">No Friends or Live Hosts Found</p>
-                  <p className="text-xs text-white/40 mt-0.5 max-w-xs">
-                    Follow friends or use Random / Custom UID to start a PK battle.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setTab('random')}
-                  className="mt-1 px-4 py-1.5 rounded-full bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/40 text-xs font-bold text-purple-200 transition-colors"
-                >
-                  Go to Random Match
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {Array.from(
-                  new Map(
-                    [...messengerFriends, ...friends].map((item) => [
-                      String(item.userId || item.hostId),
-                      item,
-                    ])
-                  ).values()
-                )
-                  .sort((a, b) => {
-                    const aScore = (a.isLive ? 2 : 0) + (a.isOnline ? 1 : 0);
-                    const bScore = (b.isLive ? 2 : 0) + (b.isOnline ? 1 : 0);
-                    return bScore - aScore;
-                  })
-                  .map((friend) => {
-                  const fId = String(friend.userId || friend.hostId);
-                  const isThisInviting =
-                    invitingId === fId ||
-                    (pendingOpponent &&
-                      (pendingOpponent.userId === fId || pendingOpponent.hostId === fId));
-                  const isMsgInvited = Boolean(messengerInvitedIds[fId]);
-                  const isFriendOnline = Boolean(friend.isOnline || friend.isLive);
-                  return (
-                    <div key={fId} className="space-y-1.5">
-                      <OpponentCard
-                        opponent={friend}
-                        inviting={Boolean(isThisInviting)}
-                        disabled={!isFriendOnline || Boolean(pendingOpponent && !isThisInviting)}
-                        actionLabel={!isFriendOnline ? 'Offline' : isMsgInvited ? 'Invited ✓' : 'Invite to PK'}
-                        onInvite={() => handleInviteFriendToPk(friend)}
-                        onLiveChallenge={friend.streamId ? () => handleSingleInvite(friend) : undefined}
-                      />
+            /* Friends / Recommended Hosts Tab: Strictly show only hosts who are currently LIVE */
+            (() => {
+              const liveFriendsList = Array.from(
+                new Map(
+                  [...messengerFriends, ...friends]
+                    .filter((item) => Boolean(item.isLive && item.streamId))
+                    .map((item) => [String(item.userId || item.hostId), item])
+                ).values()
+              );
+
+              if (liveFriendsList.length === 0) {
+                return (
+                  <div className="flex flex-col items-center justify-center py-10 gap-3 text-center">
+                    <div className="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/40">
+                      <Users className="w-6 h-6" />
                     </div>
-                  );
-                })}
-              </div>
-            )
+                    <div>
+                      <p className="text-sm font-bold text-white/80">No live friends available right now</p>
+                      <p className="text-xs text-white/40 mt-0.5 max-w-xs">
+                        Only friends who are currently broadcasting live appear here.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab('random')}
+                      className="mt-1 px-4 py-1.5 rounded-full bg-purple-600/30 hover:bg-purple-600/50 border border-purple-500/40 text-xs font-bold text-purple-200 transition-colors"
+                    >
+                      Go to Random Match
+                    </button>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-2.5">
+                  {liveFriendsList.map((friend) => {
+                    const fId = String(friend.userId || friend.hostId);
+                    const isThisInviting =
+                      invitingId === fId ||
+                      (pendingOpponent &&
+                        (pendingOpponent.userId === fId || pendingOpponent.hostId === fId));
+                    const isMsgInvited = Boolean(messengerInvitedIds[fId]);
+                    return (
+                      <div key={fId} className="space-y-1.5">
+                        <OpponentCard
+                          opponent={friend}
+                          inviting={Boolean(isThisInviting)}
+                          disabled={Boolean(pendingOpponent && !isThisInviting)}
+                          actionLabel={isMsgInvited ? 'Invited ✓' : 'Invite to PK'}
+                          onInvite={() => handleInviteFriendToPk(friend)}
+                          onLiveChallenge={friend.streamId ? () => handleSingleInvite(friend) : undefined}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
           ) : tab === 'random' ? (
             /* Random Tab - Sequential Matchmaking Queue */
             <div className="flex flex-col items-center text-center py-4">
