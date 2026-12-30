@@ -4129,12 +4129,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         onOpenEffects={onOpenBeauty || onOpenFilters}
         onInvite={onOpenInvite || onOpenInviteCall}
         onOpenGame={() => {
-          if (onOpenGames) {
-            onOpenGames();
-          } else {
-            useLivePlayerStore.getState().setMinimized(true);
-            navigate('/games');
-          }
+          useLivePlayerStore.getState().setMinimized(true);
+          navigate('/game/teen-patti-gold');
         }}
         onOpenGift={() => {
           if (onOpenGift) {
