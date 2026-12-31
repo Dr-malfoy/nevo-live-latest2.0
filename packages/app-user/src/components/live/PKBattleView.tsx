@@ -2999,6 +2999,32 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         pkDebugCollectorRef.current.frameGateWaitStart[slotIdx] = Date.now();
         container.dataset.boundAgoraUid = String(agoraUidNum);
         track.play(container, { fit: 'cover' });
+        // Guaranteed fallback: if Agora's .play() leaves an empty wrapper with no <video>, attach MediaStreamTrack directly
+        setTimeout(() => {
+          if (isAborted() || !container.isConnected) return;
+          if (!container.querySelector('video')) {
+            const mst = typeof track.getMediaStreamTrack === 'function' ? track.getMediaStreamTrack() : null;
+            if (mst && mst.readyState === 'live') {
+              container.innerHTML = '';
+              const v = document.createElement('video');
+              v.autoplay = true;
+              v.muted = true;
+              v.defaultMuted = true;
+              v.playsInline = true;
+              v.setAttribute('playsinline', 'true');
+              v.setAttribute('webkit-playsinline', 'true');
+              v.setAttribute('autoplay', 'true');
+              v.style.width = '100%';
+              v.style.height = '100%';
+              v.style.objectFit = 'cover';
+              v.style.display = 'block';
+              v.style.opacity = '1';
+              v.srcObject = new MediaStream([mst]);
+              container.appendChild(v);
+              v.play().catch(() => {});
+            }
+          }
+        }, 150);
         waitForLiveVideoFrame(
           container,
           () => {
