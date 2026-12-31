@@ -56,6 +56,7 @@ import {
   hostWageRoutes,
   appReleaseRoutes,
   downloadRoutes,
+  guardianRoutes,
 } from './routes';
 
 const app = express();
@@ -201,6 +202,8 @@ app.use('/api/lucky-spin', luckySpinRoutes);
 app.use('/api/host-wage', hostWageRoutes);
 app.use('/api/room-overlay', roomOverlayRoutes);
 app.use('/api/app', appReleaseRoutes);
+app.use('/api/guardian', guardianRoutes);
+app.use('/api/guardians', guardianRoutes);
 app.use('/download', downloadRoutes);
 
 

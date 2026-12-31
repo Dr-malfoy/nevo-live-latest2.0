@@ -22,7 +22,9 @@ import {
   PiShieldCheckFill as ShieldCheck,
 } from 'react-icons/pi';
 import { CoinIcon, DiamondIcon } from '../components/ui/CurrencyIcon';
-import { chatApi, usersApi, callApi } from '../api';
+import { chatApi, guardianApi, usersApi, callApi } from '../api';
+import type { UserGuardiansResponse } from '../api/guardian.api';
+import { GuardianFrameWidget, GuardianSeatSheet } from '../components/guardian';
 import {
   Avatar,
   FollowButton,
@@ -75,6 +77,10 @@ export const PublicProfile = () => {
   const [showLevelSheet, setShowLevelSheet] = useState(false);
   const [levelSheetTab, setLevelSheetTab] = useState<'wealth' | 'live'>('wealth');
 
+  // Guardian Seat State
+  const [guardianData, setGuardianData] = useState<UserGuardiansResponse | null>(null);
+  const [showGuardianSheet, setShowGuardianSheet] = useState(false);
+
   // Call state
   const [insufficientCoins, setInsufficientCoins] = useState<{
     visible: boolean;
@@ -102,7 +108,18 @@ export const PublicProfile = () => {
     usersApi
       .getPublicProfile(id)
       .then(({ data }) => {
-        if (!cancelled && data.success) setProfile(data.data as PublicProfileData);
+        if (!cancelled && data.success) {
+          const p = data.data as PublicProfileData;
+          setProfile(p);
+          guardianApi
+            .getUserGuardians(p._id)
+            .then(({ data: gRes }) => {
+              if (!cancelled && gRes.success && gRes.data) {
+                setGuardianData(gRes.data);
+              }
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -160,14 +177,27 @@ export const PublicProfile = () => {
       });
     };
 
+    const onGuardianActivated = (payload: { targetUserId?: string }) => {
+      if (payload?.targetUserId && String(payload.targetUserId) === String(profile._id)) {
+        guardianApi
+          .getUserGuardians(profile._id)
+          .then(({ data: gRes }) => {
+            if (gRes.success && gRes.data) setGuardianData(gRes.data);
+          })
+          .catch(() => {});
+      }
+    };
+
     socket.on('user:live-status', onLiveStatus);
     socket.on('room:closed', onRoomClosed);
     socket.on('room:deleted', onRoomClosed);
+    socket.on('guardian:activated', onGuardianActivated);
 
     return () => {
       socket.off('user:live-status', onLiveStatus);
       socket.off('room:closed', onRoomClosed);
       socket.off('room:deleted', onRoomClosed);
+      socket.off('guardian:activated', onGuardianActivated);
     };
   }, [socket, profile?._id]);
 
@@ -484,33 +514,47 @@ export const PublicProfile = () => {
       {/* ── Main Profile Header Card ──────────────────────────────── */}
       <div className="bg-white mx-3 -mt-10 rounded-3xl p-4 shadow-sm border border-gray-100/80 relative z-10">
         <div className="flex items-start justify-between gap-3 -mt-12">
-          {/* Avatar (Clickable with Lightbox Preview) */}
-          <div className="relative group shrink-0">
-            <button
-              onClick={() => {
-                if (avatarMediaUrl) {
-                  setPreviewImage({
-                    url: getOriginalMediaUrl(avatarMediaUrl),
-                    title: `${profile.nickname}'s Profile Picture`,
-                  });
-                }
-              }}
-              className="w-24 h-24 ring-4 ring-white rounded-full bg-white shadow-lg shrink-0 aspect-square active:scale-95 transition-transform flex items-center justify-center relative"
-              title="Click to view full picture"
-            >
-              <Avatar
-                src={profile.avatar}
-                nickname={profile.nickname}
-                size="2xl"
-                uid={profile.uid}
-                userId={profile._id}
-                online={Boolean(profile.online || profile.isLive || profile.isInParty)}
-                frame={profile.equippedFrame || (profile as any).equipped?.avatar_frame}
+          {/* Avatar (Clickable with Lightbox Preview) + Guardian Frame Beside Avatar */}
+          <div className="relative flex items-end shrink-0">
+            <div className="relative group shrink-0">
+              <button
+                onClick={() => {
+                  if (avatarMediaUrl) {
+                    setPreviewImage({
+                      url: getOriginalMediaUrl(avatarMediaUrl),
+                      title: `${profile.nickname}'s Profile Picture`,
+                    });
+                  }
+                }}
+                className="w-24 h-24 ring-4 ring-white rounded-full bg-white shadow-lg shrink-0 aspect-square active:scale-95 transition-transform flex items-center justify-center relative"
+                title="Click to view full picture"
+              >
+                <Avatar
+                  src={profile.avatar}
+                  nickname={profile.nickname}
+                  size="2xl"
+                  uid={profile.uid}
+                  userId={profile._id}
+                  online={Boolean(profile.online || profile.isLive || profile.isInParty)}
+                  frame={profile.equippedFrame || (profile as any).equipped?.avatar_frame}
+                />
+                <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity rounded-full pointer-events-none">
+                  <ExpandIcon className="w-5 h-5 drop-shadow" />
+                </div>
+              </button>
+            </div>
+
+            {/* Guardian Frame Widget next to Profile Picture (Default Silver / Gold / Diamond) */}
+            <div className="-ml-4 mb-0.5 z-30">
+              <GuardianFrameWidget
+                tier={guardianData?.primaryGuardian?.tier || 'silver'}
+                avatar={guardianData?.primaryGuardian?.guardianUser?.avatar}
+                nickname={guardianData?.primaryGuardian?.guardianUser?.nickname}
+                size="md"
+                showEmptySeatWhenNone={!guardianData?.primaryGuardian}
+                onClick={() => setShowGuardianSheet(true)}
               />
-              <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity rounded-full pointer-events-none">
-                <ExpandIcon className="w-5 h-5 drop-shadow" />
-              </div>
-            </button>
+            </div>
           </div>
 
           {/* Quick Actions (when viewing another user) */}
@@ -878,6 +922,20 @@ export const PublicProfile = () => {
         balance={insufficientCoins.balance}
         minBalance={insufficientCoins.minBalance}
         onClose={() => setInsufficientCoins({ visible: false })}
+      />
+
+      {/* Guardian Half-Window Seat Sheet */}
+      <GuardianSeatSheet
+        isOpen={showGuardianSheet}
+        onClose={() => setShowGuardianSheet(false)}
+        targetUser={{
+          _id: profile._id,
+          uid: profile.uid,
+          nickname: profile.nickname,
+          avatar: profile.avatar,
+        }}
+        guardianData={guardianData}
+        isSelf={isSelf}
       />
 
       {/* Active Call Screen */}

@@ -52,7 +52,7 @@ export const incomeService = {
       const isSystemOrAdminTransfer =
         tx.type === 'transfer' && /admin|system/i.test(tx.description || '');
 
-      if (tx.type === 'gift_receive') {
+      if (tx.type === 'gift_receive' || tx.type === 'guardian_receive') {
         if (tx.sourceType === 'party') {
           partyPoints += amount;
         } else {
@@ -128,7 +128,7 @@ export const incomeService = {
 
     if (key === 'livestream') {
       filter.$or = [
-        { type: 'gift_receive', sourceType: { $ne: 'party' } },
+        { type: { $in: ['gift_receive', 'guardian_receive'] }, sourceType: { $ne: 'party' } },
         { type: 'call_earning' },
       ];
     } else if (key === 'party') {

@@ -73,7 +73,7 @@ export const TransactionDetails = () => {
     tx?.type === 'transfer' && tx?.description?.toLowerCase().startsWith('received');
 
   const isDeduction =
-    ['gift_send', 'withdraw', 'coin_sale', 'game_bet'].includes(tx?.type || '') ||
+    ['gift_send', 'withdraw', 'coin_sale', 'game_bet', 'guardian_activate'].includes(tx?.type || '') ||
     (tx?.type === 'transfer' && !isTransferReceived);
 
   const getTxTypeLabel = (type: string = '') => {
@@ -95,6 +95,10 @@ export const TransactionDetails = () => {
         return 'Gift Sent';
       case 'gift_receive':
         return 'Gift Received';
+      case 'guardian_activate':
+        return 'Guardian Activated';
+      case 'guardian_receive':
+        return 'Guardian Protection Earned';
       case 'gift_cut':
         return 'Platform Gift Share';
       case 'commission':

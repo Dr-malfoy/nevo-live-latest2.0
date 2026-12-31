@@ -87,6 +87,7 @@ import {
   HostApplicationPage,
   DiamondSellerApply,
   CoinValuation,
+  OpenGuardian,
 } from './pages';
 
 import { PrivacyPolicy, Guidelines, Terms, AboutUs } from './pages/legal/LegalPage';
@@ -945,6 +946,14 @@ export default function App() {
 
             {/* Fan club & groups — #41, #59 */}
             <Route path="/fan-club" element={<ProtectedRoute><FanClub /></ProtectedRoute>} />
+
+            {/* Guardian Protection System */}
+            <Route path="/guardian" element={<ProtectedRoute><OpenGuardian /></ProtectedRoute>} />
+            <Route path="/open-guardian" element={<ProtectedRoute><OpenGuardian /></ProtectedRoute>} />
+            <Route path="/guardian/:targetUserId" element={<ProtectedRoute><OpenGuardian /></ProtectedRoute>} />
+            <Route path="/gurdian" element={<ProtectedRoute><OpenGuardian /></ProtectedRoute>} />
+            <Route path="/open-gurdian" element={<ProtectedRoute><OpenGuardian /></ProtectedRoute>} />
+            <Route path="/gurdian/:targetUserId" element={<ProtectedRoute><OpenGuardian /></ProtectedRoute>} />
 
             {/* #63 watch history */}
             <Route path="/watch-history" element={<ProtectedRoute><WatchHistory /></ProtectedRoute>} />

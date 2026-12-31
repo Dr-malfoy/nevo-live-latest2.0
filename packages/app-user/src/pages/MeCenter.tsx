@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { PiCaretLeftBold as ArrowLeft, PiSealCheckFill as BadgeCheck, PiCaretRightBold as ChevronRight, PiClockFill as Clock, PiCrownFill as Crown, PiHeadphonesFill as Headphones, PiLightbulbFill as Lightbulb, PiMedalFill as Medal, PiToteFill as ShoppingBag, PiTelevisionFill as Tv } from 'react-icons/pi';
+import { PiCaretLeftBold as ArrowLeft, PiSealCheckFill as BadgeCheck, PiCaretRightBold as ChevronRight, PiClockFill as Clock, PiCrownFill as Crown, PiHeadphonesFill as Headphones, PiLightbulbFill as Lightbulb, PiMedalFill as Medal, PiShieldCheckFill as ShieldCheck, PiToteFill as ShoppingBag, PiTelevisionFill as Tv } from 'react-icons/pi';
 import { useUIStore } from '../stores';
 
 /**
@@ -32,6 +32,7 @@ const GENERAL: MenuItem[] = [
   { key: 'watch_history', label: 'Watch History', Icon: Clock, tint: 'text-ink-muted', to: '/watch-history' },
   { key: 'level', label: 'Level', Icon: Crown, tint: 'text-ink-muted', to: '/levels' },
   { key: 'achievement', label: 'Achievement Poster', Icon: Medal, tint: 'text-ink-muted', to: '/achievements' },
+  { key: 'guardian', label: 'Open Guardian', Icon: ShieldCheck, tint: 'text-sky-500', to: '/guardian' },
   { key: 'bag', label: 'Bag', Icon: ShoppingBag, tint: 'text-indigo-500', dot: true, to: '/bag' },
   { key: 'authentication', label: 'Authentication', Icon: BadgeCheck, tint: 'text-role-official', to: '/verification' },
 ];

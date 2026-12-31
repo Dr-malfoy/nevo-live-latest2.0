@@ -67,3 +67,4 @@ export { AgentRequests } from './AgentRequests';
 export { HostApplicationPage } from './HostApplicationPage';
 export { DiamondSellerApply } from './DiamondSellerApply';
 export { CoinValuation } from './CoinValuation';
+export { OpenGuardian } from './OpenGuardian';

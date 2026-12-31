@@ -113,6 +113,7 @@ export { LuckyPayout, ILuckyPayoutDocument } from './LuckyPayout';
 export { LuckyPrizePool, ILuckyPrizePoolDocument } from './LuckyPrizePool';
 export { RoomLevel, IRoomLevelDocument } from './RoomLevel';
 export { RoomWish, IRoomWishDocument } from './RoomWish';
+export { Guardian, IGuardianDocument } from './Guardian';
 
 
 

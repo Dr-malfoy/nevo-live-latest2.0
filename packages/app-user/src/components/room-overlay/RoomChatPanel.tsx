@@ -588,7 +588,7 @@ export const RoomChatPanel = ({
     return (
       <div
         key={key}
-        className="animate-fade-in transition-all duration-300 bg-gradient-to-r from-purple-900/75 via-fuchsia-900/65 to-amber-900/50 backdrop-blur-md border border-pink-400/35 rounded-2xl px-3 py-2 mb-1.5 shadow-sm flex items-center justify-between gap-2 w-full max-w-[98%]"
+        className="animate-fade-in transition-all duration-300 bg-neutral-500/20 backdrop-blur-sm rounded-md px-2.5 py-1.5 mb-1.5 flex items-center justify-between gap-2 w-full max-w-[98%]"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {isImageIcon ? (
@@ -602,7 +602,7 @@ export const RoomChatPanel = ({
               {giftIcon || '🎁'}
             </span>
           )}
-          <div className="text-[14.5px] leading-snug break-words min-w-0">
+          <div className="text-[12px] leading-snug break-words min-w-0">
             {entry.level != null && (
               <span className="inline-flex items-center justify-center bg-gradient-to-r from-amber-500 to-rose-500 text-white rounded px-1.5 py-0.5 text-[10px] font-black mr-1.5 align-middle shadow-xs">
                 Lv.{entry.level || 1}
@@ -639,12 +639,12 @@ export const RoomChatPanel = ({
       return (
         <div
           key={key}
-          className="bg-sky-950/55 backdrop-blur-sm border border-sky-400/25 rounded-xl px-3 py-1.5 mb-1.5 flex items-start gap-2 max-w-[98%] shadow-sm"
+          className="bg-neutral-500/20 backdrop-blur-sm rounded-md px-2.5 py-1.5 mb-1.5 flex items-start gap-2 max-w-[98%]"
         >
-          <span className="shrink-0 select-none text-[14.5px]" aria-hidden="true">
+          <span className="shrink-0 select-none text-[12px]" aria-hidden="true">
             🔊
           </span>
-          <div className="text-[14.5px] leading-snug text-sky-200 break-words">
+          <div className="text-[12px] leading-snug text-sky-200 break-words">
             {renderHighlightedText(msg.message)}
           </div>
         </div>
@@ -660,11 +660,11 @@ export const RoomChatPanel = ({
     return (
       <div
         key={key}
-        className={`bg-black/40 backdrop-blur-sm border border-white/10 rounded-xl px-3 py-1.5 mb-1.5 max-w-[98%] shadow-sm ${
-          isMentioned ? 'ring-1 ring-amber-400/60 bg-amber-500/15 shadow-[0_0_12px_rgba(251,191,36,0.2)]' : ''
+        className={`bg-neutral-500/20 backdrop-blur-sm rounded-md px-2.5 py-1.5 mb-1.5 max-w-[98%] ${
+          isMentioned ? 'ring-1 ring-amber-400/60 bg-amber-500/20' : ''
         }`}
       >
-        <div className="text-[14.5px] leading-snug break-words">
+        <div className="text-[12px] leading-snug break-words">
           {msg.level != null && (
             <span className="inline-flex items-center justify-center bg-gradient-to-r from-amber-500 to-rose-500 text-white rounded px-1.5 py-0.5 text-[10px] font-black mr-1.5 align-middle shadow-xs">
               Lv.{msg.level || 1}
@@ -693,12 +693,12 @@ export const RoomChatPanel = ({
   const renderSystemRow = (entry: (typeof roomOnlyEntries)[number], key: string) => (
     <div
       key={key}
-      className="bg-sky-950/55 backdrop-blur-sm border border-sky-400/25 rounded-xl px-3 py-1.5 mb-1.5 flex items-start gap-2 max-w-[98%] shadow-sm"
+      className="bg-neutral-500/20 backdrop-blur-sm rounded-md px-2.5 py-1.5 mb-1.5 flex items-start gap-2 max-w-[98%]"
     >
-      <span className="shrink-0 select-none text-[14.5px]" aria-hidden="true">
+      <span className="shrink-0 select-none text-[12px]" aria-hidden="true">
         🔊
       </span>
-      <div className="text-[14.5px] leading-snug text-sky-200 break-words">
+      <div className="text-[12px] leading-snug text-sky-200 break-words">
         {renderHighlightedText(entry.message, entry.highlights, entry.nickname)}
       </div>
     </div>
@@ -715,14 +715,14 @@ export const RoomChatPanel = ({
     return (
       <div
         key={key}
-        className="bg-gradient-to-r from-amber-950/80 via-yellow-900/60 to-amber-950/80 backdrop-blur-md border border-amber-400/50 rounded-xl px-3 py-2 mb-1.5 max-w-[98%] shadow-sm"
+        className="bg-neutral-500/20 backdrop-blur-sm rounded-md px-2.5 py-1.5 mb-1.5 max-w-[98%]"
       >
-        <div className="flex items-start gap-2">
-          <span className="shrink-0 select-none text-[14.5px]" aria-hidden="true">
+        <div className="flex items-start gap-1.5">
+          <span className="shrink-0 select-none text-[12px]" aria-hidden="true">
             {isTrophy ? '🏆' : '📢'}
           </span>
-          <div className="flex-1 min-w-0 text-[14.5px] leading-snug text-amber-100 break-words">
-            <span className="inline-block align-middle mr-1.5 bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded">
+          <div className="flex-1 min-w-0 text-[12px] leading-snug text-amber-100 break-words">
+            <span className="inline-block align-middle mr-1.5 bg-amber-400/20 text-amber-300 text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded">
               GLOBAL
             </span>
             {renderHighlightedText(ev.message, ev.highlights, ev.highlightName)}
@@ -783,13 +783,13 @@ export const RoomChatPanel = ({
           onScroll={handleScroll}
           data-room-scrollable="true"
           className={`no-scrollbar flex flex-col overflow-y-auto w-full pr-1 pb-1 pointer-events-auto items-start text-left [mask-image:linear-gradient(to_bottom,transparent_0%,black_15%,black_100%)] ${
-            roomType === 'pk' ? 'max-h-full pt-2' : 'max-h-[38vh] pt-4'
+            roomType === 'pk' ? 'max-h-full pt-2' : 'max-h-[30vh] pt-4'
           }`}
           aria-live="polite"
           aria-label={`${roomType} room chat`}
         >
           {activeTab === 'all' && isLoadingGlobal && globalItems.length === 0 && (
-            <div className="animate-pulse bg-amber-950/50 backdrop-blur-md border border-amber-400/25 rounded-xl px-3 py-2 mb-1.5 w-full max-w-[98%] shadow-sm">
+            <div className="animate-pulse bg-neutral-500/20 backdrop-blur-sm rounded-md px-2.5 py-1.5 mb-1.5 w-full max-w-[98%]">
               <div className="flex items-center gap-2">
                 <div className="w-4 h-4 rounded-full bg-amber-400/30 shrink-0" />
                 <div className="h-3 w-12 rounded bg-amber-400/30 shrink-0" />

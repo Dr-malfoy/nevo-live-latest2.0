@@ -59,6 +59,7 @@ const QUICK_ACTIONS = [
   { to: '/levels', label: 'Level', Icon: Crown, tint: 'bg-[#F3EDFF] text-[#8B5CF6]' },
   { to: '/fan-club', label: 'Fan Club', Icon: Heart, tint: 'bg-[#FDEBF3] text-[#EC4899]' },
   { to: '/achievements', label: 'Achievement Poster', Icon: Medal, tint: 'bg-[#FFECEC] text-[#E5342F]' },
+  { to: '/guardian', label: 'Guardian', Icon: ShieldCheck, tint: 'bg-[#E8F4FF] text-[#2563EB]' },
 ];
 
 /** Requirement #22H — the Agent & Agency section. */
