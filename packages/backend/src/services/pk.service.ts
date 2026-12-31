@@ -42,7 +42,7 @@ const getBattleMaxParticipants = (battle: any): number =>
 const buildLobbyPayload = (battle: any, participantsWithTokens?: any[]) => {
   const maxP = getBattleMaxParticipants(battle);
   const pkChannelName =
-    maxP >= 3 ? (battle.pkChannelName || `team_pk_${battle._id.toString()}`) : undefined;
+    battle.pkChannelName || (maxP >= 3 ? `team_pk_${battle._id.toString()}` : `pk_${battle._id.toString()}`);
   const pkViewerToken = pkChannelName ? generateAgoraToken(pkChannelName, 0, 'subscriber') : undefined;
   const rawParts =
     participantsWithTokens ||
@@ -1360,9 +1360,8 @@ export const pkService = {
     const channelB = streamBDoc?.agoraChannel || (streamB ? `stream_${streamB}` : `stream_${battle.teamB[0] || 'hostB'}_${Date.now()}`);
     const tokenB = channelB ? generateAgoraToken(channelB, 0, 'subscriber') : '';
 
-    const sharedPkChannel = isTeamMulti
-      ? (battle.pkChannelName || `team_pk_${battle._id.toString()}`)
-      : undefined;
+    const sharedPkChannel =
+      battle.pkChannelName || (isTeamMulti ? `team_pk_${battle._id.toString()}` : `pk_${battle._id.toString()}`);
     if (sharedPkChannel && !battle.pkChannelName) {
       battle.pkChannelName = sharedPkChannel;
       await battle.save();
@@ -2056,9 +2055,9 @@ export const pkService = {
     const battle = await PkBattle.findById(battleId).lean();
     if (!battle) throw new AppError('PK battle not found', 404);
     const maxP = getBattleMaxParticipants(battle);
-    const sharedPkChannel = maxP >= 3
-      ? ((battle as any).pkChannelName || `team_pk_${battle._id.toString()}`)
-      : undefined;
+    const sharedPkChannel =
+      (battle as any).pkChannelName ||
+      (maxP >= 3 ? `team_pk_${battle._id.toString()}` : `pk_${battle._id.toString()}`);
     const pkViewerToken = sharedPkChannel
       ? generateAgoraToken(sharedPkChannel, 0, 'subscriber')
       : undefined;

@@ -189,6 +189,37 @@ const PKVideoMount = React.memo(({ id }: { id: string }) => (
   />
 ));
 
+/** Module-level async mutex so consecutive PK/Live sessions never overlap join() with previous leave() */
+let pkRtcMutexChain: Promise<void> = Promise.resolve();
+function serializePkRtcOp<T>(fn: () => Promise<T>): Promise<T> {
+  const next = pkRtcMutexChain.then(fn, fn);
+  pkRtcMutexChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+/** Wait until a PK video slot container is mounted in DOM with non-zero dimensions (Capacitor/WebView safe) */
+async function waitForMountedNonZeroContainer(
+  containerId: string,
+  isAborted: () => boolean,
+  maxWaitMs = 1500
+): Promise<HTMLElement | null> {
+  const start = Date.now();
+  while (!isAborted()) {
+    const el = document.getElementById(containerId);
+    if (el && el.isConnected && el.offsetWidth > 0 && el.offsetHeight > 0) {
+      return el;
+    }
+    if (Date.now() - start >= maxWaitMs) {
+      return el;
+    }
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  return null;
+}
+
 /** Ensure Agora-injected <video> has real painted frames (videoWidth > 0) before hiding avatar fallback */
 function waitForLiveVideoFrame(
   container: HTMLElement,
@@ -1037,7 +1068,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     (maxParticipants >= 3 && battleId ? `team_pk_${battleId}` : '');
   const pkViewerToken: string =
     liveLobbyState?.pkViewerToken || pkBattle?.pkViewerToken || '';
-  const useUnifiedTeamRtc = Boolean(maxParticipants >= 3 && pkChannelName && AGORA_APP_ID);
+  const useUnifiedTeamRtc = Boolean(maxParticipants >= 2 && pkChannelName && AGORA_APP_ID);
   const useUnifiedTeamRtcRef = useRef(useUnifiedTeamRtc);
   useUnifiedTeamRtcRef.current = useUnifiedTeamRtc;
   const teamLocalAudioRef = useRef<any>(null);
@@ -1646,6 +1677,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     setHasGivenPkLove(false);
     setIsOpponentMuted(false);
     isOpponentMutedRef.current = false;
+    boundContainerTracksRef.current.clear();
+    remoteVideoMapRef.current.clear();
+    setRemoteTracksMap({});
+    setLeftVideoReady(false);
+    setRightVideoReady(false);
+    setExtraVideoReady({});
   }, [battleId]);
 
   const [showWishModal, setShowWishModal] = useState(false);
@@ -2253,14 +2290,30 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           }
 
           try {
-            user.videoTrack.play(liveTargetContainer, { fit: 'cover' });
+            const mountedEl = await waitForMountedNonZeroContainer(
+              liveTargetContainer.id || (opponentSideRef.current === 'left' ? 'pk-video-left' : 'pk-video-right'),
+              () => isCancelled || agoraSubClient !== client || fallbackStarted
+            );
+            const targetEl = mountedEl || liveTargetContainer;
+            if (!mountedEl && (!targetEl || !targetEl.isConnected)) return;
+            targetEl.innerHTML = '';
+            user.videoTrack.play(targetEl, { fit: 'cover' });
             isAgoraVideoActive = true;
-            pkDebugCollectorRef.current.events.push(`play:ok:${liveTargetContainer.id}`);
+            pkDebugCollectorRef.current.events.push(`play:ok:${targetEl.id}`);
+            setTimeout(() => {
+              if (!isCancelled && agoraSubClient === client && user.videoTrack && !user.videoTrack.isPlaying && targetEl.isConnected) {
+                try {
+                  user.videoTrack.stop();
+                  targetEl.innerHTML = '';
+                  user.videoTrack.play(targetEl, { fit: 'cover' });
+                } catch {}
+              }
+            }, 500);
             waitForLiveVideoFrame(
-              liveTargetContainer,
+              targetEl,
               () => {
-                if (liveTargetContainer.id === 'pk-video-left') setLeftVideoReady(true);
-                else if (liveTargetContainer.id === 'pk-video-right') setRightVideoReady(true);
+                if (targetEl.id === 'pk-video-left') setLeftVideoReady(true);
+                else if (targetEl.id === 'pk-video-right') setRightVideoReady(true);
               },
               () => isCancelled || agoraSubClient !== client || fallbackStarted
             );
@@ -2500,12 +2553,15 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         // Full 32-bit random positive UID (10M..2B) to avoid colliding with host or viewer UIDs
         const subUid = Math.floor(Math.random() * 2000000000) + 10000000;
         pkDebugCollectorRef.current.uidUsed = subUid;
-        await client.join(
-          AGORA_APP_ID,
-          opponentChannel,
-          opponentTokenRef.current || null,
-          subUid
-        );
+        await serializePkRtcOp(async () => {
+          if (isCancelled) return;
+          await client.join(
+            AGORA_APP_ID,
+            opponentChannel,
+            opponentTokenRef.current || null,
+            subUid
+          );
+        });
         if (isCancelled) {
           await client.leave().catch(() => {});
           return;
@@ -2925,11 +2981,17 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         return;
       }
 
-      // If track object itself changed (new subscription), stop the old one cleanly without wiping container.innerHTML
+      // If track object itself changed (new subscription), stop the old one cleanly
       if (prevTrack && prevTrack !== track) {
         try {
           prevTrack.stop?.();
         } catch {}
+        container.innerHTML = '';
+      } else if (track.isPlaying && !hasVideoEl) {
+        try {
+          track.stop?.();
+        } catch {}
+        container.innerHTML = '';
       }
 
       try {
@@ -2996,7 +3058,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     };
 
     const resolveUserIdForUid = (uidNum: number): string => {
-      const found = rawParticipantsRef.current.find((p) => Number(p?.rtcUid) === uidNum);
+      const found = rawParticipantsRef.current.find(
+        (p) => Number(p?.rtcUid || p?.agoraUid) === Number(uidNum)
+      );
       return found?.userId ? String(found.userId) : '';
     };
 
@@ -3196,7 +3260,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           ? Number(myPart.rtcUid || myPart.agoraUid || 0)
           : '0 (wildcard subscriber)';
 
-        await teamClient.join(AGORA_APP_ID, pkChannelName, joinToken, joinUid);
+        await serializePkRtcOp(async () => {
+          if (cancelled) return;
+          await teamClient.join(AGORA_APP_ID, pkChannelName, joinToken, joinUid);
+        });
         if (cancelled) {
           await teamClient.leave().catch(() => {});
           return;
@@ -3267,9 +3334,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           try {
             if (liveAudioMediaTrack) {
               localAudioTrack = AgoraRTC.createCustomAudioTrack({
-                mediaStreamTrack: liveAudioMediaTrack,
+                mediaStreamTrack: typeof liveAudioMediaTrack.clone === 'function' ? liveAudioMediaTrack.clone() : liveAudioMediaTrack,
               });
-              ownsLocalAudioTrack = false;
+              ownsLocalAudioTrack = typeof liveAudioMediaTrack.clone === 'function';
             } else {
               localAudioTrack = await AgoraRTC.createMicrophoneAudioTrack();
               ownsLocalAudioTrack = true;
@@ -3289,9 +3356,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           try {
             if (liveVideoMediaTrack && cameraOnRef.current) {
               localVideoTrack = AgoraRTC.createCustomVideoTrack({
-                mediaStreamTrack: liveVideoMediaTrack,
+                mediaStreamTrack: typeof liveVideoMediaTrack.clone === 'function' ? liveVideoMediaTrack.clone() : liveVideoMediaTrack,
               });
-              ownsLocalVideoTrack = false;
+              ownsLocalVideoTrack = typeof liveVideoMediaTrack.clone === 'function';
             } else if (cameraOnRef.current) {
               localVideoTrack = await AgoraRTC.createCameraVideoTrack();
               ownsLocalVideoTrack = true;
@@ -3386,10 +3453,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         } catch {}
       }
       if (teamClient) {
-        try {
-          teamClient.removeAllListeners();
-          teamClient.leave().catch(() => {});
-        } catch {}
+        const closingClient = teamClient;
+        teamClient = null;
+        void serializePkRtcOp(async () => {
+          try {
+            closingClient.removeAllListeners();
+            await closingClient.leave().catch(() => {});
+          } catch {}
+        });
       }
       teamClientRef.current = null;
     };
@@ -3981,14 +4052,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   }`
             }
           >
-            {/* Live Video Mount Point (hidden when camera is off so black canvas never shows) */}
-            <div className={leftVideoReady && !(maxParticipants >= 3 ? (win1Host as any)?.type === 'voice' : isLeftVoiceOnly) ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+            {/* Live Video Mount Point (always opacity-100 so Android WebView never suspends decode; avatar covers at z-10 until ready) */}
+            <div className="absolute inset-0 z-[1]">
               <PKVideoMount id="pk-video-left" />
             </div>
 
             {/* Camera-Off / Audio Mode Centered Circular Profile Picture Fallback */}
             <div
-              className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#1d1136] via-[#130b26] to-[#0a0616] ${
+              className={`absolute inset-0 z-[5] flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#1d1136] via-[#130b26] to-[#0a0616] transition-opacity duration-200 ${
                 leftVideoReady && !(maxParticipants >= 3 ? (win1Host as any)?.type === 'voice' : isLeftVoiceOnly) ? 'opacity-0' : 'opacity-100'
               }`}
             >
@@ -4146,14 +4217,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   }`
             }
           >
-            {/* Live Video Mount Point */}
-            <div className={win2Host && rightVideoReady && !(maxParticipants >= 3 ? (win2Host as any)?.type === 'voice' : isRightVoiceOnly) ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+            {/* Live Video Mount Point (always opacity-100 so Android WebView never suspends decode) */}
+            <div className="absolute inset-0 z-[1]">
               <PKVideoMount id="pk-video-right" />
             </div>
 
             {/* Camera-Off / Audio Mode / Waiting Placeholder */}
             <div
-              className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#161b3a] via-[#101229] to-[#080917] ${
+              className={`absolute inset-0 z-[5] flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#161b3a] via-[#101229] to-[#080917] transition-opacity duration-200 ${
                 win2Host && rightVideoReady && !(maxParticipants >= 3 ? (win2Host as any)?.type === 'voice' : isRightVoiceOnly) ? 'opacity-0' : 'opacity-100'
               }`}
             >
@@ -4349,11 +4420,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                     }`
               }
             >
-              <div className={slot2Participant && extraVideoReady[2] ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+              <div className="absolute inset-0 z-[1]">
                 <PKVideoMount id="pk-video-slot-2" />
               </div>
               <div
-                className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#1f1238] via-[#130a26] to-[#0a0616] px-2 text-center ${
+                className={`absolute inset-0 z-[5] flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#1f1238] via-[#130a26] to-[#0a0616] px-2 text-center transition-opacity duration-200 ${
                   slot2Participant && extraVideoReady[2] ? 'opacity-0' : 'opacity-100'
                 }`}
               >
@@ -4488,11 +4559,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
                   : 'border border-white/15'
               }`}
             >
-              <div className={slot3Participant && extraVideoReady[3] ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+              <div className="absolute inset-0 z-[1]">
                 <PKVideoMount id="pk-video-slot-3" />
               </div>
               <div
-                className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#24133e] via-[#140b29] to-[#0a0616] px-2 text-center ${
+                className={`absolute inset-0 z-[5] flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#24133e] via-[#140b29] to-[#0a0616] px-2 text-center transition-opacity duration-200 ${
                   slot3Participant && extraVideoReady[3] ? 'opacity-0' : 'opacity-100'
                 }`}
               >
