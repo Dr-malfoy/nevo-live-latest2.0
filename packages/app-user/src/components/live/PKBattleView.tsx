@@ -2231,7 +2231,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           setOpponentRemoteVideoTrack(user.videoTrack);
           activeVideoTracks.set(uidStr, user.videoTrack);
         }
-        if (mediaType === 'video' && targetContainer && user.videoTrack) {
+        const liveTargetContainer =
+          document.getElementById(opponentSideRef.current === 'left' ? 'pk-video-left' : 'pk-video-right') ||
+          targetContainer;
+        if (mediaType === 'video' && liveTargetContainer && user.videoTrack) {
           // Stop any WebRTC fallback so it can never stack on top of Agora
           stopWebRtcReceiver();
           if (fallbackWatchdogTimer) {
@@ -2240,16 +2243,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           }
 
           // Remove stale players cleanly before calling play() once for this track
-          targetContainer.innerHTML = '';
+          liveTargetContainer.innerHTML = '';
 
           try {
-            user.videoTrack.play(targetContainer, { fit: 'cover' });
+            user.videoTrack.play(liveTargetContainer, { fit: 'cover' });
             isAgoraVideoActive = true;
             waitForLiveVideoFrame(
-              targetContainer,
+              liveTargetContainer,
               () => {
-                if (targetContainer.id === 'pk-video-left') setLeftVideoReady(true);
-                else if (targetContainer.id === 'pk-video-right') setRightVideoReady(true);
+                if (liveTargetContainer.id === 'pk-video-left') setLeftVideoReady(true);
+                else if (liveTargetContainer.id === 'pk-video-right') setRightVideoReady(true);
               },
               () => isCancelled || agoraSubClient !== client || fallbackStarted
             );
