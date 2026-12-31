@@ -44,6 +44,7 @@ import { useUIStore, useBeautyStore, useLivePlayerStore, useAuthStore } from '..
 import { usePkCallStore } from '../../stores/pkCallStore';
 import type { LiveHost, RoomMessage } from './types';
 import { selectPkPerspective, type PkPerspective } from './pk/perspective';
+import { PKDebugOverlay, type PkDebugCollector } from './pk/PKDebugOverlay';
 import { PKTopBar } from './pk/PKTopBar';
 import { PKScoreBar } from './pk/PKScoreBar';
 import { PKSupporters } from './pk/PKSupporters';
@@ -425,6 +426,28 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   roomUid,
 }) => {
   const navigate = useNavigate();
+  const [showPkDebug, setShowPkDebug] = useState(
+    () => typeof window !== 'undefined' && window.localStorage?.getItem('pkdebug') === '1'
+  );
+  const pkDebugLongPressRef = useRef<any>(null);
+  const pkDebugCollectorRef = useRef<PkDebugCollector>({
+    buildHash: 'fix/pk-opponent-black-35dce1c',
+    role: 'audience',
+    clientType: 'none',
+    client: null,
+    channelJoined: '',
+    uidUsed: '',
+    tokenBuiltForUid: '',
+    subscribeResults: {},
+    frameGateWaitStart: {},
+    publishCount: 0,
+    unpublishCount: 0,
+    closeCount: 0,
+    stopCount: 0,
+    localPublishedTracks: [],
+    connChanges: [],
+    events: [],
+  });
   useEffect(() => {
     console.log('[PK-BUILD] PKBattleView loaded build=stable-rtc commit=ed73ccf');
   }, []);
@@ -2200,9 +2223,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       subscribingKeys.add(lockKey);
       try {
         await client.subscribe(user, mediaType);
+        pkDebugCollectorRef.current.subscribeResults[uidStr] = `ok(${mediaType})`;
         if (isCancelled || agoraSubClient !== client || fallbackStarted) return;
 
         if (mediaType === 'video' && user.videoTrack) {
+          remoteVideoMapRef.current.set(Number(user.uid), user.videoTrack);
           setOpponentRemoteVideoTrack(user.videoTrack);
           activeVideoTracks.set(uidStr, user.videoTrack);
         }
@@ -2309,7 +2334,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }
           } catch {}
         }
-      } catch (e) {
+      } catch (e: any) {
+        pkDebugCollectorRef.current.subscribeResults[uidStr] = `err:${e?.code || e?.message || 'unknown'}`;
         console.warn('[PK-DEBUG] Agora subscribe error:', { uid: uidStr, mediaType, source, err: e });
       } finally {
         subscribingKeys.delete(lockKey);
@@ -2356,9 +2382,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       try {
         const client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
         agoraSubClient = client;
+        pkDebugCollectorRef.current.clientType = 'sub';
+        pkDebugCollectorRef.current.client = client;
+        pkDebugCollectorRef.current.channelJoined = opponentChannel;
+        pkDebugCollectorRef.current.tokenBuiltForUid = '0 (wildcard subscriber)';
         await client.setClientRole('audience');
 
         client.on('connection-state-change', (curState: string, prevState: string, reason?: string) => {
+          pkDebugCollectorRef.current.connChanges.push(`${prevState}->${curState}(${reason || ''})`);
           console.log('[PK-RTC] connection-state-change:', { prevState, curState, reason, channel: opponentChannel });
         });
 
@@ -2376,24 +2407,29 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         });
 
         client.on('exception', (evt: any) => {
+          pkDebugCollectorRef.current.events.push(`exc:${evt?.code || evt?.msg || ''}`);
           console.warn('[PK-RTC] exception:', evt);
         });
 
         client.on('token-privilege-will-expire', () => {
+          pkDebugCollectorRef.current.events.push('token-will-expire');
           console.warn('[PK-DEBUG] token-privilege-will-expire:', { channel: opponentChannel });
           renewPkSubscriberToken(client, 'will-expire');
         });
 
         client.on('token-privilege-did-expire', () => {
+          pkDebugCollectorRef.current.events.push('token-did-expire');
           console.warn('[PK-DEBUG] token-privilege-did-expire:', { channel: opponentChannel });
           renewPkSubscriberToken(client, 'did-expire');
         });
 
         client.on('user-joined', (user: any) => {
+          pkDebugCollectorRef.current.events.push(`join:${user.uid}`);
           console.log('[PK-DEBUG] user-joined:', { uid: user.uid, channel: opponentChannel });
         });
 
         client.on('user-left', (user: any, reason?: string) => {
+          pkDebugCollectorRef.current.events.push(`left:${user.uid}`);
           console.log('[PK-DEBUG] user-left:', { uid: user.uid, reason, channel: opponentChannel });
           const uidStr = String(user.uid);
           if (activeVideoTracks.has(uidStr)) {
@@ -2451,6 +2487,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
         // Full 32-bit random positive UID (10M..2B) to avoid colliding with host or viewer UIDs
         const subUid = Math.floor(Math.random() * 2000000000) + 10000000;
+        pkDebugCollectorRef.current.uidUsed = subUid;
         await client.join(
           AGORA_APP_ID,
           opponentChannel,
@@ -2894,11 +2931,15 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
       try {
         boundContainerTracksRef.current.set(cid, track);
+        pkDebugCollectorRef.current.frameGateWaitStart[slotIdx] = Date.now();
         container.dataset.boundAgoraUid = String(agoraUidNum);
         track.play(container, { fit: 'cover' });
         waitForLiveVideoFrame(
           container,
-          () => setSlotReadyFn(true),
+          () => {
+            delete pkDebugCollectorRef.current.frameGateWaitStart[slotIdx];
+            setSlotReadyFn(true);
+          },
           isAborted
         );
       } catch (err) {
@@ -2974,6 +3015,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           return;
         }
         await teamClient.subscribe(remoteUser, mediaType);
+        pkDebugCollectorRef.current.subscribeResults[String(remoteUser.uid)] = `ok(${mediaType})`;
         if (cancelled) return;
         const remoteUidStr = String(remoteUser.uid);
 
@@ -3008,7 +3050,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           );
           attachRemoteTrackToSlot(slotIdx, uidNum, remoteUser.videoTrack, () => cancelled);
         }
-      } catch (err) {
+      } catch (err: any) {
+        pkDebugCollectorRef.current.subscribeResults[String(remoteUser?.uid || '')] = `err:${err?.code || err?.message || 'unknown'}`;
         console.warn('[TeamPK RTC] subscribe error:', err);
       }
     };
@@ -3019,6 +3062,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const startUnifiedTeamRtc = async (attempt = 1) => {
       try {
         teamClient = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
+        pkDebugCollectorRef.current.clientType = 'team';
+        pkDebugCollectorRef.current.client = teamClient;
+        pkDebugCollectorRef.current.channelJoined = pkChannelName;
         const myPart = rawParticipantsRef.current.find(
           (p) => currentUidStr && String(p?.userId) === currentUidStr
         );
@@ -3026,6 +3072,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         await teamClient.setClientRole(isHostParticipant ? 'host' : 'audience');
 
         teamClient.on('connection-state-change', (curState: string, prevState: string, reason?: string) => {
+          pkDebugCollectorRef.current.connChanges.push(`${prevState}->${curState}(${reason || ''})`);
           if (curState === 'CONNECTED' && (prevState === 'RECONNECTING' || prevState === 'DISCONNECTED')) {
             if (teamCatchUpRef.current) {
               void teamCatchUpRef.current('reconnect');
@@ -3033,11 +3080,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           }
         });
 
-        teamClient.on('exception', () => {
-          // Handled silently in production; avoids disrupting other slots
+        teamClient.on('exception', (evt: any) => {
+          pkDebugCollectorRef.current.events.push(`exc:${evt?.code || evt?.msg || ''}`);
         });
 
         teamClient.on('token-privilege-will-expire', () => {
+          pkDebugCollectorRef.current.events.push('token-will-expire');
           if (!socket || !pkChannelName) return;
           const myPartNow = rawParticipantsRef.current.find(
             (p) => currentUidStr && String(p?.userId) === currentUidStr
@@ -3061,11 +3109,17 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           );
         });
 
+        teamClient.on('user-joined', (user: any) => {
+          pkDebugCollectorRef.current.events.push(`join:${user.uid}`);
+        });
+
         teamClient.on('user-published', async (user: any, mediaType: 'video' | 'audio') => {
+          pkDebugCollectorRef.current.events.push(`pub:${user.uid}:${mediaType}`);
           await subscribeTeamUser(user, mediaType);
         });
 
         teamClient.on('user-unpublished', (user: any, mediaType: string) => {
+          pkDebugCollectorRef.current.events.push(`unpub:${user.uid}:${mediaType}`);
           const uidNum = Number(user.uid);
           const slotIdx = resolveSlotForUid(uidNum);
           const pUserId = resolveUserIdForUid(uidNum);
@@ -3095,6 +3149,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         });
 
         teamClient.on('user-left', (user: any) => {
+          pkDebugCollectorRef.current.events.push(`left:${user.uid}`);
           const uidNum = Number(user.uid);
           const slotIdx = resolveSlotForUid(uidNum);
           const oldTrack = remoteVideoMapRef.current.get(uidNum);
@@ -3132,6 +3187,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         const joinToken = isHostParticipant
           ? myPart.rtcToken || null
           : pkViewerTokenRef.current || null;
+        pkDebugCollectorRef.current.uidUsed = joinUid;
+        pkDebugCollectorRef.current.tokenBuiltForUid = isHostParticipant
+          ? Number(myPart.rtcUid || myPart.agoraUid || 0)
+          : '0 (wildcard subscriber)';
 
         await teamClient.join(AGORA_APP_ID, pkChannelName, joinToken, joinUid);
         if (cancelled) {
@@ -3244,6 +3303,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
           if (tracksToPublish.length > 0 && !cancelled) {
             await teamClient.publish(tracksToPublish);
+            pkDebugCollectorRef.current.publishCount += 1;
+            pkDebugCollectorRef.current.localPublishedTracks = tracksToPublish.map((t: any) => {
+              const mst = typeof t.getMediaStreamTrack === 'function' ? t.getMediaStreamTrack() : null;
+              return {
+                kind: t.trackMediaType || mst?.kind || 'unknown',
+                enabled: Boolean(t.enabled ?? mst?.enabled),
+                muted: Boolean(t.muted ?? mst?.muted),
+                readyState: mst?.readyState || 'unknown',
+              };
+            });
             console.log('[PK-RTC] TeamPK published local tracks:', {
               joinUid,
               hasAudio: Boolean(localAudioTrack),
@@ -3286,16 +3355,30 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       setRemoteTracksMap({});
       if (localAudioTrack) {
         try {
-          if (teamClient) teamClient.unpublish([localAudioTrack]).catch(() => {});
+          if (teamClient) {
+            pkDebugCollectorRef.current.unpublishCount += 1;
+            teamClient.unpublish([localAudioTrack]).catch(() => {});
+          }
+          pkDebugCollectorRef.current.stopCount += 1;
           localAudioTrack.stop();
-          if (ownsLocalAudioTrack) localAudioTrack.close();
+          if (ownsLocalAudioTrack) {
+            pkDebugCollectorRef.current.closeCount += 1;
+            localAudioTrack.close();
+          }
         } catch {}
       }
       if (localVideoTrack) {
         try {
-          if (teamClient) teamClient.unpublish([localVideoTrack]).catch(() => {});
+          if (teamClient) {
+            pkDebugCollectorRef.current.unpublishCount += 1;
+            teamClient.unpublish([localVideoTrack]).catch(() => {});
+          }
+          pkDebugCollectorRef.current.stopCount += 1;
           localVideoTrack.stop();
-          if (ownsLocalVideoTrack) localVideoTrack.close();
+          if (ownsLocalVideoTrack) {
+            pkDebugCollectorRef.current.closeCount += 1;
+            localVideoTrack.close();
+          }
         } catch {}
       }
       if (teamClient) {
@@ -3736,7 +3819,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         {!isMiniOrPip && (
           <div className="absolute top-0 left-1/2 z-30 -translate-x-1/2 flex items-center gap-1.5">
             <div
-              className={`pointer-events-none flex items-center gap-1 rounded-b-lg bg-black/50 px-2.5 py-0.5 text-[11px] backdrop-blur-sm border border-t-0 border-white/10 ${
+              onPointerDown={() => {
+                pkDebugLongPressRef.current = setTimeout(() => {
+                  setShowPkDebug((v) => {
+                    const next = !v;
+                    try { window.localStorage?.setItem('pkdebug', next ? '1' : '0'); } catch {}
+                    return next;
+                  });
+                }, 600);
+              }}
+              onPointerUp={() => clearTimeout(pkDebugLongPressRef.current)}
+              onPointerCancel={() => clearTimeout(pkDebugLongPressRef.current)}
+              onPointerLeave={() => clearTimeout(pkDebugLongPressRef.current)}
+              className={`pointer-events-auto select-none flex items-center gap-1 rounded-b-lg bg-black/50 px-2.5 py-0.5 text-[11px] backdrop-blur-sm border border-t-0 border-white/10 ${
                 !unlimitedTimeMode && timeLeft <= 10 && !isFinished ? 'animate-pulse text-red-400' : ''
               }`}
             >
@@ -4588,6 +4683,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       </div>
 
       {/* 6. BOTTOM ACTION BAR */}
+      <PKDebugOverlay
+        visible={!isMiniOrPip && showPkDebug}
+        onClose={() => {
+          setShowPkDebug(false);
+          try { window.localStorage?.setItem('pkdebug', '0'); } catch {}
+        }}
+        collectorRef={pkDebugCollectorRef}
+        orderedSlots={orderedSlots}
+        maxParticipants={maxParticipants}
+        remoteVideoMapRef={remoteVideoMapRef}
+        isCurrentHost={isCurrentHost}
+        localMediaStream={localMediaStream}
+      />
       <PKBottomBar
         showChatInput={showChatInput}
         setShowChatInput={setShowChatInput}
