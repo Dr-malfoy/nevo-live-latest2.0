@@ -2975,9 +2975,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       };
 
       const prevTrack = boundContainerTracksRef.current.get(cid);
-      const hasVideoEl = Boolean(container.querySelector('video'));
-      // Already playing the exact same track object inside this container — do NOTHING (zero black flash!)
-      if (prevTrack === track && track.isPlaying && hasVideoEl) {
+      const existingVid = container.querySelector('video') as HTMLVideoElement | null;
+      // Already playing the exact same track object inside this container (either via Agora or direct <video>) — do NOTHING!
+      if (prevTrack === track && existingVid) {
+        if (existingVid.paused) existingVid.play().catch(() => {});
         return;
       }
 
@@ -2985,11 +2986,6 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       if (prevTrack && prevTrack !== track) {
         try {
           prevTrack.stop?.();
-        } catch {}
-        container.innerHTML = '';
-      } else if (track.isPlaying && !hasVideoEl) {
-        try {
-          track.stop?.();
         } catch {}
         container.innerHTML = '';
       }
