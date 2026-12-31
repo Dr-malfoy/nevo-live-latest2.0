@@ -2248,6 +2248,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           try {
             user.videoTrack.play(liveTargetContainer, { fit: 'cover' });
             isAgoraVideoActive = true;
+            pkDebugCollectorRef.current.events.push(`play:ok:${liveTargetContainer.id}`);
             waitForLiveVideoFrame(
               liveTargetContainer,
               () => {
@@ -2257,7 +2258,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               () => isCancelled || agoraSubClient !== client || fallbackStarted
             );
             console.log('[PK-RTC] track-play started:', { uid: uidStr, mediaType: 'video', source, channel: opponentChannel });
-          } catch (playErr) {
+          } catch (playErr: any) {
+            pkDebugCollectorRef.current.events.push(`play:err:${playErr?.message || 'fail'}`);
             console.error('[PK-RTC] track-play failure:', { uid: uidStr, mediaType: 'video', source, err: playErr });
           }
 
