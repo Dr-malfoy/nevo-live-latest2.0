@@ -185,7 +185,7 @@ const PKVideoMount = React.memo(({ id }: { id: string }) => (
   <div
     id={id}
     style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
-    className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_video]:!block [&_video]:!opacity-100 [&_video]:pointer-events-none [&_.agora_video_player]:!w-full [&_.agora_video_player]:!h-full [&_.agora_video_player]:!block [&_.agora_video_player]:!bg-transparent [&_div]:!w-full [&_div]:!h-full z-[1]"
+    className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_video]:!block [&_video]:!opacity-100 [&_video]:pointer-events-none [&_.agora_video_player]:!w-full [&_.agora_video_player]:!h-full [&_.agora_video_player]:!block [&_.agora_video_player]:!bg-transparent [&_[id^='agora-video-player-']]:!bg-transparent [&_div]:!w-full [&_div]:!h-full z-[1]"
   />
 ));
 
@@ -1157,7 +1157,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     if (!myContainer) return;
     const vTrack = localMediaStream.getVideoTracks().find((t) => t.readyState === 'live') || localMediaStream.getVideoTracks()[0];
     if (!vTrack || vTrack.readyState !== 'live') return;
-    const videoEl = myContainer.querySelector('video:not(.agora_video_player video)') as HTMLVideoElement | null;
+    const videoEl = myContainer.querySelector('video:not(.agora_video_player):not(.agora_video_player video)') as HTMLVideoElement | null;
     if (!videoEl) return;
 
     const existingStream = videoEl.srcObject as MediaStream | null;
@@ -1907,12 +1907,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       if (!container || !stream) return;
 
       // Never overwrite an active Agora video player with WebRTC or canvas fallback
-      const activeAgoraVideo = container.querySelector('.agora_video_player video') as HTMLVideoElement;
+      const activeAgoraVideo = container.querySelector('video.agora_video_player, .agora_video_player video') as HTMLVideoElement | null;
       if (activeAgoraVideo && activeAgoraVideo.readyState >= 2 && !activeAgoraVideo.paused) {
         return;
       }
 
-      let videoEl = container.querySelector('video:not(.agora_video_player video)') as HTMLVideoElement;
+      let videoEl = container.querySelector('video:not(.agora_video_player):not(.agora_video_player video)') as HTMLVideoElement | null;
       if (!videoEl) {
         videoEl = document.createElement('video');
         videoEl.autoplay = true;
@@ -1934,7 +1934,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         videoEl.style.pointerEvents = 'none';
         videoEl.style.backfaceVisibility = 'hidden';
         videoEl.className = 'w-full h-full object-cover';
+        if (kind === 'local') {
+          videoEl.dataset.pkLocal = '1';
+        }
         container.appendChild(videoEl);
+      } else if (kind === 'local') {
+        videoEl.dataset.pkLocal = '1';
+      } else if (videoEl.dataset.pkLocal === '1') {
+        delete videoEl.dataset.pkLocal;
       }
 
       attachVideoPlaybackGuards(videoEl, container, kind);
@@ -2047,10 +2054,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         ? 'pk-video-left'
         : 'pk-video-right';
       // Ensure local <video> element is NEVER left behind in any other PK slot container
+      // (strictly match data-pk-local="1" so remote Agora or fallback <video> elements are NEVER removed!)
       ['pk-video-left', 'pk-video-right', 'pk-video-slot-2', 'pk-video-slot-3'].forEach((cid) => {
         if (cid !== myContainerId) {
           const otherEl = document.getElementById(cid);
-          otherEl?.querySelectorAll('video:not(.agora_video_player video)').forEach((v) => v.remove());
+          otherEl?.querySelectorAll('video[data-pk-local="1"]').forEach((v) => v.remove());
         }
       });
       const myContainer = document.getElementById(myContainerId) || (mySide === 'left' ? leftContainer : rightContainer);
@@ -2171,7 +2179,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
 
         // Never overwrite an active Agora video player with WebRTC fallback
-        const activeAgoraVideo = targetContainer.querySelector('.agora_video_player video') as HTMLVideoElement;
+        const activeAgoraVideo = targetContainer.querySelector('video.agora_video_player, .agora_video_player video') as HTMLVideoElement | null;
         if (activeAgoraVideo && activeAgoraVideo.readyState >= 2 && !activeAgoraVideo.paused) {
           return;
         }
@@ -2248,7 +2256,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
       const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
       if (mediaType === 'video' && user.videoTrack?.isPlaying && targetContainer) {
-        const existingAgoraVid = targetContainer.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+        const existingAgoraVid = targetContainer.querySelector('video.agora_video_player, .agora_video_player video') as HTMLVideoElement | null;
         if (existingAgoraVid && !existingAgoraVid.paused && existingAgoraVid.readyState >= 2) {
           return;
         }
@@ -2916,7 +2924,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const containerId = opponentSide === 'left' ? 'pk-video-left' : 'pk-video-right';
     const container = document.getElementById(containerId);
     if (!container) return;
-    const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+    const existingVid = container.querySelector('video.agora_video_player, .agora_video_player video') as HTMLVideoElement | null;
     if (existingVid && !existingVid.paused && existingVid.readyState >= 2) return;
     try {
       const prevTrack = boundContainerTracksRef.current.get(containerId);
@@ -3527,9 +3535,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   useEffect(() => {
     if (!useUnifiedTeamRtc || !isParticipatingPkHost) return;
     if (teamLocalVideoRef.current) {
-      try {
-        teamLocalVideoRef.current.setEnabled(Boolean(cameraOn)).catch(() => {});
-      } catch {}
+      const targetEnabled = Boolean(cameraOn);
+      if (Boolean(teamLocalVideoRef.current.enabled) !== targetEnabled) {
+        try {
+          console.log('[CAM-DEBUG] teamLocalVideoRef.setEnabled:', { ts: Date.now(), cameraOn: targetEnabled });
+          teamLocalVideoRef.current.setEnabled(targetEnabled).catch(() => {});
+        } catch {}
+      }
     } else if (cameraOn && teamClientRef.current && teamClientRef.current.connectionState === 'CONNECTED') {
       const liveV = localMediaStream?.getVideoTracks?.().find((t: any) => t.readyState === 'live');
       if (liveV) {

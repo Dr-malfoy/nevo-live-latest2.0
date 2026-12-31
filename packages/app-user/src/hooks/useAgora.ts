@@ -751,6 +751,11 @@ export const useAgora = () => {
               const track = localVideoRef.current.getMediaStreamTrack?.();
               const isEnded = !track || track.readyState === 'ended';
               if (isEnded || wasHidden) {
+                console.log('[CAM-DEBUG] recoverVideoOnResume toggling setEnabled(false->true):', {
+                  ts: Date.now(),
+                  isEnded,
+                  wasHidden,
+                });
                 await localVideoRef.current.setEnabled(false).catch(() => {});
                 await localVideoRef.current.setEnabled(true).catch(() => {});
                 const localTarget =
@@ -1030,7 +1035,7 @@ export const useAgora = () => {
       // 1. If Agora native track is available
       if (localVideoRef.current) {
         const container = document.getElementById(containerId);
-        const existingVid = container?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+        const existingVid = container?.querySelector('video.agora_video_player, .agora_video_player video') as HTMLVideoElement | null;
         if (
           localVideoRef.current.isPlaying &&
           playedLocalContainerRef.current === containerId &&
@@ -1757,7 +1762,7 @@ export const useAgora = () => {
       const container = document.getElementById(localTarget);
       // Do not wake up/re-play #agora-video-area while hidden behind active PKBattleView
       if (container && container.style.visibility !== 'hidden') {
-        const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+        const existingVid = container.querySelector('video.agora_video_player, .agora_video_player video') as HTMLVideoElement | null;
         const needsPlay =
           !localVideoRef.current.isPlaying ||
           playedLocalContainerRef.current !== localTarget ||
