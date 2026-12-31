@@ -5,6 +5,20 @@ import { getIO, isUserSocketOnline } from '../socket';
 import { generateAgoraToken } from '../config/agora';
 import { chatService } from './chat.service';
 
+const hashUserIdToAgoraUid = (userId: string, usedUids?: Set<number>): number => {
+  let hash = 2166136261;
+  for (let i = 0; i < userId.length; i++) {
+    hash ^= userId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  let uid = 100001 + (Math.abs(hash) % 899000);
+  while (usedUids && usedUids.has(uid)) {
+    uid += 1;
+  }
+  usedUids?.add(uid);
+  return uid;
+};
+
 const assignTeamSide = (maxP: number, slotIndex: number): 'A' | 'B' => {
   if (maxP === 4) {
     // 4-Host Team PK (2x2 Sketch): slots 0 & 1 = Left Column (Team A), slots 2 & 3 = Right Column (Team B)
@@ -1229,6 +1243,7 @@ export const pkService = {
         const slotIndex = existingList.length;
         const side = assignTeamSide(maxP, slotIndex);
 
+        const usedUids = new Set<number>(existingList.map((p: any) => Number(p?.rtcUid || 0)).filter((n) => n > 0));
         existingList.push({
           userId: responderId as any,
           streamId: rRoomId,
@@ -1240,7 +1255,7 @@ export const pkService = {
           avatar: responderDoc?.avatar || '',
           level: responderDoc?.level || 1,
           agoraChannel: rChannel,
-          rtcUid: 100001 + slotIndex,
+          rtcUid: hashUserIdToAgoraUid(String(responderId), usedUids),
           isMuted: false,
           score: 0,
           type: rMediaType,
@@ -1342,6 +1357,7 @@ export const pkService = {
             agoraChannel: ch,
             agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
             rtcUid,
+            agoraUid: rtcUid,
             rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
             isMuted: Boolean(p.isMuted),
             score: p.score || 0,

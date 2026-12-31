@@ -1035,8 +1035,15 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       seen.add(uid);
       deduped.push(p);
     }
-    return deduped;
-  }, [liveLobbyState, pkBattle?.participants]);
+    // Perspective-aware ordering: Slot 0 = Me (if Host) or entered room's Host (if Audience); Slots 1..3 = remaining distinct hosts
+    const anchorId =
+      currentUidStr && deduped.some((p) => String(p?.userId) === currentUidStr)
+        ? currentUidStr
+        : String(ownHost?.userId || deduped[0]?.userId || '');
+    const anchorParticipant = deduped.find((p) => String(p?.userId) === anchorId);
+    const otherParticipants = deduped.filter((p) => String(p?.userId) !== anchorId);
+    return anchorParticipant ? [anchorParticipant, ...otherParticipants] : deduped;
+  }, [liveLobbyState, pkBattle?.participants, currentUidStr, ownHost?.userId]);
   const rawParticipantsRef = useRef(rawParticipants);
   rawParticipantsRef.current = rawParticipants;
 
@@ -2846,8 +2853,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     };
 
     const resolveSlotForUid = (uidNum: number): number => {
-      const found = rawParticipantsRef.current.find((p) => Number(p?.rtcUid) === uidNum);
-      if (found && typeof found.slotIndex === 'number') return found.slotIndex;
+      const idx = rawParticipantsRef.current.findIndex(
+        (p) => Number(p?.rtcUid || p?.agoraUid) === uidNum
+      );
+      if (idx >= 0) return idx;
       if (uidNum >= 100001 && uidNum <= 100004) return uidNum - 100001;
       return -1;
     };
@@ -2865,11 +2874,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         const pUserId = resolveUserIdForUid(uidNum);
         const myPartNow = rawParticipantsRef.current.find((p) => currentUidStr && String(p?.userId) === currentUidStr);
         const myJoinUidNow = myPartNow ? Number(myPartNow.rtcUid || 100001 + Math.max(0, mySlotIdxRef.current)) : -1;
-        // Strictly exclude local broadcaster's own stream so it NEVER renders twice in a remote slot
+        // Strictly exclude local broadcaster's own stream & Slot 0 (anchor host) so it NEVER renders twice in a remote slot
         if (
           (myJoinUidNow > 0 && uidNum === myJoinUidNow) ||
           (pUserId && currentUidStr && pUserId === currentUidStr) ||
-          (Boolean(myPartNow) && slotIdx >= 0 && slotIdx === mySlotIdxRef.current)
+          slotIdx === 0
         ) {
           return;
         }
