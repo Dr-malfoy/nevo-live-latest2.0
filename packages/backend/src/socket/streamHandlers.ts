@@ -344,6 +344,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
 
       if (activeBattle) {
         const { generateAgoraToken } = await import('../config/agora');
+        const { hashUserIdToAgoraUid } = await import('../services/pk.service');
         const sA = activeBattle.streamIdA?.toString();
         const sB = activeBattle.streamIdB?.toString();
         const streamADoc = sA ? await LiveStream.findById(sA).select('viewerCount agoraChannel hostId type').lean() : null;
@@ -366,7 +367,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
           participants: (activeBattle.participants || []).map((p: any, idx: number) => {
             const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
             const slotIdx = p.slotIndex ?? idx;
-            const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
+            const rtcUid = Number(p.rtcUid || 0) || hashUserIdToAgoraUid(String(p.userId || slotIdx));
             const sharedCh = (activeBattle.maxParticipants || 2) >= 3 ? ((activeBattle as any).pkChannelName || `team_pk_${activeBattle._id.toString()}`) : undefined;
             return {
               userId: p.userId?.toString(),
@@ -380,7 +381,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
               level: p.level || 1,
               agoraChannel: ch,
               agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
-              rtcUid,
+              rtcUid, agoraUid: rtcUid,
               rtcToken: sharedCh ? generateAgoraToken(sharedCh, rtcUid, 'publisher') : undefined,
               isMuted: Boolean(p.isMuted),
               score: p.score || 0,
@@ -1706,7 +1707,8 @@ export const registerStreamHandlers = (socket: Socket): void => {
         return;
       }
       const { generateAgoraToken } = await import('../config/agora');
-      const token = generateAgoraToken(channel, 0, 'subscriber');
+        const { hashUserIdToAgoraUid } = await import('../services/pk.service');
+      const role = data?.role === 'publisher' ? 'publisher' : 'subscriber'; const rUid = Number.isFinite(Number(data?.uid)) && Number(data?.uid) > 0 ? Number(data.uid) : 0; const token = generateAgoraToken(channel, rUid, role);
       if (typeof ack === 'function') {
         ack({ ok: true, token, channel, battleId: data?.battleId });
       }
@@ -1793,6 +1795,7 @@ export const registerStreamHandlers = (socket: Socket): void => {
       const roomId = String(data?.roomId || '').trim();
       if (!battleId || !userId) return;
       const { generateAgoraToken } = await import('../config/agora');
+        const { hashUserIdToAgoraUid } = await import('../services/pk.service');
       const guestChannel = 'pk_call_' + battleId;
       const guestRtcUid = 100005;
       const guestToken = generateAgoraToken(guestChannel, guestRtcUid, 'publisher');

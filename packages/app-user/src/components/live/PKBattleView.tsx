@@ -425,6 +425,9 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   roomUid,
 }) => {
   const navigate = useNavigate();
+  useEffect(() => {
+    console.log('[PK-BUILD] PKBattleView loaded build=stable-rtc commit=ed73ccf');
+  }, []);
   const authUser = useAuthStore((s) => s.user);
   const notifyPkCall = useCallback((type: 'success' | 'error' | 'info', msg: string) => {
     const ui = useUIStore.getState() as any;
@@ -1054,10 +1057,17 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const rawParticipantsRef = useRef(rawParticipants);
   rawParticipantsRef.current = rawParticipants;
 
-  const slot0Participant = rawParticipants[0] || null;
-  const slot1Participant = rawParticipants[1] || null;
-  const slot2Participant = rawParticipants[2] || null;
-  const slot3Participant = rawParticipants[3] || null;
+  const slotKey = rawParticipants
+    .map((s) => `${String(s?.userId || '')}:${Number(s?.rtcUid || s?.agoraUid || 0)}`)
+    .join('|');
+  // Stable reference that only changes when participant set or agoraUid mapping actually changes
+  // (score, viewer count, chat, and timer updates never change slotKey!)
+  const orderedSlots = useMemo(() => rawParticipants, [slotKey]);
+
+  const slot0Participant = orderedSlots[0] || null;
+  const slot1Participant = orderedSlots[1] || null;
+  const slot2Participant = orderedSlots[2] || null;
+  const slot3Participant = orderedSlots[3] || null;
 
   const filledSlotCount = liveLobbyState?.filledSlots ?? (rawParticipants.length || (rightHost.userId ? 2 : 1));
   const pendingInviteesList: any[] = liveLobbyState?.pendingInvitees ?? pkBattle?.pendingInvitees ?? [];
@@ -2814,7 +2824,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
     if (existingVid && !existingVid.paused && existingVid.readyState >= 2) return;
     try {
-      container.innerHTML = '';
+      const prevTrack = boundContainerTracksRef.current.get(containerId);
+      if (prevTrack === opponentRemoteVideoTrack && opponentRemoteVideoTrack.isPlaying && container.querySelector('video')) {
+        return;
+      }
+      if (prevTrack && prevTrack !== opponentRemoteVideoTrack) {
+        try {
+          prevTrack.stop?.();
+        } catch {}
+      }
+      boundContainerTracksRef.current.set(containerId, opponentRemoteVideoTrack);
       opponentRemoteVideoTrack.play(container, { fit: 'cover' });
       waitForLiveVideoFrame(
         container,
@@ -2834,58 +2853,73 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
   useEffect(() => {
     if (useUnifiedTeamRtc && teamCatchUpRef.current) {
-      void teamCatchUpRef.current('participants-update');
+      void teamCatchUpRef.current('slot-key-change');
     }
-  }, [useUnifiedTeamRtc, rawParticipants.length]);
+  }, [useUnifiedTeamRtc, slotKey]);
 
   const pkViewerTokenRef = useRef(pkViewerToken);
   pkViewerTokenRef.current = pkViewerToken;
 
-  // Bind subscribed remoteTracksMap -> Slot DOM containers deterministically by agoraUid (1-to-1, zero duplicates)
-  useEffect(() => {
-    if (!useUnifiedTeamRtc) return;
-    const getSlotCid = (slotIdx: number) =>
-      slotIdx === 0 ? 'pk-video-left' : slotIdx === 1 ? 'pk-video-right' : `pk-video-slot-${slotIdx}`;
-    const setSlotReadyFn = (slotIdx: number, ready: boolean) => {
-      if (slotIdx === 0) setLeftVideoReady(ready);
-      else if (slotIdx === 1) setRightVideoReady(ready);
-      else setExtraVideoReady((prev) => ({ ...prev, [slotIdx]: ready }));
-    };
+  // Keep remote video tracks and bound container tracks in refs so score/viewer updates never re-render or wipe DOM
+  const remoteVideoMapRef = useRef<Map<number, any>>(new Map());
+  const boundContainerTracksRef = useRef<Map<string, any>>(new Map());
 
-    rawParticipants.slice(0, maxParticipants).forEach((slot, slotIdx) => {
-      // If current viewer is the Host in Slot 0, localMediaStream handles Slot 0 exclusively
-      if (isCurrentHost && slotIdx === 0 && String(slot?.userId || '') === currentUidStr) return;
-      const agoraUidNum = Number(slot?.rtcUid || slot?.agoraUid || 0);
-      const track = agoraUidNum ? remoteTracksMap[String(agoraUidNum)] : undefined;
-      const cid = getSlotCid(slotIdx);
+  const attachRemoteTrackToSlot = useCallback(
+    (slotIdx: number, agoraUidNum: number, track: any, isAborted: () => boolean) => {
+      if (!track || !agoraUidNum) return;
+      const cid =
+        slotIdx === 0 ? 'pk-video-left' : slotIdx === 1 ? 'pk-video-right' : `pk-video-slot-${slotIdx}`;
       const container = document.getElementById(cid);
-      if (!track || !container) return;
+      if (!container) return;
 
-      const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
-      if (
-        container.dataset.boundAgoraUid === String(agoraUidNum) &&
-        existingVid &&
-        !existingVid.paused &&
-        existingVid.readyState >= 2 &&
-        existingVid.videoWidth > 0
-      ) {
+      const setSlotReadyFn = (ready: boolean) => {
+        if (slotIdx === 0) setLeftVideoReady(ready);
+        else if (slotIdx === 1) setRightVideoReady(ready);
+        else setExtraVideoReady((prev) => ({ ...prev, [slotIdx]: ready }));
+      };
+
+      const prevTrack = boundContainerTracksRef.current.get(cid);
+      const hasVideoEl = Boolean(container.querySelector('video'));
+      // Already playing the exact same track object inside this container — do NOTHING (zero black flash!)
+      if (prevTrack === track && track.isPlaying && hasVideoEl) {
         return;
       }
 
+      // If track object itself changed (new subscription), stop the old one cleanly without wiping container.innerHTML
+      if (prevTrack && prevTrack !== track) {
+        try {
+          prevTrack.stop?.();
+        } catch {}
+      }
+
       try {
-        container.innerHTML = '';
+        boundContainerTracksRef.current.set(cid, track);
         container.dataset.boundAgoraUid = String(agoraUidNum);
         track.play(container, { fit: 'cover' });
         waitForLiveVideoFrame(
           container,
-          () => setSlotReadyFn(slotIdx, true),
-          () => false
+          () => setSlotReadyFn(true),
+          isAborted
         );
       } catch (err) {
-        console.warn('[PK-RTC] Slot track re-bind error:', { slotIdx, agoraUidNum, err });
+        console.warn('[PK-RTC] Slot track attach error:', { slotIdx, agoraUidNum, err });
+      }
+    },
+    []
+  );
+
+  // Bind subscribed remoteVideoMapRef -> Slot DOM containers ONLY when slotKey/topology changes
+  useEffect(() => {
+    if (!useUnifiedTeamRtc || !slotKey) return;
+    orderedSlots.slice(0, maxParticipants).forEach((slot, slotIdx) => {
+      if (isCurrentHost && slotIdx === 0 && String(slot?.userId || '') === currentUidStr) return;
+      const agoraUidNum = Number(slot?.rtcUid || slot?.agoraUid || 0);
+      const track = remoteVideoMapRef.current.get(agoraUidNum);
+      if (track) {
+        attachRemoteTrackToSlot(slotIdx, agoraUidNum, track, () => false);
       }
     });
-  }, [remoteTracksMap, rawParticipants, useUnifiedTeamRtc, maxParticipants, isCurrentHost, currentUidStr, isMiniOrPip]);
+  }, [slotKey, useUnifiedTeamRtc, maxParticipants, isCurrentHost, currentUidStr, attachRemoteTrackToSlot]);
 
   // Unified Shared Team PK RTC Client (3 & 4 Players) — all hosts publish audio+video to one shared pkChannelName
   useEffect(() => {
@@ -2968,19 +3002,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
 
         if (mediaType === 'video' && remoteUser.videoTrack && slotIdx >= 0) {
-          setRemoteTracksMap((prev) => ({ ...prev, [remoteUidStr]: remoteUser.videoTrack }));
-          const containerId = getContainerIdForSlot(slotIdx);
-          const container = document.getElementById(containerId);
-          if (container) {
-            container.innerHTML = '';
-            container.dataset.boundAgoraUid = remoteUidStr;
-            remoteUser.videoTrack.play(container, { fit: 'cover' });
-            waitForLiveVideoFrame(
-              container,
-              () => setSlotVideoReady(slotIdx, true),
-              () => cancelled
-            );
-          }
+          remoteVideoMapRef.current.set(uidNum, remoteUser.videoTrack);
+          setRemoteTracksMap((prev) =>
+            prev[remoteUidStr] === remoteUser.videoTrack ? prev : { ...prev, [remoteUidStr]: remoteUser.videoTrack }
+          );
+          attachRemoteTrackToSlot(slotIdx, uidNum, remoteUser.videoTrack, () => cancelled);
         }
       } catch (err) {
         console.warn('[TeamPK RTC] subscribe error:', err);
@@ -2999,6 +3025,42 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         const isHostParticipant = Boolean(myPart);
         await teamClient.setClientRole(isHostParticipant ? 'host' : 'audience');
 
+        teamClient.on('connection-state-change', (curState: string, prevState: string, reason?: string) => {
+          if (curState === 'CONNECTED' && (prevState === 'RECONNECTING' || prevState === 'DISCONNECTED')) {
+            if (teamCatchUpRef.current) {
+              void teamCatchUpRef.current('reconnect');
+            }
+          }
+        });
+
+        teamClient.on('exception', () => {
+          // Handled silently in production; avoids disrupting other slots
+        });
+
+        teamClient.on('token-privilege-will-expire', () => {
+          if (!socket || !pkChannelName) return;
+          const myPartNow = rawParticipantsRef.current.find(
+            (p) => currentUidStr && String(p?.userId) === currentUidStr
+          );
+          const renewUid = myPartNow
+            ? Number(myPartNow.rtcUid || myPartNow.agoraUid || 0)
+            : 0;
+          socket.emit(
+            'pk:live:renew-token',
+            {
+              battleId,
+              channel: pkChannelName,
+              uid: renewUid,
+              role: myPartNow ? 'publisher' : 'subscriber',
+            },
+            (res: any) => {
+              if (res?.ok && res?.token && teamClient && !cancelled) {
+                teamClient.renewToken(res.token).catch(() => {});
+              }
+            }
+          );
+        });
+
         teamClient.on('user-published', async (user: any, mediaType: 'video' | 'audio') => {
           await subscribeTeamUser(user, mediaType);
         });
@@ -3010,12 +3072,21 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           if (mediaType === 'audio' && pUserId) {
             setRemoteMicMutedMap((prev) => ({ ...prev, [pUserId]: true }));
           }
-          if (mediaType === 'video' && slotIdx >= 0) {
-            setSlotVideoReady(slotIdx, false);
-            const container = document.getElementById(getContainerIdForSlot(slotIdx));
-            container?.classList.remove('bg-black');
-            container?.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+          if (mediaType === 'video') {
+            const oldTrack = remoteVideoMapRef.current.get(uidNum);
+            remoteVideoMapRef.current.delete(uidNum);
+            try {
+              oldTrack?.stop?.();
+            } catch {}
+            if (slotIdx >= 0) {
+              const cid = getContainerIdForSlot(slotIdx);
+              if (boundContainerTracksRef.current.get(cid) === oldTrack) {
+                boundContainerTracksRef.current.delete(cid);
+              }
+              setSlotVideoReady(slotIdx, false);
+            }
             setRemoteTracksMap((prev) => {
+              if (!prev[String(user.uid)]) return prev;
               const next = { ...prev };
               delete next[String(user.uid)];
               return next;
@@ -3026,11 +3097,17 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         teamClient.on('user-left', (user: any) => {
           const uidNum = Number(user.uid);
           const slotIdx = resolveSlotForUid(uidNum);
+          const oldTrack = remoteVideoMapRef.current.get(uidNum);
+          remoteVideoMapRef.current.delete(uidNum);
+          try {
+            oldTrack?.stop?.();
+          } catch {}
           if (slotIdx >= 0) {
+            const cid = getContainerIdForSlot(slotIdx);
+            if (boundContainerTracksRef.current.get(cid) === oldTrack) {
+              boundContainerTracksRef.current.delete(cid);
+            }
             setSlotVideoReady(slotIdx, false);
-            const container = document.getElementById(getContainerIdForSlot(slotIdx));
-            container?.classList.remove('bg-black');
-            container?.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
           }
         });
 
@@ -3204,6 +3281,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       }
       teamLocalAudioRef.current = null;
       teamLocalVideoRef.current = null;
+      remoteVideoMapRef.current.clear();
+      boundContainerTracksRef.current.clear();
       setRemoteTracksMap({});
       if (localAudioTrack) {
         try {

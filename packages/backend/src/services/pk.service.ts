@@ -5,15 +5,20 @@ import { getIO, isUserSocketOnline } from '../socket';
 import { generateAgoraToken } from '../config/agora';
 import { chatService } from './chat.service';
 
-const hashUserIdToAgoraUid = (userId: string, usedUids?: Set<number>): number => {
-  let hash = 2166136261;
-  for (let i = 0; i < userId.length; i++) {
-    hash ^= userId.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  let uid = 100001 + (Math.abs(hash) % 899000);
-  while (usedUids && usedUids.has(uid)) {
-    uid += 1;
+export const hashUserIdToAgoraUid = (userId: string, usedUids?: Set<number>): number => {
+  let salt = 0;
+  let uid = 0;
+  while (true) {
+    const input = salt === 0 ? userId : `${userId}:${salt}`;
+    let hash = 2166136261;
+    for (let i = 0; i < input.length; i++) {
+      hash ^= input.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    // Host range 100_001..999_000 (strictly disjoint from co-speakers 2M..9.99M and PK audience 10M..2.1B)
+    uid = 100001 + (Math.abs(hash) % 899000);
+    if (!usedUids || !usedUids.has(uid)) break;
+    salt += 1;
   }
   usedUids?.add(uid);
   return uid;
@@ -67,12 +72,27 @@ const buildLobbyPayload = (battle: any, participantsWithTokens?: any[]) => {
       };
     });
   const seenUids = new Set<string>();
+  const usedAgoraUids = new Set<number>();
   const sortedParts = [...rawParts]
     .sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0))
     .filter((p) => {
       if (!p.userId || seenUids.has(p.userId)) return false;
       seenUids.add(p.userId);
       return true;
+    })
+    .map((p) => {
+      let uidNum = Number(p.rtcUid || p.agoraUid || 0);
+      if (!uidNum || usedAgoraUids.has(uidNum)) {
+        uidNum = hashUserIdToAgoraUid(String(p.userId), usedAgoraUids);
+      } else {
+        usedAgoraUids.add(uidNum);
+      }
+      return {
+        ...p,
+        rtcUid: uidNum,
+        agoraUid: uidNum,
+        rtcToken: pkChannelName ? generateAgoraToken(pkChannelName, uidNum, 'publisher') : p.rtcToken,
+      };
     });
   const pending = (battle.pendingInvitees || [])
     .filter((pi: any) => pi.status === 'pending')
@@ -1899,7 +1919,10 @@ export const pkService = {
     await battle.save();
 
     const seenSnapUids = new Set<string>();
-    const participantsWithTokens = (battle.participants || [])
+    const usedSnapAgoraUids = new Set<number>();
+    let snapNeedsPersist = false;
+    const rawSnapParts = Array.isArray(battle.participants) ? battle.participants : [];
+    const participantsWithTokens = rawSnapParts
       .filter((p: any) => {
         const uid = p.userId?.toString() || '';
         if (!uid || seenSnapUids.has(uid)) return false;
@@ -1910,7 +1933,13 @@ export const pkService = {
         const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
         const slotIdx = p.slotIndex ?? idx;
         const uidStr = p.userId?.toString() || '';
-        const rtcUid = p.rtcUid || hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`);
+        let rtcUid = Number(p.rtcUid || 0);
+        if (!rtcUid || usedSnapAgoraUids.has(rtcUid)) {
+          rtcUid = hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`, usedSnapAgoraUids);
+          snapNeedsPersist = true;
+        } else {
+          usedSnapAgoraUids.add(rtcUid);
+        }
         return {
           userId: uidStr,
           username: p.nickname || 'Host',
@@ -1933,6 +1962,19 @@ export const pkService = {
           isCameraOn: (p.type || 'video') !== 'voice',
         };
       });
+    if (snapNeedsPersist && participantsWithTokens.length > 0) {
+      PkBattle.updateOne(
+        { _id: battle._id },
+        {
+          $set: {
+            participants: rawSnapParts.map((p: any) => {
+              const matched = participantsWithTokens.find((pt: any) => pt.userId === p.userId?.toString());
+              return matched ? { ...p, rtcUid: matched.rtcUid } : p;
+            }),
+          },
+        }
+      ).catch(() => {});
+    }
 
     const p0 = participantsWithTokens[0];
     const p1 = participantsWithTokens[1] || p0;
@@ -2021,7 +2063,10 @@ export const pkService = {
       ? generateAgoraToken(sharedPkChannel, 0, 'subscriber')
       : undefined;
     const seenSnapUids = new Set<string>();
-    const participantsWithTokens = (battle.participants || [])
+    const usedSnapAgoraUids = new Set<number>();
+    let snapNeedsPersist = false;
+    const rawSnapParts = Array.isArray(battle.participants) ? battle.participants : [];
+    const participantsWithTokens = rawSnapParts
       .filter((p: any) => {
         const uid = p.userId?.toString() || '';
         if (!uid || seenSnapUids.has(uid)) return false;
@@ -2032,7 +2077,13 @@ export const pkService = {
         const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
         const slotIdx = p.slotIndex ?? idx;
         const uidStr = p.userId?.toString() || '';
-        const rtcUid = p.rtcUid || hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`);
+        let rtcUid = Number(p.rtcUid || 0);
+        if (!rtcUid || usedSnapAgoraUids.has(rtcUid)) {
+          rtcUid = hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`, usedSnapAgoraUids);
+          snapNeedsPersist = true;
+        } else {
+          usedSnapAgoraUids.add(rtcUid);
+        }
         return {
           userId: uidStr,
           username: p.nickname || 'Host',
@@ -2055,6 +2106,19 @@ export const pkService = {
           isCameraOn: (p.type || 'video') !== 'voice',
         };
       });
+    if (snapNeedsPersist && participantsWithTokens.length > 0) {
+      PkBattle.updateOne(
+        { _id: battle._id },
+        {
+          $set: {
+            participants: rawSnapParts.map((p: any) => {
+              const matched = participantsWithTokens.find((pt: any) => pt.userId === p.userId?.toString());
+              return matched ? { ...p, rtcUid: matched.rtcUid } : p;
+            }),
+          },
+        }
+      ).catch(() => {});
+    }
     const pendingInvitees = (battle.pendingInvitees || [])
       .filter((pi: any) => pi.status === 'pending')
       .map((pi: any) => ({
