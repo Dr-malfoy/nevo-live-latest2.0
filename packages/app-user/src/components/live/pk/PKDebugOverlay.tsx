@@ -102,7 +102,7 @@ export const PKDebugOverlay: React.FC<PKDebugOverlayProps> = ({
           )} mst=${mst ? `${mst.readyState}/m=${mst.muted}/e=${mst.enabled}` : '-'}`
         );
         lines.push(
-          `    vid=${vid ? `${vid.videoWidth}x${vid.videoHeight} r=${vid.readyState} p=${vid.paused} box=${vid.offsetWidth}x${vid.offsetHeight} d=${cs?.display} v=${cs?.visibility} o=${cs?.opacity}` : 'NO_VIDEO_EL'} gate=${gateSec}s`
+          `    vid=${vid ? `${vid.videoWidth}x${vid.videoHeight} r=${vid.readyState} p=${vid.paused} box=${vid.offsetWidth}x${vid.offsetHeight} d=${cs?.display} v=${cs?.visibility} o=${cs?.opacity}` : `NO_VIDEO_EL(ch=${container?.children.length ?? -1},ready=${Boolean(container)})`} gate=${gateSec}s`
         );
         lines.push(
           `    stats: br=${stats.receiveBitrate ?? '-'} w=${stats.receiveResolutionWidth ?? '-'} loss=${stats.packetLossRate ?? '-'}`
