@@ -21,8 +21,47 @@ let reaperStarted = false;
  */
 async function reapStaleStreams(filter: any = {}): Promise<void> {
   const staleBefore = new Date(Date.now() - HEARTBEAT_STALE_MS);
+
+  // Exempt hosts/streams actively participating in a PK Battle so switching to shared PK channel never triggers stale reaping
+  let activePkStreamIds: mongoose.Types.ObjectId[] = [];
+  let activePkHostIds: mongoose.Types.ObjectId[] = [];
+  try {
+    const { PkBattle } = await import('../models');
+    const activeBattles: any[] = await PkBattle.find({
+      status: { $in: ['pending', 'active'] },
+    })
+      .select('streamIdA streamIdB teamA teamB participants.userId participants.streamId')
+      .lean();
+    const sSet = new Set<string>();
+    const hSet = new Set<string>();
+    for (const b of activeBattles) {
+      if (b.streamIdA) sSet.add(b.streamIdA.toString());
+      if (b.streamIdB) sSet.add(b.streamIdB.toString());
+      for (const uid of b.teamA || []) if (uid) hSet.add(uid.toString());
+      for (const uid of b.teamB || []) if (uid) hSet.add(uid.toString());
+      for (const p of b.participants || []) {
+        if (p?.userId) hSet.add(p.userId.toString());
+        if (p?.streamId && mongoose.Types.ObjectId.isValid(p.streamId)) sSet.add(p.streamId.toString());
+      }
+    }
+    activePkStreamIds = Array.from(sSet)
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    activePkHostIds = Array.from(hSet)
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+  } catch {}
+
+  const pkExclusion: any = {};
+  if (activePkStreamIds.length > 0) {
+    pkExclusion._id = { $nin: activePkStreamIds };
+  }
+  if (activePkHostIds.length > 0) {
+    pkExclusion.hostId = { $nin: activePkHostIds };
+  }
+
   const res = await LiveStream.updateMany(
-    { ...filter, status: 'live', heartbeatAt: { $lt: staleBefore } },
+    { ...filter, ...pkExclusion, status: 'live', heartbeatAt: { $lt: staleBefore } },
     { $set: { status: 'ended', endedAt: new Date(), viewerCount: 0, viewers: [] } }
   );
   if (res.modifiedCount > 0) {

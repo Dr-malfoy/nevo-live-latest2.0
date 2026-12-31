@@ -184,7 +184,7 @@ const PKVideoMount = React.memo(({ id }: { id: string }) => (
   <div
     id={id}
     style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
-    className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_video]:pointer-events-none [&_div]:!w-full [&_div]:!h-full z-[1]"
+    className="absolute inset-0 w-full h-full overflow-hidden [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover [&_video]:!block [&_video]:!opacity-100 [&_video]:pointer-events-none [&_.agora_video_player]:!w-full [&_.agora_video_player]:!h-full [&_.agora_video_player]:!block [&_.agora_video_player]:!bg-transparent [&_div]:!w-full [&_div]:!h-full z-[1]"
   />
 ));
 
@@ -2126,14 +2126,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             fallbackWatchdogTimer = null;
           }
 
-          // Remove stale players before calling play() once for this track
-          targetContainer.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+          // Remove stale players cleanly before calling play() once for this track
+          targetContainer.innerHTML = '';
 
           try {
             user.videoTrack.play(targetContainer, { fit: 'cover' });
             isAgoraVideoActive = true;
-            // Immediately reveal the remote video container so WebView never traps it at opacity-0 waiting for loadeddata
-            targetContainer.classList.add('bg-black');
             if (targetContainer.id === 'pk-video-left') setLeftVideoReady(true);
             else if (targetContainer.id === 'pk-video-right') setRightVideoReady(true);
             console.log('[PK-RTC] track-play success:', { uid: uidStr, mediaType: 'video', source, channel: opponentChannel });
@@ -2732,9 +2730,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
     if (existingVid && !existingVid.paused && existingVid.readyState >= 2) return;
     try {
-      container.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+      container.innerHTML = '';
       opponentRemoteVideoTrack.play(container, { fit: 'cover' });
-      container.classList.add('bg-black');
       if (containerId === 'pk-video-left') setLeftVideoReady(true);
       else setRightVideoReady(true);
       console.log('[PK-RTC] Re-bound opponentRemoteVideoTrack on DOM mount:', { containerId });
@@ -2742,6 +2739,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       console.warn('[PK-RTC] Failed to re-bind opponentRemoteVideoTrack on DOM mount:', err);
     }
   }, [opponentRemoteVideoTrack, opponentSide, isMiniOrPip, useUnifiedTeamRtc]);
+
+  const teamCatchUpRef = useRef<((tag: string) => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    if (useUnifiedTeamRtc && teamCatchUpRef.current) {
+      void teamCatchUpRef.current('participants-update');
+    }
+  }, [useUnifiedTeamRtc, rawParticipants.length]);
 
   // Unified Shared Team PK RTC Client (3 & 4 Players) — all hosts publish audio+video to one shared pkChannelName
   useEffect(() => {
@@ -2824,9 +2829,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           const containerId = getContainerIdForSlot(slotIdx);
           const container = document.getElementById(containerId);
           if (container) {
-            container.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+            container.innerHTML = '';
             remoteUser.videoTrack.play(container, { fit: 'cover' });
-            container.classList.add('bg-black');
             setSlotVideoReady(slotIdx, true);
             setRemoteTracksMap((prev) => ({ ...prev, [remoteUidStr]: remoteUser.videoTrack }));
             container.querySelectorAll('video').forEach((v) => {
@@ -2838,6 +2842,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               v.style.width = '100%';
               v.style.height = '100%';
               v.style.objectFit = 'cover';
+              v.style.display = 'block';
+              v.style.opacity = '1';
               v.style.pointerEvents = 'none';
               if (v.paused) v.play().catch(() => {});
             });
@@ -2962,6 +2968,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }
           }
         };
+        teamCatchUpRef.current = runTeamCatchUp;
         await runTeamCatchUp('immediate');
         setTimeout(() => { void runTeamCatchUp('delayed-350ms'); }, 350);
 
@@ -3034,6 +3041,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
     return () => {
       cancelled = true;
+      teamCatchUpRef.current = null;
       if (teamRetryTimer) clearTimeout(teamRetryTimer);
       if (unlockTeamAudioFn) {
         window.removeEventListener('click', unlockTeamAudioFn);
@@ -3137,7 +3145,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             if (mediaType === 'video' && user.videoTrack) {
               const container = document.getElementById(containerId);
               if (container) {
-                container.querySelectorAll('.agora_video_player, video').forEach((el) => el.remove());
+                container.innerHTML = '';
                 user.videoTrack.play(container, { fit: 'cover' });
                 setSlotReady(true);
               }

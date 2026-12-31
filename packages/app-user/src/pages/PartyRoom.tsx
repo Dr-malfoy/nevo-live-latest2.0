@@ -1355,9 +1355,11 @@ export const PartyRoom = ({
       return;
     }
 
-    // Optimistic balance deduction & seat giftValue increment (70% valuation)
+    // Optimistic balance deduction & seat giftValue increment (50 per unit for Lucky gifts, 70% for standard gifts)
     updateUser({ diamonds: Math.max(0, currentDiamonds - costDiamonds) });
-    const seatGiftIncrement = Math.round(costDiamonds * 0.7);
+    const seatGiftIncrement = gift?.isLucky
+      ? Math.min(costDiamonds, 50 * quantity)
+      : Math.round(costDiamonds * 0.7);
     if (seatGiftIncrement > 0 && receiverId) {
       setRoom((prev) => {
         if (!prev) return prev;

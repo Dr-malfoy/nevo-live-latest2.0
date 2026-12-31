@@ -934,23 +934,31 @@ export const pkService = {
 
   /** Handle 15s response timeout for an individual Team PK slot invite and auto-requeue */
   async handleTeamInviteTimeout(battleId: string, targetHostId: string) {
-    const battle = await PkBattle.findById(battleId);
-    if (!battle || battle.status === 'ended') return;
-    const maxP = getBattleMaxParticipants(battle);
+    const battleCheck = await PkBattle.findById(battleId).select('status maxParticipants participants.userId').lean();
+    if (!battleCheck || battleCheck.status === 'ended') return;
+    const maxP = getBattleMaxParticipants(battleCheck);
     if (maxP <= 2) return;
-    if ((battle.participants || []).length >= maxP) return;
+    if ((battleCheck.participants || []).length >= maxP) return;
+    // Never time out a host who has already joined participants
+    if ((battleCheck.participants || []).some((p: any) => p.userId?.toString() === String(targetHostId))) {
+      return;
+    }
 
-    const pendingList = Array.isArray(battle.pendingInvitees) ? [...battle.pendingInvitees] : [];
-    const idx = pendingList.findIndex(
-      (pi: any) => pi.userId?.toString() === String(targetHostId) && pi.status === 'pending'
+    // Atomic update on pendingInvitees only — never overwrites concurrent participant accepts
+    const updateRes = await PkBattle.updateOne(
+      {
+        _id: battleId,
+        status: { $ne: 'ended' },
+        pendingInvitees: {
+          $elemMatch: { userId: targetHostId, status: 'pending' },
+        },
+      },
+      { $set: { 'pendingInvitees.$.status': 'timed_out' } }
     );
-    if (idx < 0) return;
+    if (!updateRes.modifiedCount) return;
 
-    pendingList[idx].status = 'timed_out';
-    battle.pendingInvitees = pendingList as any;
-    await battle.save();
-
-    emitLobbyUpdate(battle);
+    const refreshed = await PkBattle.findById(battleId);
+    if (refreshed) emitLobbyUpdate(refreshed);
     await pkService.dispatchNextTeamSlots(battleId);
   },
 

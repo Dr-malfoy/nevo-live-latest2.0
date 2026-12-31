@@ -184,6 +184,7 @@ test('giftService.sendGift: atomic split (70/20/10), lucky coin payback <= price
     roomId: 'stream1',
   });
   assert.ok(luckyRes.luckyWin, 'Lucky gift must return luckyWin metadata');
+  assert.equal(luckyRes.receiverEarned, 50, 'Host must receive flat 50 coins per Lucky gift');
   assert.equal(luckyRes.luckyWin.currency, 'diamond');
   const expectedDiamonds = 3000 + luckyRes.luckyWin.totalPayout;
   assert.equal(luckyRes.senderDiamonds, expectedDiamonds);

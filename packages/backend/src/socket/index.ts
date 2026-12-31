@@ -137,20 +137,24 @@ export const initSocket = (httpServer: HTTPServer): Server => {
       console.log(`Socket disconnecting: ${socket.data.user?.uid || 'anonymous'}`);
       const userId = socket.data.user?.userId;
 
-      // If host disconnects during active PK battle, auto-forfeit and award opponent +300 points
+      // If host disconnects during active PK battle, wait briefly for reconnect before forfeiting
       if (userId) {
-        import('../models/PkBattle').then(({ PkBattle }) => {
-          return PkBattle.findOne({
-            status: 'active',
-            $or: [{ teamA: userId }, { teamB: userId }],
-          }).then((activePk) => {
-            if (activePk) {
+        setTimeout(() => {
+          const activeSockets = io.sockets.adapter.rooms.get(`user:${userId}`)?.size || 0;
+          if (activeSockets > 0) return;
+          import('../models/PkBattle').then(({ PkBattle }) => {
+            return PkBattle.findOne({
+              status: 'active',
+              $or: [{ teamA: userId }, { teamB: userId }],
+            }).then((activePk) => {
+              if (!activePk) return;
+              // In 3P/4P Team PK, avoid killing the entire battle if other hosts are still live unless fewer than 2 remain
               return import('../services/pk.service').then(({ pkService }) => {
                 return pkService.endLivePk(activePk._id.toString(), userId);
               });
-            }
-          });
-        }).catch(() => {});
+            });
+          }).catch(() => {});
+        }, 5000);
       }
       for (const room of socket.rooms) {
         if (room.startsWith('stream:')) {

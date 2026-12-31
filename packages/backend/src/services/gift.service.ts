@@ -226,23 +226,26 @@ export const giftService = {
     }
 
     // Configurable integer-math revenue split (default Host 70%, Agency 20%, Platform 10%)
+    // For Lucky gifts ONLY, host receives a flat 50 coins per gift unit (capped at totalCost).
     const economyConfig = await GiftEconomyConfig.getConfig();
     const splitResult = calculateRevenueSplit(totalCost, Boolean(agency && agentUser), economyConfig.revenueSplit);
-    const hostCoins = splitResult.hostShare;
+    const hostCoins = gift.isLucky ? Math.min(totalCost, 50 * quantity) : splitResult.hostShare;
     const agencyCoins = splitResult.agencyShare;
-    const adminCoins = splitResult.platformShare;
+    const adminCoins = gift.isLucky
+      ? Math.max(0, totalCost - hostCoins - agencyCoins)
+      : splitResult.platformShare;
     const agencyTier = agency?.tier;
     const tierConfig = null as { label?: string } | null;
     const agencyShareRate = splitResult.agencyPercent / 100;
-    const adminShareRate = splitResult.platformPercent / 100;
+    const adminShareRate = totalCost > 0 ? adminCoins / totalCost : splitResult.platformPercent / 100;
     const splitMetadata = {
       grossAmount: splitResult.grossAmount,
-      hostShare: splitResult.hostShare,
-      agencyShare: splitResult.agencyShare,
-      platformShare: splitResult.platformShare,
-      hostPercent: splitResult.hostPercent,
+      hostShare: hostCoins,
+      agencyShare: agencyCoins,
+      platformShare: adminCoins,
+      hostPercent: gift.isLucky && totalCost > 0 ? Number(((hostCoins / totalCost) * 100).toFixed(2)) : splitResult.hostPercent,
       agencyPercent: splitResult.agencyPercent,
-      platformPercent: splitResult.platformPercent,
+      platformPercent: gift.isLucky && totalCost > 0 ? Number(((adminCoins / totalCost) * 100).toFixed(2)) : splitResult.platformPercent,
       agencyId: agency?._id,
     };
 
