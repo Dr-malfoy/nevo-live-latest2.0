@@ -2999,9 +2999,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         pkDebugCollectorRef.current.frameGateWaitStart[slotIdx] = Date.now();
         container.dataset.boundAgoraUid = String(agoraUidNum);
         track.play(container, { fit: 'cover' });
-        // Guaranteed fallback: if Agora's .play() leaves an empty wrapper with no <video>, attach MediaStreamTrack directly
-        setTimeout(() => {
-          if (isAborted() || !container.isConnected) return;
+        pkDebugCollectorRef.current.events.push(`tplay:s${slotIdx}:v=${Boolean(container.querySelector('video'))}`);
+        // Synchronous + 150ms fallback: if Agora's .play() didn't insert <video>, mount <video> directly with MediaStreamTrack
+        const ensureVideoEl = () => {
+          if (!container.isConnected) return;
           if (!container.querySelector('video')) {
             const mst = typeof track.getMediaStreamTrack === 'function' ? track.getMediaStreamTrack() : null;
             if (mst && mst.readyState === 'live') {
@@ -3022,9 +3023,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
               v.srcObject = new MediaStream([mst]);
               container.appendChild(v);
               v.play().catch(() => {});
+              pkDebugCollectorRef.current.events.push(`direct:s${slotIdx}:ok`);
             }
           }
-        }, 150);
+        };
+        ensureVideoEl();
+        setTimeout(ensureVideoEl, 150);
         waitForLiveVideoFrame(
           container,
           () => {
@@ -3040,18 +3044,27 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     []
   );
 
-  // Bind subscribed remoteVideoMapRef -> Slot DOM containers ONLY when slotKey/topology changes
+  // Self-healing DOM check: if a slot container remounted or lost its <video>, re-attach from remoteVideoMapRef
   useEffect(() => {
     if (!useUnifiedTeamRtc || !slotKey) return;
-    orderedSlots.slice(0, maxParticipants).forEach((slot, slotIdx) => {
-      if (isCurrentHost && slotIdx === 0 && String(slot?.userId || '') === currentUidStr) return;
-      const agoraUidNum = Number(slot?.rtcUid || slot?.agoraUid || 0);
-      const track = remoteVideoMapRef.current.get(agoraUidNum);
-      if (track) {
-        attachRemoteTrackToSlot(slotIdx, agoraUidNum, track, () => false);
-      }
-    });
-  }, [slotKey, useUnifiedTeamRtc, maxParticipants, isCurrentHost, currentUidStr, attachRemoteTrackToSlot]);
+    const heal = () => {
+      orderedSlots.slice(0, maxParticipants).forEach((slot, slotIdx) => {
+        if (isCurrentHost && slotIdx === 0 && String(slot?.userId || '') === currentUidStr) return;
+        const agoraUidNum = Number(slot?.rtcUid || slot?.agoraUid || 0);
+        const track = remoteVideoMapRef.current.get(agoraUidNum);
+        if (!track) return;
+        const cid =
+          slotIdx === 0 ? 'pk-video-left' : slotIdx === 1 ? 'pk-video-right' : `pk-video-slot-${slotIdx}`;
+        const container = document.getElementById(cid);
+        if (container && !container.querySelector('video')) {
+          attachRemoteTrackToSlot(slotIdx, agoraUidNum, track, () => false);
+        }
+      });
+    };
+    heal();
+    const t = setInterval(heal, 1000);
+    return () => clearInterval(t);
+  }, [slotKey, useUnifiedTeamRtc, maxParticipants, isCurrentHost, currentUidStr, attachRemoteTrackToSlot, orderedSlots]);
 
   // Unified Shared Team PK RTC Client (3 & 4 Players) — all hosts publish audio+video to one shared pkChannelName
   useEffect(() => {
