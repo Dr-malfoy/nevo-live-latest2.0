@@ -2235,6 +2235,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           document.getElementById(opponentSideRef.current === 'left' ? 'pk-video-left' : 'pk-video-right') ||
           targetContainer;
         if (mediaType === 'video' && liveTargetContainer && user.videoTrack) {
+          // If this exact track is already playing inside a <video> in liveTargetContainer, do NOTHING
+          if (user.videoTrack.isPlaying && liveTargetContainer.querySelector('video')) {
+            return;
+          }
+
           // Stop any WebRTC fallback so it can never stack on top of Agora
           stopWebRtcReceiver();
           if (fallbackWatchdogTimer) {
@@ -2242,8 +2247,10 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             fallbackWatchdogTimer = null;
           }
 
-          // Remove stale players cleanly before calling play() once for this track
-          liveTargetContainer.innerHTML = '';
+          // Stop previous Agora player cleanly before re-playing so Agora re-creates <video> instead of leaving an empty .agora_video_player
+          if (user.videoTrack.isPlaying) {
+            try { user.videoTrack.stop(); } catch {}
+          }
 
           try {
             user.videoTrack.play(liveTargetContainer, { fit: 'cover' });
