@@ -1036,14 +1036,21 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       deduped.push(p);
     }
     // Perspective-aware ordering: Slot 0 = Me (if Host) or entered room's Host (if Audience); Slots 1..3 = remaining distinct hosts
+    const roomMatchParticipant = currentStreamId
+      ? deduped.find(
+          (p) =>
+            String(p?.streamId || '') === String(currentStreamId) ||
+            String(p?.roomId || '') === String(currentStreamId)
+        )
+      : undefined;
     const anchorId =
       currentUidStr && deduped.some((p) => String(p?.userId) === currentUidStr)
         ? currentUidStr
-        : String(ownHost?.userId || deduped[0]?.userId || '');
+        : String(roomMatchParticipant?.userId || leftHost?.userId || deduped[0]?.userId || '');
     const anchorParticipant = deduped.find((p) => String(p?.userId) === anchorId);
     const otherParticipants = deduped.filter((p) => String(p?.userId) !== anchorId);
     return anchorParticipant ? [anchorParticipant, ...otherParticipants] : deduped;
-  }, [liveLobbyState, pkBattle?.participants, currentUidStr, ownHost?.userId]);
+  }, [liveLobbyState, pkBattle?.participants, currentUidStr, currentStreamId, leftHost?.userId]);
   const rawParticipantsRef = useRef(rawParticipants);
   rawParticipantsRef.current = rawParticipants;
 
