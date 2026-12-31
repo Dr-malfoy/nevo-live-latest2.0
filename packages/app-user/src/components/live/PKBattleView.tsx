@@ -3116,6 +3116,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         if (isMyOwnHostUid) {
           return;
         }
+        // Never re-subscribe an already-subscribed live track (re-subscribing replaces videoTrack and causes 1s black flash!)
+        if (mediaType === 'video' && remoteUser.videoTrack && remoteVideoMapRef.current.get(uidNum) === remoteUser.videoTrack && remoteUser.videoTrack.isPlaying) {
+          attachRemoteTrackToSlot(slotIdx, uidNum, remoteUser.videoTrack, () => cancelled);
+          return;
+        }
+        if (mediaType === 'audio' && remoteUser.audioTrack && remoteUser.audioTrack.isPlaying) {
+          return;
+        }
         await teamClient.subscribe(remoteUser, mediaType);
         pkDebugCollectorRef.current.subscribeResults[String(remoteUser.uid)] = `ok(${mediaType})`;
         if (cancelled) return;
