@@ -188,6 +188,70 @@ const PKVideoMount = React.memo(({ id }: { id: string }) => (
   />
 ));
 
+/** Ensure Agora-injected <video> has real painted frames (videoWidth > 0) before hiding avatar fallback */
+function waitForLiveVideoFrame(
+  container: HTMLElement,
+  onLive: () => void,
+  isAborted: () => boolean
+) {
+  let done = false;
+  let attempts = 0;
+  let pollId: any = null;
+
+  const configureAndCheck = (): boolean => {
+    if (isAborted() || done || !container.isConnected) return true;
+    const videos = container.querySelectorAll('video');
+    let hasLiveFrame = false;
+    videos.forEach((v) => {
+      v.muted = true;
+      v.defaultMuted = true;
+      v.playsInline = true;
+      v.controls = false;
+      v.disablePictureInPicture = true;
+      (v as any).disableRemotePlayback = true;
+      v.setAttribute('playsinline', 'true');
+      v.setAttribute('webkit-playsinline', 'true');
+      v.setAttribute('autoplay', 'true');
+      v.style.width = '100%';
+      v.style.height = '100%';
+      v.style.objectFit = 'cover';
+      v.style.display = 'block';
+      v.style.opacity = '1';
+      v.style.pointerEvents = 'none';
+      if (v.paused) {
+        v.play().catch(() => {});
+      }
+      if (v.videoWidth > 0 && v.videoHeight > 0 && v.readyState >= 2 && !v.paused) {
+        hasLiveFrame = true;
+      }
+    });
+    if (hasLiveFrame) {
+      done = true;
+      if (pollId) clearInterval(pollId);
+      onLive();
+      return true;
+    }
+    return false;
+  };
+
+  if (configureAndCheck()) return;
+
+  const onEvent = () => { configureAndCheck(); };
+  container.querySelectorAll('video').forEach((v) => {
+    v.addEventListener('loadeddata', onEvent, { once: true });
+    v.addEventListener('playing', onEvent, { once: true });
+    v.addEventListener('canplay', onEvent, { once: true });
+    v.addEventListener('resize', onEvent, { once: true });
+  });
+
+  pollId = setInterval(() => {
+    attempts += 1;
+    if (configureAndCheck() || attempts >= 30 || isAborted()) {
+      clearInterval(pollId);
+    }
+  }, 200);
+}
+
 export interface PKHostData {
   userId: string;
   streamId?: string;
@@ -2132,9 +2196,15 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           try {
             user.videoTrack.play(targetContainer, { fit: 'cover' });
             isAgoraVideoActive = true;
-            if (targetContainer.id === 'pk-video-left') setLeftVideoReady(true);
-            else if (targetContainer.id === 'pk-video-right') setRightVideoReady(true);
-            console.log('[PK-RTC] track-play success:', { uid: uidStr, mediaType: 'video', source, channel: opponentChannel });
+            waitForLiveVideoFrame(
+              targetContainer,
+              () => {
+                if (targetContainer.id === 'pk-video-left') setLeftVideoReady(true);
+                else if (targetContainer.id === 'pk-video-right') setRightVideoReady(true);
+              },
+              () => isCancelled || agoraSubClient !== client || fallbackStarted
+            );
+            console.log('[PK-RTC] track-play started:', { uid: uidStr, mediaType: 'video', source, channel: opponentChannel });
           } catch (playErr) {
             console.error('[PK-RTC] track-play failure:', { uid: uidStr, mediaType: 'video', source, err: playErr });
           }
@@ -2732,8 +2802,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     try {
       container.innerHTML = '';
       opponentRemoteVideoTrack.play(container, { fit: 'cover' });
-      if (containerId === 'pk-video-left') setLeftVideoReady(true);
-      else setRightVideoReady(true);
+      waitForLiveVideoFrame(
+        container,
+        () => {
+          if (containerId === 'pk-video-left') setLeftVideoReady(true);
+          else setRightVideoReady(true);
+        },
+        () => false
+      );
       console.log('[PK-RTC] Re-bound opponentRemoteVideoTrack on DOM mount:', { containerId });
     } catch (err) {
       console.warn('[PK-RTC] Failed to re-bind opponentRemoteVideoTrack on DOM mount:', err);
@@ -2831,22 +2907,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           if (container) {
             container.innerHTML = '';
             remoteUser.videoTrack.play(container, { fit: 'cover' });
-            setSlotVideoReady(slotIdx, true);
             setRemoteTracksMap((prev) => ({ ...prev, [remoteUidStr]: remoteUser.videoTrack }));
-            container.querySelectorAll('video').forEach((v) => {
-              v.muted = true;
-              v.defaultMuted = true;
-              v.playsInline = true;
-              v.setAttribute('playsinline', 'true');
-              v.setAttribute('autoplay', 'true');
-              v.style.width = '100%';
-              v.style.height = '100%';
-              v.style.objectFit = 'cover';
-              v.style.display = 'block';
-              v.style.opacity = '1';
-              v.style.pointerEvents = 'none';
-              if (v.paused) v.play().catch(() => {});
-            });
+            waitForLiveVideoFrame(
+              container,
+              () => setSlotVideoReady(slotIdx, true),
+              () => cancelled
+            );
           }
         }
       } catch (err) {
@@ -2854,6 +2920,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       }
     };
 
+    let ownsLocalAudioTrack = false;
+    let ownsLocalVideoTrack = false;
     let teamRetryTimer: any = null;
     const startUnifiedTeamRtc = async (attempt = 1) => {
       try {
@@ -2974,6 +3042,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
         // If this client is one of the 4 Team PK hosts, publish BOTH localAudioTrack and localVideoTrack
         if (isHostParticipant && !cancelled) {
+          // Wait briefly if useAgora localMediaStream is still initializing so we avoid black .clone() or camera lock conflicts
+          for (let w = 0; w < 6 && !cancelled; w++) {
+            const s = localMediaStreamRef.current;
+            const hasV = s?.getVideoTracks?.().some((t: any) => t.readyState === 'live');
+            const hasA = s?.getAudioTracks?.().some((t: any) => t.readyState === 'live');
+            if ((hasV || !cameraOnRef.current) && hasA) break;
+            await new Promise((r) => setTimeout(r, 250));
+          }
+          if (cancelled) return;
+
           const tracksToPublish: any[] = [];
           const baseStream = localMediaStreamRef.current;
           const liveAudioMediaTrack = baseStream?.getAudioTracks?.().find((t: any) => t.readyState === 'live');
@@ -2982,10 +3060,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           try {
             if (liveAudioMediaTrack) {
               localAudioTrack = AgoraRTC.createCustomAudioTrack({
-                mediaStreamTrack: liveAudioMediaTrack.clone ? liveAudioMediaTrack.clone() : liveAudioMediaTrack,
+                mediaStreamTrack: liveAudioMediaTrack,
               });
+              ownsLocalAudioTrack = false;
             } else {
               localAudioTrack = await AgoraRTC.createMicrophoneAudioTrack();
+              ownsLocalAudioTrack = true;
             }
             if (localAudioTrack) {
               await localAudioTrack.setEnabled(true).catch(() => {});
@@ -3000,12 +3080,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           }
 
           try {
-            if (liveVideoMediaTrack) {
+            if (liveVideoMediaTrack && cameraOnRef.current) {
               localVideoTrack = AgoraRTC.createCustomVideoTrack({
-                mediaStreamTrack: liveVideoMediaTrack.clone ? liveVideoMediaTrack.clone() : liveVideoMediaTrack,
+                mediaStreamTrack: liveVideoMediaTrack,
               });
+              ownsLocalVideoTrack = false;
             } else if (cameraOnRef.current) {
               localVideoTrack = await AgoraRTC.createCameraVideoTrack();
+              ownsLocalVideoTrack = true;
             }
             if (localVideoTrack) {
               await localVideoTrack.setEnabled(Boolean(cameraOnRef.current)).catch(() => {});
@@ -3018,6 +3100,12 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
           if (tracksToPublish.length > 0 && !cancelled) {
             await teamClient.publish(tracksToPublish);
+            console.log('[PK-RTC] TeamPK published local tracks:', {
+              joinUid,
+              hasAudio: Boolean(localAudioTrack),
+              hasVideo: Boolean(localVideoTrack),
+              ownsVideo: ownsLocalVideoTrack,
+            });
           }
         }
       } catch (err) {
@@ -3052,14 +3140,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       setRemoteTracksMap({});
       if (localAudioTrack) {
         try {
+          if (teamClient) teamClient.unpublish([localAudioTrack]).catch(() => {});
           localAudioTrack.stop();
-          localAudioTrack.close();
+          if (ownsLocalAudioTrack) localAudioTrack.close();
         } catch {}
       }
       if (localVideoTrack) {
         try {
+          if (teamClient) teamClient.unpublish([localVideoTrack]).catch(() => {});
           localVideoTrack.stop();
-          localVideoTrack.close();
+          if (ownsLocalVideoTrack) localVideoTrack.close();
         } catch {}
       }
       if (teamClient) {

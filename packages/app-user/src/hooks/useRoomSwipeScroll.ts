@@ -28,6 +28,7 @@ export function useRoomSwipeScroll({
   const startXRef = useRef<number | null>(null);
   const activeRef = useRef(false);
   const isTransitioningRef = useRef(false);
+  const dragDeltaYRef = useRef(0);
 
   const loadCandidates = useCallback(async () => {
     if (disabled) return;
@@ -99,6 +100,7 @@ export function useRoomSwipeScroll({
       startYRef.current = e.touches[0].clientY;
       startXRef.current = e.touches[0].clientX;
       activeRef.current = true;
+      dragDeltaYRef.current = 0;
       setDragDeltaY(0);
     },
     [disabled]
@@ -114,20 +116,24 @@ export function useRoomSwipeScroll({
         setDragDeltaY(0);
         return;
       }
-      setDragDeltaY(Math.max(-140, Math.min(140, dy)));
+      const clamped = Math.max(-140, Math.min(140, dy));
+      dragDeltaYRef.current = clamped;
+      setDragDeltaY(clamped);
     },
     []
   );
 
   const onTouchEnd = useCallback(() => {
     if (!activeRef.current) {
+      dragDeltaYRef.current = 0;
       setDragDeltaY(0);
       return;
     }
-    const dy = dragDeltaY;
+    const dy = dragDeltaYRef.current;
     activeRef.current = false;
     startYRef.current = null;
     startXRef.current = null;
+    dragDeltaYRef.current = 0;
     setDragDeltaY(0);
 
     if (dy <= -SWIPE_THRESHOLD_PX) {
@@ -135,7 +141,7 @@ export function useRoomSwipeScroll({
     } else if (dy >= SWIPE_THRESHOLD_PX) {
       navigateStep(-1);
     }
-  }, [dragDeltaY, navigateStep]);
+  }, [navigateStep]);
 
   const onWheel = useCallback(
     (e: React.WheelEvent) => {
