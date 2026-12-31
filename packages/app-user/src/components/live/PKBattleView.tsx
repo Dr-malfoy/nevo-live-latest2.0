@@ -2536,16 +2536,6 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
     if (!useUnifiedTeamRtcRef.current && maxParticipants < 3) {
       setupAgoraSub(1);
-
-      // Watchdog: only trigger WebRTC fallback if Agora fails to deliver video within 6 seconds (skip if opponent is audio-only)
-      fallbackWatchdogTimer = setTimeout(() => {
-        if (isCancelled || fallbackStarted || isAgoraVideoActive || isOpponentVoiceOnlyRef.current) return;
-        const targetContainer = opponentSideRef.current === 'left' ? leftContainer : rightContainer;
-        const agoraVid = targetContainer?.querySelector('.agora_video_player video') as HTMLVideoElement | null;
-        if (!agoraVid || agoraVid.readyState < 2) {
-          startWebRtcFallback('agora-video-timeout-6s');
-        }
-      }, 6000);
     }
 
     // Register WebRTC signaling listeners (used ONLY if Agora fails/falls back or if peer requests fallback stream)
@@ -2886,6 +2876,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     }
   }, [opponentRemoteVideoTrack, opponentSide, isMiniOrPip, useUnifiedTeamRtc]);
 
+  const teamClientRef = useRef<any>(null);
   const teamCatchUpRef = useRef<((tag: string) => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -3062,6 +3053,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     const startUnifiedTeamRtc = async (attempt = 1) => {
       try {
         teamClient = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
+        teamClientRef.current = teamClient;
         pkDebugCollectorRef.current.clientType = 'team';
         pkDebugCollectorRef.current.client = teamClient;
         pkDebugCollectorRef.current.channelJoined = pkChannelName;
@@ -3387,6 +3379,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           teamClient.leave().catch(() => {});
         } catch {}
       }
+      teamClientRef.current = null;
     };
   }, [useUnifiedTeamRtc, pkChannelName, currentUidStr, isCurrentHost]);
 
@@ -3411,8 +3404,19 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       try {
         teamLocalVideoRef.current.setEnabled(Boolean(cameraOn)).catch(() => {});
       } catch {}
+    } else if (cameraOn && teamClientRef.current && teamClientRef.current.connectionState === 'CONNECTED') {
+      const liveV = localMediaStream?.getVideoTracks?.().find((t: any) => t.readyState === 'live');
+      if (liveV) {
+        try {
+          const track = AgoraRTC.createCustomVideoTrack({ mediaStreamTrack: liveV });
+          teamLocalVideoRef.current = track;
+          teamClientRef.current.publish([track]).then(() => {
+            pkDebugCollectorRef.current.publishCount += 1;
+          }).catch(() => {});
+        } catch {}
+      }
     }
-  }, [useUnifiedTeamRtc, isParticipatingPkHost, cameraOn]);
+  }, [useUnifiedTeamRtc, isParticipatingPkHost, cameraOn, localMediaStream]);
 
   // Subscribe to extra Team PK participants (legacy fallback when pkChannelName is not active)
   const slot0Channel = slot0Participant?.agoraChannel || agoraChannelA || '';
