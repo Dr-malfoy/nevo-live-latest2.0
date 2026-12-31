@@ -39,13 +39,15 @@ const buildLobbyPayload = (battle: any, participantsWithTokens?: any[]) => {
   const pkChannelName =
     maxP >= 3 ? (battle.pkChannelName || `team_pk_${battle._id.toString()}`) : undefined;
   const pkViewerToken = pkChannelName ? generateAgoraToken(pkChannelName, 0, 'subscriber') : undefined;
-  const parts =
+  const rawParts =
     participantsWithTokens ||
     (battle.participants || []).map((p: any, idx: number) => {
       const slotIdx = p.slotIndex ?? idx;
-      const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
+      const uidStr = p.userId?.toString() || '';
+      const rtcUid = p.rtcUid || hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`);
       return {
-        userId: p.userId?.toString(),
+        userId: uidStr,
+        username: p.nickname || 'Host',
         streamId: p.streamId || '',
         roomId: p.roomId || p.streamId || '',
         roomType: p.roomType || 'live',
@@ -56,6 +58,7 @@ const buildLobbyPayload = (battle: any, participantsWithTokens?: any[]) => {
         level: p.level || 1,
         agoraChannel: p.agoraChannel || '',
         rtcUid,
+        agoraUid: rtcUid,
         rtcToken: pkChannelName ? generateAgoraToken(pkChannelName, rtcUid, 'publisher') : undefined,
         isMuted: Boolean(p.isMuted),
         score: p.score || 0,
@@ -63,7 +66,14 @@ const buildLobbyPayload = (battle: any, participantsWithTokens?: any[]) => {
         isCameraOn: (p.type || 'video') !== 'voice',
       };
     });
-  const sortedParts = [...parts].sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0));
+  const seenUids = new Set<string>();
+  const sortedParts = [...rawParts]
+    .sort((a, b) => (a.slotIndex ?? 0) - (b.slotIndex ?? 0))
+    .filter((p) => {
+      if (!p.userId || seenUids.has(p.userId)) return false;
+      seenUids.add(p.userId);
+      return true;
+    });
   const pending = (battle.pendingInvitees || [])
     .filter((pi: any) => pi.status === 'pending')
     .map((pi: any) => ({
@@ -538,6 +548,7 @@ export const pkService = {
           avatar: inviter?.avatar || '',
           level: inviter?.level || 1,
           agoraChannel: channelA,
+          rtcUid: hashUserIdToAgoraUid(String(inviterId)),
           score: 0,
           type: 'video',
         },
@@ -878,6 +889,7 @@ export const pkService = {
           avatar: inviter.avatar || '',
           level: inviter.level || 1,
           agoraChannel: channelA,
+          rtcUid: hashUserIdToAgoraUid(String(inviterId)),
           score: 0,
           type: 'video',
         },
@@ -1339,32 +1351,42 @@ export const pkService = {
       ? generateAgoraToken(sharedPkChannel, 0, 'subscriber')
       : undefined;
 
+    const seenPartUids = new Set<string>();
     const participantsWithTokens = (battle.participants && battle.participants.length > 0
-      ? battle.participants.map((p: any, idx: number) => {
-          const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : channelA);
-          const slotIdx = p.slotIndex ?? idx;
-          const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
-          return {
-            userId: p.userId?.toString(),
-            streamId: p.streamId || '',
-            roomId: p.roomId || p.streamId || '',
-            roomType: p.roomType || 'live',
-            side: p.side || 'A',
-            slotIndex: slotIdx,
-            nickname: p.nickname || 'Host',
-            avatar: p.avatar || '',
-            level: p.level || 1,
-            agoraChannel: ch,
-            agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
-            rtcUid,
-            agoraUid: rtcUid,
-            rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
-            isMuted: Boolean(p.isMuted),
-            score: p.score || 0,
-            type: p.type || 'video',
-            isCameraOn: (p.type || 'video') !== 'voice',
-          };
-        })
+      ? battle.participants
+          .filter((p: any) => {
+            const uid = p.userId?.toString() || '';
+            if (!uid || seenPartUids.has(uid)) return false;
+            seenPartUids.add(uid);
+            return true;
+          })
+          .map((p: any, idx: number) => {
+            const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : channelA);
+            const slotIdx = p.slotIndex ?? idx;
+            const uidStr = p.userId?.toString() || '';
+            const rtcUid = p.rtcUid || hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`);
+            return {
+              userId: uidStr,
+              username: p.nickname || 'Host',
+              streamId: p.streamId || '',
+              roomId: p.roomId || p.streamId || '',
+              roomType: p.roomType || 'live',
+              side: p.side || 'A',
+              slotIndex: slotIdx,
+              nickname: p.nickname || 'Host',
+              avatar: p.avatar || '',
+              level: p.level || 1,
+              agoraChannel: ch,
+              agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+              rtcUid,
+              agoraUid: rtcUid,
+              rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
+              isMuted: Boolean(p.isMuted),
+              score: p.score || 0,
+              type: p.type || 'video',
+              isCameraOn: (p.type || 'video') !== 'voice',
+            };
+          })
       : [
           {
             userId: hostA?._id?.toString() || '',
@@ -1876,30 +1898,41 @@ export const pkService = {
 
     await battle.save();
 
-    const participantsWithTokens = (battle.participants || []).map((p: any, idx: number) => {
-      const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
-      const slotIdx = p.slotIndex ?? idx;
-      const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
-      return {
-        userId: p.userId?.toString(),
-        streamId: p.streamId || '',
-        roomId: p.roomId || p.streamId || '',
-        roomType: p.roomType || 'live',
-        side: p.side || 'A',
-        slotIndex: slotIdx,
-        nickname: p.nickname || 'Host',
-        avatar: p.avatar || '',
-        level: p.level || 1,
-        agoraChannel: ch,
-        agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
-        rtcUid,
-        rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
-        isMuted: Boolean(p.isMuted),
-        score: p.score || 0,
-        type: p.type || 'video',
-        isCameraOn: (p.type || 'video') !== 'voice',
-      };
-    });
+    const seenSnapUids = new Set<string>();
+    const participantsWithTokens = (battle.participants || [])
+      .filter((p: any) => {
+        const uid = p.userId?.toString() || '';
+        if (!uid || seenSnapUids.has(uid)) return false;
+        seenSnapUids.add(uid);
+        return true;
+      })
+      .map((p: any, idx: number) => {
+        const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
+        const slotIdx = p.slotIndex ?? idx;
+        const uidStr = p.userId?.toString() || '';
+        const rtcUid = p.rtcUid || hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`);
+        return {
+          userId: uidStr,
+          username: p.nickname || 'Host',
+          streamId: p.streamId || '',
+          roomId: p.roomId || p.streamId || '',
+          roomType: p.roomType || 'live',
+          side: p.side || 'A',
+          slotIndex: slotIdx,
+          nickname: p.nickname || 'Host',
+          avatar: p.avatar || '',
+          level: p.level || 1,
+          agoraChannel: ch,
+          agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+          rtcUid,
+          agoraUid: rtcUid,
+          rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
+          isMuted: Boolean(p.isMuted),
+          score: p.score || 0,
+          type: p.type || 'video',
+          isCameraOn: (p.type || 'video') !== 'voice',
+        };
+      });
 
     const p0 = participantsWithTokens[0];
     const p1 = participantsWithTokens[1] || p0;
@@ -1987,30 +2020,41 @@ export const pkService = {
     const pkViewerToken = sharedPkChannel
       ? generateAgoraToken(sharedPkChannel, 0, 'subscriber')
       : undefined;
-    const participantsWithTokens = (battle.participants || []).map((p: any, idx: number) => {
-      const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
-      const slotIdx = p.slotIndex ?? idx;
-      const rtcUid = p.rtcUid || (100001 + Number(slotIdx));
-      return {
-        userId: p.userId?.toString(),
-        streamId: p.streamId || '',
-        roomId: p.roomId || p.streamId || '',
-        roomType: p.roomType || 'live',
-        side: p.side || 'A',
-        slotIndex: slotIdx,
-        nickname: p.nickname || 'Host',
-        avatar: p.avatar || '',
-        level: p.level || 1,
-        agoraChannel: ch,
-        agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
-        rtcUid,
-        rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
-        isMuted: Boolean(p.isMuted),
-        score: p.score || 0,
-        type: p.type || 'video',
-        isCameraOn: (p.type || 'video') !== 'voice',
-      };
-    });
+    const seenSnapUids = new Set<string>();
+    const participantsWithTokens = (battle.participants || [])
+      .filter((p: any) => {
+        const uid = p.userId?.toString() || '';
+        if (!uid || seenSnapUids.has(uid)) return false;
+        seenSnapUids.add(uid);
+        return true;
+      })
+      .map((p: any, idx: number) => {
+        const ch = p.agoraChannel || (p.streamId ? `stream_${p.streamId}` : '');
+        const slotIdx = p.slotIndex ?? idx;
+        const uidStr = p.userId?.toString() || '';
+        const rtcUid = p.rtcUid || hashUserIdToAgoraUid(uidStr || `slot_${slotIdx}`);
+        return {
+          userId: uidStr,
+          username: p.nickname || 'Host',
+          streamId: p.streamId || '',
+          roomId: p.roomId || p.streamId || '',
+          roomType: p.roomType || 'live',
+          side: p.side || 'A',
+          slotIndex: slotIdx,
+          nickname: p.nickname || 'Host',
+          avatar: p.avatar || '',
+          level: p.level || 1,
+          agoraChannel: ch,
+          agoraToken: ch ? generateAgoraToken(ch, 0, 'subscriber') : '',
+          rtcUid,
+          agoraUid: rtcUid,
+          rtcToken: sharedPkChannel ? generateAgoraToken(sharedPkChannel, rtcUid, 'publisher') : undefined,
+          isMuted: Boolean(p.isMuted),
+          score: p.score || 0,
+          type: p.type || 'video',
+          isCameraOn: (p.type || 'video') !== 'voice',
+        };
+      });
     const pendingInvitees = (battle.pendingInvitees || [])
       .filter((pi: any) => pi.status === 'pending')
       .map((pi: any) => ({

@@ -1073,11 +1073,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
   const isExtraTeamHostRef = useRef(isExtraTeamHost);
   isExtraTeamHostRef.current = isExtraTeamHost;
 
-  // Immediately re-attach localMediaStream ONLY when the actual live video track ID changes (e.g. beauty swap / camera switch)
+  // Immediately re-attach localMediaStream ONLY when the actual live video track ID changes (for participating PK Host, or 1v1 audience)
   useEffect(() => {
+    if (useUnifiedTeamRtc && !isCurrentHost) return;
     if (!localMediaStream || isMySideVoiceOnly || (isCurrentHost && !cameraOn)) return;
     const myContainerId =
-      maxParticipants >= 3 && mySlotIdx >= 0
+      useUnifiedTeamRtc
+        ? 'pk-video-left'
+        : maxParticipants >= 3 && mySlotIdx >= 0
         ? mySlotIdx === 0
           ? 'pk-video-left'
           : mySlotIdx === 1
@@ -1963,19 +1966,16 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     let streamRendered = false;
     const renderMyStream = () => {
       if (isCancelled) return;
+      // For Audience viewers in 3P/4P Unified Team PK, teamClient subscribes & renders ALL slots (0..3) cleanly by agoraUid
+      if (useUnifiedTeamRtcRef.current && !isCurrentHostRef.current) return;
       const mySide = mySideRef.current;
       const slotIdx = mySlotIdxRef.current;
       if (useUnifiedTeamRtcRef.current && slotIdx < 0) return;
-      const myContainerId =
-        useUnifiedTeamRtcRef.current && slotIdx >= 0
-          ? slotIdx === 0
-            ? 'pk-video-left'
-            : slotIdx === 1
-            ? 'pk-video-right'
-            : `pk-video-slot-${slotIdx}`
-          : mySide === 'left'
-          ? 'pk-video-left'
-          : 'pk-video-right';
+      const myContainerId = useUnifiedTeamRtcRef.current
+        ? 'pk-video-left'
+        : mySide === 'left'
+        ? 'pk-video-left'
+        : 'pk-video-right';
       // Ensure local <video> element is NEVER left behind in any other PK slot container
       ['pk-video-left', 'pk-video-right', 'pk-video-slot-2', 'pk-video-slot-3'].forEach((cid) => {
         if (cid !== myContainerId) {
@@ -2487,7 +2487,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
       }
     };
 
-    if (!useUnifiedTeamRtcRef.current) {
+    if (!useUnifiedTeamRtcRef.current && maxParticipants < 3) {
       setupAgoraSub(1);
 
       // Watchdog: only trigger WebRTC fallback if Agora fails to deliver video within 6 seconds (skip if opponent is audio-only)
@@ -2838,6 +2838,55 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
     }
   }, [useUnifiedTeamRtc, rawParticipants.length]);
 
+  const pkViewerTokenRef = useRef(pkViewerToken);
+  pkViewerTokenRef.current = pkViewerToken;
+
+  // Bind subscribed remoteTracksMap -> Slot DOM containers deterministically by agoraUid (1-to-1, zero duplicates)
+  useEffect(() => {
+    if (!useUnifiedTeamRtc) return;
+    const getSlotCid = (slotIdx: number) =>
+      slotIdx === 0 ? 'pk-video-left' : slotIdx === 1 ? 'pk-video-right' : `pk-video-slot-${slotIdx}`;
+    const setSlotReadyFn = (slotIdx: number, ready: boolean) => {
+      if (slotIdx === 0) setLeftVideoReady(ready);
+      else if (slotIdx === 1) setRightVideoReady(ready);
+      else setExtraVideoReady((prev) => ({ ...prev, [slotIdx]: ready }));
+    };
+
+    rawParticipants.slice(0, maxParticipants).forEach((slot, slotIdx) => {
+      // If current viewer is the Host in Slot 0, localMediaStream handles Slot 0 exclusively
+      if (isCurrentHost && slotIdx === 0 && String(slot?.userId || '') === currentUidStr) return;
+      const agoraUidNum = Number(slot?.rtcUid || slot?.agoraUid || 0);
+      const track = agoraUidNum ? remoteTracksMap[String(agoraUidNum)] : undefined;
+      const cid = getSlotCid(slotIdx);
+      const container = document.getElementById(cid);
+      if (!track || !container) return;
+
+      const existingVid = container.querySelector('.agora_video_player video') as HTMLVideoElement | null;
+      if (
+        container.dataset.boundAgoraUid === String(agoraUidNum) &&
+        existingVid &&
+        !existingVid.paused &&
+        existingVid.readyState >= 2 &&
+        existingVid.videoWidth > 0
+      ) {
+        return;
+      }
+
+      try {
+        container.innerHTML = '';
+        container.dataset.boundAgoraUid = String(agoraUidNum);
+        track.play(container, { fit: 'cover' });
+        waitForLiveVideoFrame(
+          container,
+          () => setSlotReadyFn(slotIdx, true),
+          () => false
+        );
+      } catch (err) {
+        console.warn('[PK-RTC] Slot track re-bind error:', { slotIdx, agoraUidNum, err });
+      }
+    });
+  }, [remoteTracksMap, rawParticipants, useUnifiedTeamRtc, maxParticipants, isCurrentHost, currentUidStr, isMiniOrPip]);
+
   // Unified Shared Team PK RTC Client (3 & 4 Players) — all hosts publish audio+video to one shared pkChannelName
   useEffect(() => {
     if (!useUnifiedTeamRtc || !pkChannelName || !AGORA_APP_ID) return;
@@ -2881,12 +2930,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         const pUserId = resolveUserIdForUid(uidNum);
         const myPartNow = rawParticipantsRef.current.find((p) => currentUidStr && String(p?.userId) === currentUidStr);
         const myJoinUidNow = myPartNow ? Number(myPartNow.rtcUid || 100001 + Math.max(0, mySlotIdxRef.current)) : -1;
-        // Strictly exclude local broadcaster's own stream & Slot 0 (anchor host) so it NEVER renders twice in a remote slot
-        if (
+        // Strictly exclude local broadcaster's own stream & Slot 0 ONLY when current viewer IS the Host in Slot 0
+        const isMyOwnHostUid = Boolean(
           (myJoinUidNow > 0 && uidNum === myJoinUidNow) ||
           (pUserId && currentUidStr && pUserId === currentUidStr) ||
-          slotIdx === 0
-        ) {
+          (isCurrentHostRef.current && slotIdx === 0)
+        );
+        if (isMyOwnHostUid) {
           return;
         }
         await teamClient.subscribe(remoteUser, mediaType);
@@ -2897,8 +2947,8 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
           const isHostPart = Boolean(
             rawParticipantsRef.current.find((p) => currentUidStr && String(p?.userId) === currentUidStr)
           );
-          const primaryRoomSlot = isSideARef.current ? 0 : 1;
-          // For audience viewers, useAgora already plays the primary room host's audio — skip duplicating it here
+          const primaryRoomSlot = 0; // Slot 0 is ALWAYS the room the audience entered
+          // For audience viewers, useAgora plays Slot 0 host audio; skip Slot 0 audio if audience entered LiveRoom so voice doesn't double
           if (isHostPart || slotIdx !== primaryRoomSlot) {
             const effectiveMuted = isCurrentHostRef.current ? isOpponentMutedRef.current : false;
             try {
@@ -2918,12 +2968,13 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         }
 
         if (mediaType === 'video' && remoteUser.videoTrack && slotIdx >= 0) {
+          setRemoteTracksMap((prev) => ({ ...prev, [remoteUidStr]: remoteUser.videoTrack }));
           const containerId = getContainerIdForSlot(slotIdx);
           const container = document.getElementById(containerId);
           if (container) {
             container.innerHTML = '';
+            container.dataset.boundAgoraUid = remoteUidStr;
             remoteUser.videoTrack.play(container, { fit: 'cover' });
-            setRemoteTracksMap((prev) => ({ ...prev, [remoteUidStr]: remoteUser.videoTrack }));
             waitForLiveVideoFrame(
               container,
               () => setSlotVideoReady(slotIdx, true),
@@ -2999,11 +3050,11 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         });
 
         const joinUid = isHostParticipant
-          ? Number(myPart.rtcUid || 100001 + Math.max(0, mySlotIdx))
+          ? Number(myPart.rtcUid || myPart.agoraUid || 100001 + Math.max(0, mySlotIdxRef.current))
           : Math.floor(Math.random() * 2000000000) + 10000000;
         const joinToken = isHostParticipant
           ? myPart.rtcToken || null
-          : pkViewerToken || null;
+          : pkViewerTokenRef.current || null;
 
         await teamClient.join(AGORA_APP_ID, pkChannelName, joinToken, joinUid);
         if (cancelled) {
@@ -3014,7 +3065,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
 
         const unlockTeamAudio = () => {
           if (cancelled || !teamClient) return;
-          const primaryRoomSlot = isSideARef.current ? 0 : 1;
+          const primaryRoomSlot = 0;
           teamClient.remoteUsers?.forEach((u: any) => {
             if (Number(u.uid) === joinUid) return;
             const sIdx = resolveSlotForUid(Number(u.uid));
@@ -3175,7 +3226,7 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
         } catch {}
       }
     };
-  }, [useUnifiedTeamRtc, pkChannelName, pkViewerToken, mySlotIdx, currentUidStr]);
+  }, [useUnifiedTeamRtc, pkChannelName, currentUidStr, isCurrentHost]);
 
   // Sync host micOn & cameraOn state with published Team PK tracks + broadcast mute badge
   useEffect(() => {
@@ -3741,14 +3792,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }
           >
             {/* Live Video Mount Point (hidden when camera is off so black canvas never shows) */}
-            <div className={leftVideoReady && !isLeftVoiceOnly ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+            <div className={leftVideoReady && !(maxParticipants >= 3 ? (win1Host as any)?.type === 'voice' : isLeftVoiceOnly) ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
               <PKVideoMount id="pk-video-left" />
             </div>
 
             {/* Camera-Off / Audio Mode Centered Circular Profile Picture Fallback */}
             <div
               className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#1d1136] via-[#130b26] to-[#0a0616] ${
-                leftVideoReady && !isLeftVoiceOnly ? 'opacity-0' : 'opacity-100'
+                leftVideoReady && !(maxParticipants >= 3 ? (win1Host as any)?.type === 'voice' : isLeftVoiceOnly) ? 'opacity-0' : 'opacity-100'
               }`}
             >
               {win1Host.avatar && (
@@ -3906,14 +3957,14 @@ export const PKBattleView: React.FC<PKBattleViewProps> = ({
             }
           >
             {/* Live Video Mount Point */}
-            <div className={win2Host && rightVideoReady && !isRightVoiceOnly ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
+            <div className={win2Host && rightVideoReady && !(maxParticipants >= 3 ? (win2Host as any)?.type === 'voice' : isRightVoiceOnly) ? 'absolute inset-0' : 'absolute inset-0 opacity-0 pointer-events-none'}>
               <PKVideoMount id="pk-video-right" />
             </div>
 
             {/* Camera-Off / Audio Mode / Waiting Placeholder */}
             <div
               className={`absolute inset-0 z-0 flex flex-col items-center justify-center overflow-hidden pointer-events-none bg-gradient-to-br from-[#161b3a] via-[#101229] to-[#080917] ${
-                win2Host && rightVideoReady && !isRightVoiceOnly ? 'opacity-0' : 'opacity-100'
+                win2Host && rightVideoReady && !(maxParticipants >= 3 ? (win2Host as any)?.type === 'voice' : isRightVoiceOnly) ? 'opacity-0' : 'opacity-100'
               }`}
             >
               {win2Host ? (
