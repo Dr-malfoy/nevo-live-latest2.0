@@ -3,14 +3,32 @@ import {
   PiXBold as X,
   PiPhonePlusFill as PhonePlus,
   PiVideoCameraFill as VideoSmall,
+  PiPhoneDisconnectFill as PhoneHangup,
 } from 'react-icons/pi';
 import { MouthIcon, MouthOffIcon } from '../MouthIcons';
 import { useUIStore, useLivePlayerStore } from '../../../stores';
+import { usePkCallStore } from '../../../stores/pkCallStore';
 import { useNavigate } from 'react-router-dom';
 import type { LiveToolsSheetProps } from '../LiveToolsSheet';
 
 export interface PKToolsSheetProps extends LiveToolsSheetProps {
   onEndPK?: () => void;
+  pkCallStatus?: 'idle' | 'pending' | 'active';
+  pkCallMicMuted?: boolean;
+  onLeavePkCall?: () => void;
+  onTogglePkCallMic?: () => void;
+  activePkGuest?: { userId: string; userName: string; userAvatar: string; isMuted: boolean } | null;
+  onKickPkGuest?: () => void;
+  pendingPkCallRequests?: Array<{
+    battleId: string;
+    roomId: string;
+    hostId: string;
+    userId: string;
+    userName: string;
+    userAvatar: string;
+  }>;
+  onApprovePkCall?: (req: any) => void;
+  onRejectPkCall?: (req: any) => void;
 }
 
 /* ── Sleek Multi-Tone Custom Gradient SVG Icons for PK Tools ── */
@@ -398,9 +416,29 @@ export const PKToolsSheet: React.FC<PKToolsSheetProps> = ({
   onOpenGames,
   onOpenMakeAWish,
   onEndPK,
+  pkCallStatus = 'idle',
+  pkCallMicMuted = false,
+  onLeavePkCall,
+  onTogglePkCallMic,
+  activePkGuest = null,
+  onKickPkGuest,
+  pendingPkCallRequests = [],
+  onApprovePkCall,
+  onRejectPkCall,
 }) => {
   const showToast = useUIStore((s) => s.showToast);
   const navigate = useNavigate();
+  const pkCallBridge = usePkCallStore();
+  const effectivePkCallStatus = pkCallStatus !== 'idle' ? pkCallStatus : pkCallBridge.pkCallStatus;
+  const effectivePkCallMicMuted = pkCallMicMuted || pkCallBridge.pkCallMicMuted;
+  const effectiveOnLeavePkCall = onLeavePkCall || pkCallBridge.onLeavePkCall;
+  const effectiveOnTogglePkCallMic = onTogglePkCallMic || pkCallBridge.onTogglePkCallMic;
+  const effectiveActivePkGuest = activePkGuest || pkCallBridge.activePkGuest;
+  const effectiveOnKickPkGuest = onKickPkGuest || pkCallBridge.onKickPkGuest;
+  const effectivePendingPkCallRequests =
+    pendingPkCallRequests.length > 0 ? pendingPkCallRequests : pkCallBridge.pendingPkCallRequests;
+  const effectiveOnApprovePkCall = onApprovePkCall || pkCallBridge.onApprovePkCall;
+  const effectiveOnRejectPkCall = onRejectPkCall || pkCallBridge.onRejectPkCall;
 
   if (!isOpen) return null;
 
@@ -442,6 +480,34 @@ export const PKToolsSheet: React.FC<PKToolsSheetProps> = ({
 
         {!isHost ? (
           <div className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-2.5 pb-5 pb-safe">
+            {effectivePkCallStatus === 'active' && effectiveOnLeavePkCall && (
+              <div className="mb-3 flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-950/40 p-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    effectiveOnLeavePkCall();
+                    onClose();
+                  }}
+                  className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-rose-600 to-red-600 py-2 px-3 text-xs font-bold text-white shadow-md active:scale-95 transition"
+                >
+                  <PhoneHangup className="w-4 h-4" />
+                  Close Call
+                </button>
+                {effectiveOnTogglePkCallMic && (
+                  <button
+                    type="button"
+                    onClick={effectiveOnTogglePkCallMic}
+                    className={`px-3 py-2 rounded-lg border text-xs font-bold active:scale-95 transition ${
+                      effectivePkCallMicMuted
+                        ? 'bg-red-500/20 border-red-400/50 text-red-200'
+                        : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    }`}
+                  >
+                    {effectivePkCallMicMuted ? 'Mic Off' : 'Mic On'}
+                  </button>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-4 gap-x-2 gap-y-2.5 items-start">
               {(onToggleMic || onRequestMic) && (
                 <PKToolButton
@@ -651,6 +717,81 @@ export const PKToolsSheet: React.FC<PKToolsSheetProps> = ({
                   )}
                 </div>
               </div>
+
+              {effectivePendingPkCallRequests.length > 0 && effectiveOnApprovePkCall && effectiveOnRejectPkCall && (
+                <div className="space-y-1.5">
+                  {effectivePendingPkCallRequests.map((req) => (
+                    <div
+                      key={req.userId}
+                      className="bg-emerald-950/60 border border-emerald-500/40 rounded-lg p-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 rounded-full overflow-hidden bg-black/40 border border-emerald-400 shrink-0">
+                          {req.userAvatar ? (
+                            <img src={req.userAvatar} alt="" className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center font-bold text-xs text-white">
+                              {req.userName?.charAt(0)}
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{req.userName}</p>
+                          <p className="text-[10px] text-emerald-300">Requested PK voice call</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => effectiveOnApprovePkCall(req)}
+                          className="px-2 py-1 rounded-md bg-emerald-600 text-white text-[10px] font-bold"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => effectiveOnRejectPkCall(req)}
+                          className="px-2 py-1 rounded-md bg-white/10 text-white/75 text-[10px] font-bold"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {effectiveActivePkGuest && (
+                <div className="flex items-center justify-between p-1.5 rounded-lg bg-emerald-950/40 border border-emerald-400/35">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-6 h-6 rounded-full overflow-hidden bg-black/50 border border-emerald-400 shrink-0">
+                      {effectiveActivePkGuest.userAvatar ? (
+                        <img src={effectiveActivePkGuest.userAvatar} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[10px] font-bold text-emerald-200">
+                          {effectiveActivePkGuest.userName?.charAt(0)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold text-white truncate block">{effectiveActivePkGuest.userName}</span>
+                      <span className="text-[9px] text-emerald-300">PK Call Guest</span>
+                    </div>
+                  </div>
+                  {effectiveOnKickPkGuest && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        effectiveOnKickPkGuest();
+                        onClose();
+                      }}
+                      className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold shrink-0"
+                    >
+                      Kick from Call
+                    </button>
+                  )}
+                </div>
+              )}
 
               {pendingMicRequester && onAcceptMicRequest && onDeclineMicRequest && (
                 <div className="bg-pink-950/60 border border-pink-500/40 rounded-lg p-2 flex items-center justify-between gap-2">

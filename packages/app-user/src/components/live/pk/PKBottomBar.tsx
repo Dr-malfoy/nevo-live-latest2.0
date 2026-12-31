@@ -120,7 +120,7 @@ export const PKBottomBar = React.memo(({
 
         {/* Right: Tools, Effects, Invite, PK, Game, Gift */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {isHost && onOpenTools && (
+          {(isHost || pkCallStatus === 'active') && onOpenTools && (
             <button
               type="button"
               onClick={onOpenTools}
@@ -163,7 +163,7 @@ export const PKBottomBar = React.memo(({
               className="flex h-9 sm:h-10 shrink-0 items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/25 px-2.5 text-[11px] font-bold text-amber-200 backdrop-blur-md active:scale-95 transition animate-pulse"
             >
               <PhonePlusIcon className="h-3.5 w-3.5 shrink-0" />
-              <span className="whitespace-nowrap">Requested</span>
+              <span className="whitespace-nowrap">Request Sent...</span>
             </button>
           )}
 

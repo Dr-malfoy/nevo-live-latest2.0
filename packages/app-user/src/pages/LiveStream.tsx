@@ -968,10 +968,10 @@ export const LiveStreamPage = ({
           } as RoomMessage,
         ]);
 
-        // Auto remove joining message after 3 seconds
+        // Auto remove joining message after 2 seconds
         setTimeout(() => {
           setChatMessages((prev) => prev.filter((m) => m.id !== joinId));
-        }, 3000);
+        }, 2000);
       }
       if (typeof msg?.viewerCount === 'number') {
         peakViewersRef.current = Math.max(peakViewersRef.current, msg.viewerCount);

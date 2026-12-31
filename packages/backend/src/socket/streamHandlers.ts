@@ -1717,6 +1717,8 @@ export const registerStreamHandlers = (socket: Socket): void => {
   });
 
   // -- PK AUDIENCE CALL-IN (GUEST VOICE SEAT) -------------------------
+  const activePkCallGuests = new Map<string, { battleId: string; roomId: string; userId: string }>();
+
   const emitToPkTargets = async (battleId: string, event: string, payload: any, extraUserId?: string) => {
     const io = getIO();
     const targets = new Set<string>(['pk:' + battleId]);
@@ -1745,11 +1747,12 @@ export const registerStreamHandlers = (socket: Socket): void => {
     try {
       const battleId = String(data?.battleId || '').trim();
       const hostId = String(data?.hostId || '').trim();
+      const roomId = String(data?.roomId || '').trim();
       const userId = String(data?.userId || socket.data.user?.userId || '').trim();
       if (!battleId || !hostId || !userId) return;
       const payload = {
         battleId,
-        roomId: String(data?.roomId || ''),
+        roomId,
         hostId,
         userId,
         userName: String(data?.userName || 'Guest'),
@@ -1758,22 +1761,46 @@ export const registerStreamHandlers = (socket: Socket): void => {
       const io = getIO();
       io.to(hostId).emit('pk:call-request-received', payload);
       io.to('user:' + hostId).emit('pk:call-request-received', payload);
+      if (roomId) {
+        io.to('stream:' + roomId).emit('pk:call-request-received', payload);
+        io.to('room:' + roomId).emit('pk:call-request-received', payload);
+      }
     } catch {}
+  });
+
+  socket.on('pk:call-cancel', (data: any) => {
+    const battleId = String(data?.battleId || '').trim();
+    const hostId = String(data?.hostId || '').trim();
+    const roomId = String(data?.roomId || '').trim();
+    const userId = String(data?.userId || socket.data.user?.userId || '').trim();
+    if (!battleId || !userId) return;
+    const io = getIO();
+    const payload = { battleId, roomId, hostId, userId };
+    if (hostId) {
+      io.to(hostId).emit('pk:call-cancelled', payload);
+      io.to('user:' + hostId).emit('pk:call-cancelled', payload);
+    }
+    if (roomId) {
+      io.to('stream:' + roomId).emit('pk:call-cancelled', payload);
+      io.to('room:' + roomId).emit('pk:call-cancelled', payload);
+    }
   });
 
   socket.on('pk:call-approve', async (data: any) => {
     try {
       const battleId = String(data?.battleId || '').trim();
       const userId = String(data?.userId || '').trim();
+      const roomId = String(data?.roomId || '').trim();
       if (!battleId || !userId) return;
       const { generateAgoraToken } = await import('../config/agora');
       const guestChannel = 'pk_call_' + battleId;
       const guestRtcUid = 100005;
       const guestToken = generateAgoraToken(guestChannel, guestRtcUid, 'publisher');
       const guestSubToken = generateAgoraToken(guestChannel, 0, 'subscriber');
+      activePkCallGuests.set(battleId, { battleId, roomId, userId });
       const payload = {
         battleId,
-        roomId: String(data?.roomId || ''),
+        roomId,
         hostId: String(data?.hostId || socket.data.user?.userId || ''),
         userId,
         userName: String(data?.userName || 'Guest'),
@@ -1802,7 +1829,29 @@ export const registerStreamHandlers = (socket: Socket): void => {
     const battleId = String(data?.battleId || '').trim();
     if (!battleId) return;
     const userId = data?.userId ? String(data.userId).trim() : undefined;
-    await emitToPkTargets(battleId, 'pk:call-ended', { battleId, roomId: String(data?.roomId || ''), userId }, userId);
+    activePkCallGuests.delete(battleId);
+    await emitToPkTargets(
+      battleId,
+      'pk:call-ended',
+      {
+        battleId,
+        roomId: String(data?.roomId || ''),
+        userId,
+        kickedByHost: Boolean(data?.kickedByHost),
+      },
+      userId
+    );
+  });
+
+  socket.on('disconnect', () => {
+    const uid = String(socket.data.user?.userId || '').trim();
+    if (!uid) return;
+    for (const [bId, g] of activePkCallGuests.entries()) {
+      if (g.userId === uid) {
+        activePkCallGuests.delete(bId);
+        void emitToPkTargets(bId, 'pk:call-ended', { battleId: bId, roomId: g.roomId, userId: uid }, uid);
+      }
+    }
   });
 
   socket.on('pk:call-mic-toggle', async (data: any) => {

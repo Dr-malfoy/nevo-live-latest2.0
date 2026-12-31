@@ -284,14 +284,24 @@ export const roomOverlayService = {
     const key = `${roomType}:${roomId}`;
     const now = Date.now();
     const last = lastViewerBroadcastAt.get(key) || 0;
-    if (now - last < 1500) return;
-    lastViewerBroadcastAt.set(key, now);
+    const elapsed = now - last;
 
-    try {
-      const snapshot = await this.getPaginatedViewers(roomType, roomId, 1, 15);
-      const socketRoom = roomType === 'party' ? `room:${roomId}` : `stream:${roomId}`;
-      getIO().to(socketRoom).emit('room:viewers-update', snapshot);
-    } catch {}
+    const broadcast = async () => {
+      lastViewerBroadcastAt.set(key, Date.now());
+      try {
+        const snapshot = await this.getPaginatedViewers(roomType, roomId, 1, 15);
+        const socketRoom = roomType === 'party' ? `room:${roomId}` : `stream:${roomId}`;
+        getIO().to(socketRoom).emit('room:viewers-update', snapshot);
+      } catch {}
+    };
+
+    if (elapsed >= 600) {
+      await broadcast();
+    } else {
+      setTimeout(() => {
+        void broadcast();
+      }, 650 - elapsed);
+    }
   },
 
   async getOverlayState(roomType: 'live' | 'party' | 'pk', roomId: string) {

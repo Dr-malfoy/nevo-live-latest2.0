@@ -473,10 +473,10 @@ export const PartyRoom = ({
         userId: p?.userId || p?.user?.userId,
       });
 
-      // Auto remove joining message after 3 seconds
+      // Auto remove joining message after 2 seconds
       setTimeout(() => {
         setMessages((prev) => prev.filter((m) => m.id !== joinId));
-      }, 3000);
+      }, 2000);
     };
     const onMessage = (p: any) => {
       if (p?.userId && user && p.userId === user._id) return;

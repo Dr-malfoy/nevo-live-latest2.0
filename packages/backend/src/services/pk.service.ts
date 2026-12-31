@@ -451,26 +451,34 @@ export const pkService = {
       }
     }
 
-    if (targetRoomType !== 'party' && (!streamBId || !mongoose.Types.ObjectId.isValid(streamBId))) {
-      let activeB: any = await LiveStream.findOne({ hostId: targetHostId, status: 'live' }).select('_id').lean();
-      if (!activeB) {
-        const latest = await LiveStream.findOne({ hostId: targetHostId }).sort({ createdAt: -1 });
-        if (latest) {
-          latest.status = 'live';
-          latest.heartbeatAt = new Date();
-          await latest.save();
-          activeB = latest;
-        } else {
-          activeB = await LiveStream.create({
-            hostId: targetHostId,
-            title: 'PK Live Battle',
-            status: 'live',
-            agoraChannel: `stream_${targetHostId}_${Date.now()}`,
-            heartbeatAt: new Date(),
-          });
+    if (!streamBId || !mongoose.Types.ObjectId.isValid(streamBId)) {
+      const activePartyB: any = await Room.findOne({ ownerId: targetHostId, status: 'active' })
+        .select('_id name cover mode viewerCount')
+        .lean();
+      if (activePartyB) {
+        targetRoomType = 'party';
+        streamBId = activePartyB._id.toString();
+      } else {
+        let activeB: any = await LiveStream.findOne({ hostId: targetHostId, status: 'live' }).select('_id').lean();
+        if (!activeB) {
+          const latest = await LiveStream.findOne({ hostId: targetHostId }).sort({ createdAt: -1 });
+          if (latest) {
+            latest.status = 'live';
+            latest.heartbeatAt = new Date();
+            await latest.save();
+            activeB = latest;
+          } else {
+            activeB = await LiveStream.create({
+              hostId: targetHostId,
+              title: 'PK Live Battle',
+              status: 'live',
+              agoraChannel: `stream_${targetHostId}_${Date.now()}`,
+              heartbeatAt: new Date(),
+            });
+          }
         }
+        streamBId = activeB?._id ? activeB._id.toString() : '';
       }
-      streamBId = activeB?._id ? activeB._id.toString() : '';
     }
 
     const unlimited = Boolean(isUnlimitedTime || providedDurationSeconds === null);
@@ -796,8 +804,22 @@ export const pkService = {
       selectedCandidates.slice(0, neededOpponents).map(async (cand) => {
         const candId = String(cand.userId || cand.hostId);
         let candStreamId = cand.streamId || '';
-        let candChannel = cand.roomType === 'party' && candStreamId ? `room_${candStreamId}` : candStreamId ? `stream_${candStreamId}` : '';
-        if (candStreamId && mongoose.Types.ObjectId.isValid(candStreamId) && cand.roomType !== 'party') {
+        let candRoomType: 'live' | 'party' = cand.roomType === 'party' ? 'party' : 'live';
+        if (!candStreamId) {
+          const activeParty: any = await Room.findOne({ ownerId: candId, status: 'active' }).select('_id').lean();
+          if (activeParty) {
+            candStreamId = activeParty._id.toString();
+            candRoomType = 'party';
+          } else {
+            const activeLive: any = await LiveStream.findOne({ hostId: candId, status: 'live' }).select('_id agoraChannel').lean();
+            if (activeLive) {
+              candStreamId = activeLive._id.toString();
+              candRoomType = 'live';
+            }
+          }
+        }
+        let candChannel = candRoomType === 'party' && candStreamId ? `room_${candStreamId}` : candStreamId ? `stream_${candStreamId}` : '';
+        if (candStreamId && mongoose.Types.ObjectId.isValid(candStreamId) && candRoomType !== 'party') {
           const sDoc: any = await LiveStream.findById(candStreamId).select('agoraChannel type').lean();
           if (sDoc?.agoraChannel) candChannel = sDoc.agoraChannel;
         }
@@ -805,7 +827,7 @@ export const pkService = {
           userId: candId as any,
           streamId: candStreamId,
           roomId: candStreamId,
-          roomType: cand.roomType === 'party' ? ('party' as const) : ('live' as const),
+          roomType: candRoomType,
           nickname: cand.nickname || 'Host',
           avatar: cand.avatar || '',
           level: cand.level || 1,
@@ -880,6 +902,7 @@ export const pkService = {
         io.to(`stream:${pi.streamId}`).emit('pk:live:invite', baseInvitePayload);
         io.to(`room:${pi.streamId}`).emit('pk:live:invite', baseInvitePayload);
       }
+      emitLobbyUpdate(battle);
 
       // 15s timeout -> auto-rotate open slot to next available host
       setTimeout(() => {

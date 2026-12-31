@@ -49,6 +49,9 @@ export const PKModal: React.FC<PKModalProps> = ({
   const [invitingId, setInvitingId] = useState<string | null>(null);
   const [messengerInvitedIds, setMessengerInvitedIds] = useState<Record<string, boolean>>({});
   const [activeTeamBattleId, setActiveTeamBattleId] = useState<string | undefined>(undefined);
+  const activeTeamBattleIdRef = useRef<string | undefined>(undefined);
+  activeTeamBattleIdRef.current = activeTeamBattleId || pkBattle?.battleId;
+  const inFlightTeamBattlePromiseRef = useRef<Promise<string | undefined> | null>(null);
   const [lobbyState, setLobbyState] = useState<PkLobbyState | null>(null);
 
   const effectivePkMode: PkModeType =
@@ -284,6 +287,7 @@ export const PKModal: React.FC<PKModalProps> = ({
           return;
         }
         setActiveTeamBattleId(res.battleId);
+        activeTeamBattleIdRef.current = res.battleId;
         setLobbyState(res);
         isMatchmakingRef.current = true;
         setIsMatchmaking(true);
@@ -355,7 +359,12 @@ export const PKModal: React.FC<PKModalProps> = ({
 
     try {
       setInvitingId(hostId);
-      const res = await pkApi.inviteLivePk({
+      let existingTeamId = activeTeamBattleIdRef.current || pkBattle?.battleId;
+      if (effectiveMaxParticipants > 2 && !existingTeamId && inFlightTeamBattlePromiseRef.current) {
+        existingTeamId = await inFlightTeamBattlePromiseRef.current.catch(() => undefined);
+      }
+
+      const invitePromise = pkApi.inviteLivePk({
         inviterStreamId: streamId,
         targetHostId: hostId,
         targetStreamId: opponent.streamId,
@@ -366,11 +375,20 @@ export const PKModal: React.FC<PKModalProps> = ({
         maxParticipants: effectiveMaxParticipants,
         roomType,
         partyRoomId,
-        battleId: activeTeamBattleId || pkBattle?.battleId,
+        battleId: existingTeamId,
       });
 
+      if (effectiveMaxParticipants > 2 && !existingTeamId) {
+        inFlightTeamBattlePromiseRef.current = invitePromise.then((r) => {
+          const bid = r?._id || r?.battleId;
+          return bid ? String(bid) : undefined;
+        });
+      }
+
+      const res = await invitePromise;
       const createdBattleId = res?._id || res?.battleId;
       if (effectiveMaxParticipants > 2 && createdBattleId) {
+        activeTeamBattleIdRef.current = String(createdBattleId);
         setActiveTeamBattleId(String(createdBattleId));
         setMessengerInvitedIds((prev) => ({ ...prev, [hostId]: true }));
         showToast(
